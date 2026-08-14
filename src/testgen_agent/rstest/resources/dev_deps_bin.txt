@@ -1,0 +1,5 @@
+assert_cmd
+predicates
+rstest
+serde --features derive
+serde_json

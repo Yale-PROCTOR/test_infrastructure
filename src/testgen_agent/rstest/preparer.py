@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import logging
+import shlex
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path
+
+import tomlkit
+
+from testgen_agent.rstest.models import ProjectKind
+
+logger = logging.getLogger(__name__)
+RESOURCE_DIR = Path(__file__).resolve().parent / "resources"
+
+
+def resource_path(filename: str) -> Path:
+    return RESOURCE_DIR / filename
+
+
+def detect_project_kind(
+    cargo_toml: Path,
+    project_dir: Path | None = None,
+) -> ProjectKind:
+    root = project_dir or cargo_toml.parent
+    if not cargo_toml.exists():
+        raise FileNotFoundError(f"Cargo.toml not found at {cargo_toml}")
+
+    with cargo_toml.open("rb") as fp:
+        cargo_config = tomllib.load(fp)
+
+    has_explicit_bin = bool(cargo_config.get("bin"))
+    package_config = cargo_config.get("package", {})
+    autobins = package_config.get("autobins", True)
+    has_implicit_bin = bool(autobins and (root / "src/main.rs").exists())
+
+    if has_explicit_bin or has_implicit_bin:
+        return "bin"
+
+    if (
+        "lib" in cargo_config
+        or (root / "src/lib.rs").exists()
+        or (root / "lib.rs").exists()
+    ):
+        return "lib"
+
+    raise ValueError(
+        f"Could not detect Rust project kind in {root}: expected a bin target or [lib]"
+    )
+
+
+def ensure_rlib(cargo_toml: Path) -> bool:
+    """Ensure that `crate-type` in `[lib]` includes `"rlib"`.
+
+    Returns True if modified.
+    """
+    content = cargo_toml.read_text(encoding="utf-8")
+    doc = tomlkit.parse(content)
+
+    if "lib" not in doc:
+        doc["lib"] = tomlkit.table()
+
+    lib = doc["lib"]
+    if not isinstance(lib, dict):
+        return False
+
+    if "crate-type" not in lib:
+        lib["crate-type"] = ["rlib"]
+        cargo_toml.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        logger.info("Added crate-type = ['rlib'] to %s", cargo_toml)
+        return True
+
+    crate_types = lib["crate-type"]
+    if isinstance(crate_types, str):
+        if crate_types == "rlib":
+            return False
+        lib["crate-type"] = [crate_types, "rlib"]
+    elif isinstance(crate_types, list):
+        if "rlib" in crate_types:
+            return False
+        crate_types.append("rlib")
+    else:
+        lib["crate-type"] = ["rlib"]
+
+    cargo_toml.write_text(tomlkit.dumps(doc), encoding="utf-8")
+    logger.info("Updated crate-type to include 'rlib' in %s", cargo_toml)
+    return True
+
+
+def ensure_nextest_config(project_dir: Path) -> None:
+    config_path = project_dir / ".config" / "nextest.toml"
+    if config_path.exists():
+        return
+
+    config = '[profile.default.junit]\npath = "junit.xml"\n'
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(config, encoding="utf-8")
+
+
+def add_dev_dependencies(
+    project_dir: Path,
+    kind: ProjectKind,
+    *,
+    timeout_s: float = 120.0,
+) -> None:
+    deps_file = resource_path(f"dev_deps_{kind}.txt")
+    if not deps_file.exists():
+        raise FileNotFoundError(f"Dependency list not found: {deps_file}")
+
+    for raw_line in deps_file.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+
+        args = ["cargo", "add", "--dev", *shlex.split(line)]
+        logger.info("Running: %s in %s", " ".join(args), project_dir)
+        subprocess.run(
+            args,
+            timeout=timeout_s,
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=project_dir,
+        )
+
+
+def prepare_test_assets(
+    project_dir: Path,
+    kind: ProjectKind,
+    initial_test_vectors: Path | None = None,
+) -> None:
+    tests_dir = project_dir / "tests"
+    int_tests = tests_dir / "int_tests.rs"
+    test_vectors_dir = tests_dir / "test_vectors"
+
+    tests_dir.mkdir(parents=True, exist_ok=True)
+    test_vectors_dir.mkdir(parents=True, exist_ok=True)
+
+    if initial_test_vectors and initial_test_vectors.exists():
+        if initial_test_vectors.is_dir():
+            logger.info(
+                "Copying initial test vectors from %s to %s",
+                initial_test_vectors,
+                test_vectors_dir,
+            )
+            shutil.copytree(
+                initial_test_vectors,
+                test_vectors_dir,
+                dirs_exist_ok=True,
+            )
+        elif initial_test_vectors.is_file():
+            shutil.copy2(
+                initial_test_vectors,
+                test_vectors_dir / initial_test_vectors.name,
+            )
+
+    template_name = f"int_tests_{kind}.rs"
+    template_path = resource_path(template_name)
+    template_content = template_path.read_text(encoding="utf-8")
+
+    if kind == "lib":
+        cargo_toml = project_dir / "Cargo.toml"
+        crate_name = "unknown"
+        if cargo_toml.exists():
+            with cargo_toml.open("rb") as fp:
+                cargo_config = tomllib.load(fp)
+            crate_name = cargo_config.get("package", {}).get("name", "unknown")
+            if "lib" in cargo_config and isinstance(cargo_config["lib"], dict):
+                crate_name = cargo_config["lib"].get("name", crate_name)
+        template_content = template_content.replace("{{crate_name}}", crate_name)
+
+    int_tests.write_text(template_content, encoding="utf-8")
+    ensure_nextest_config(project_dir)
+
+
+class ProjectPreparer:
+    """Prepares a Rust project workspace for test generation and test driving."""
+
+    def __init__(self, project_dir: Path):
+        self.project_dir = project_dir.resolve()
+        self.cargo_toml = self.project_dir / "Cargo.toml"
+
+    def setup(
+        self,
+        kind: ProjectKind | None = None,
+        initial_test_vectors: Path | None = None,
+        timeout_s: float = 120.0,
+    ) -> ProjectKind:
+        detected_kind = kind or detect_project_kind(self.cargo_toml, self.project_dir)
+        if detected_kind == "lib":
+            ensure_rlib(self.cargo_toml)
+
+        add_dev_dependencies(self.project_dir, detected_kind, timeout_s=timeout_s)
+        prepare_test_assets(self.project_dir, detected_kind, initial_test_vectors)
+        return detected_kind

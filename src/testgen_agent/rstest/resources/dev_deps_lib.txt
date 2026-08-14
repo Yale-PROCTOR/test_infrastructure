@@ -1,0 +1,5 @@
+rstest
+serde --features derive
+serde_json
+gag
+regex

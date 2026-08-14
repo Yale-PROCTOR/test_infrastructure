@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from testgen_agent.rstest.runner import extract_compiler_errors, parse_junit_xml
+
+
+def test_parse_junit_xml_success(tmp_path: Path) -> None:
+    xml_content = """<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" failures="0" errors="0" skipped="0">
+    <testsuite name="int_tests" tests="2" disabled="0" errors="0" failures="0">
+        <testcase name="test_from_json::test1.json" classname="int_tests" time="0.010"/>
+        <testcase name="test_from_json::test2.json" classname="int_tests" time="0.012"/>
+    </testsuite>
+</testsuites>
+"""
+    xml_path = tmp_path / "junit.xml"
+    xml_path.write_text(xml_content, encoding="utf-8")
+
+    res = parse_junit_xml(xml_path)
+    assert res.tests == 2
+    assert res.successes == 2
+    assert res.failures == 0
+    assert res.errors == 0
+    assert len(res.incorrect_testcases) == 0
+    assert res.ok is True
+
+
+def test_parse_junit_xml_failure(tmp_path: Path) -> None:
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    vec1 = vectors_dir / "test1.json"
+    vec1.write_text('{"argv": ["bad"]}', encoding="utf-8")
+
+    xml_content = f"""<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="2" failures="1" errors="0" skipped="0">
+    <testsuite name="int_tests" tests="2" disabled="0" errors="0" failures="1">
+        <testcase name="test_from_json::test1" classname="int_tests" time="0.010">
+            <failure message="assertion failed" type="test failure">
+Test Failed in file: "{vec1.as_posix()}"
+assertion failed: `(left == right)`
+            </failure>
+        </testcase>
+        <testcase name="test_from_json::test2" classname="int_tests" time="0.012"/>
+    </testsuite>
+</testsuites>
+"""
+    xml_path = tmp_path / "junit.xml"
+    xml_path.write_text(xml_content, encoding="utf-8")
+
+    res = parse_junit_xml(xml_path, vectors_dir)
+    assert res.tests == 2
+    assert res.successes == 1
+    assert res.failures == 1
+    assert len(res.incorrect_testcases) == 1
+    tc = res.incorrect_testcases[0]
+    assert tc.test_vector_path == vec1
+    assert tc.test_vector_data == {"argv": ["bad"]}
+
+
+def test_extract_compiler_errors() -> None:
+    err_json = (
+        '{"reason":"compiler-message","package_id":"foo","message":'
+        '{"rendered":"error[E0425]: cannot find value `x` in this scope\\n '
+        '--> src/main.rs:2:5\\n","level":"error","code":{"code":"E0425"}}}'
+    )
+    warn_json = (
+        '{"reason":"compiler-message","package_id":"foo","message":'
+        '{"rendered":"warning: unused variable `y`\\n","level":"warning"}}'
+    )
+    done_json = '{"reason":"build-finished","success":false}\n'
+    stdout = f"{err_json}\n{warn_json}\n{done_json}"
+    errors = extract_compiler_errors(stdout)
+    assert len(errors) == 1
+    assert "error[E0425]" in errors[0]

@@ -1,0 +1,68 @@
+use assert_cmd::Command;
+use predicates::prelude::predicate;
+use rstest::rstest;
+use std::path::PathBuf;
+
+#[derive(serde::Deserialize)]
+struct TestVector {
+    #[serde(default)]
+    argv: Vec<String>,
+    #[serde(default)]
+    stdin: String,
+    #[serde(default)]
+    rc: i32,
+    #[serde(default)]
+    stdout: Option<OutputConfig>,
+    #[serde(default)]
+    stderr: Option<OutputConfig>,
+    #[serde(default)]
+    has_ub: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct OutputConfig {
+    #[serde(default)]
+    pattern: String,
+    #[serde(default)]
+    is_regex: bool,
+}
+
+#[rstest]
+fn test_from_json(#[files("tests/test_vectors/*.json")] path: PathBuf) {
+    let json_content = std::fs::read_to_string(&path).expect("Failed to read file");
+    let test_case: TestVector = serde_json::from_str(&json_content).expect("Invalid JSON format");
+
+    if let Some(ub) = test_case.has_ub {
+        eprintln!("Skipping test due to UB: {}", ub);
+        return;
+    }
+
+    let cmd_name = env!("CARGO_PKG_NAME");
+    let mut cmd = Command::cargo_bin(cmd_name).unwrap();
+
+    cmd.args(&test_case.argv).write_stdin(test_case.stdin);
+
+    let mut assert = cmd.assert();
+
+    if test_case.rc == 0 {
+        assert = assert.success();
+    } else {
+        assert = assert.code(test_case.rc);
+    }
+
+    if let Some(stdout) = test_case.stdout {
+        assert = if stdout.is_regex {
+            assert.stdout(predicate::str::is_match(stdout.pattern).unwrap())
+        } else {
+            assert.stdout(predicate::str::diff(stdout.pattern))
+        };
+    }
+
+    if let Some(stderr) = test_case.stderr {
+        if stderr.is_regex {
+            assert.stderr(predicate::str::is_match(stderr.pattern).unwrap())
+        } else {
+            assert.stderr(predicate::str::diff(stderr.pattern))
+        };
+    }
+}

@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from bs4 import BeautifulSoup
+
+from testgen_agent.rstest.models import TestCaseFailure, TestRunResult
+from testgen_agent.rstest.preparer import ensure_nextest_config
+
+logger = logging.getLogger(__name__)
+
+_FILENAME_IN_FAILURE_PATTERN = re.compile(r'Test Failed in file:\s*"([^"]+)"')
+
+
+def parse_junit_xml(
+    xml_path: Path,
+    test_vectors_dir: Path | None = None,
+) -> TestRunResult:
+    if not xml_path.exists():
+        logger.warning("JUnit XML not found at %s", xml_path)
+        return TestRunResult()
+
+    with xml_path.open("rt", encoding="utf-8") as fp:
+        soup = BeautifulSoup(fp, "xml")
+
+    tests = 0
+    errors = 0
+    failures = 0
+    skipped = 0
+    incorrect_testcases: list[TestCaseFailure] = []
+
+    testsuites = soup.find_all("testsuite")
+    for testsuite in testsuites:
+        tests += int(str(testsuite.get("tests", "0")))
+        errors += int(str(testsuite.get("errors", "0")))
+        failures += int(str(testsuite.get("failures", "0")))
+        skipped += int(str(testsuite.get("skipped", "0")))
+
+        for testcase in testsuite.find_all("testcase"):
+            failure_tag = testcase.find("failure") or testcase.find("error")
+            if not failure_tag:
+                continue
+
+            tc_name = str(testcase.get("name") or "unknown")
+            content = failure_tag.get_text().strip()
+
+            vector_path: Path | None = None
+            vector_data: dict[str, Any] | None = None
+
+            match = _FILENAME_IN_FAILURE_PATTERN.search(content)
+            if match:
+                vector_path = Path(match.group(1))
+                if vector_path.exists():
+                    try:
+                        vector_data = json.loads(
+                            vector_path.read_text(encoding="utf-8")
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            "Failed to parse test vector JSON %s: %e",
+                            vector_path,
+                            e,
+                        )
+            elif test_vectors_dir and test_vectors_dir.exists():
+                candidate = test_vectors_dir / f"{tc_name}.json"
+                if candidate.exists():
+                    vector_path = candidate
+                    with contextlib.suppress(Exception):
+                        vector_data = json.loads(candidate.read_text(encoding="utf-8"))
+
+            incorrect_testcases.append(
+                TestCaseFailure(
+                    name=tc_name,
+                    message=content,
+                    test_vector_path=vector_path,
+                    test_vector_data=vector_data,
+                )
+            )
+
+    successes = max(0, tests - (failures + errors + skipped))
+    return TestRunResult(
+        tests=tests,
+        successes=successes,
+        failures=failures,
+        errors=errors,
+        skipped=skipped,
+        incorrect_testcases=incorrect_testcases,
+    )
+
+
+def extract_compiler_errors(stdout: str) -> list[str]:
+    errors: list[str] = []
+    seen: set[str] = set()
+
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+
+        try:
+            dct = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+
+        if dct.get("reason") != "compiler-message":
+            continue
+
+        msg = dct.get("message") or {}
+        if msg.get("level") != "error":
+            continue
+
+        rendered = (msg.get("rendered") or "").strip()
+        if rendered and rendered not in seen:
+            seen.add(rendered)
+            errors.append(rendered)
+
+    return errors
+
+
+class TestRunner:
+    """Executes cargo nextest (or cargo test) and collects structured test results."""
+
+    __test__ = False
+
+    def __init__(self, timeout_s: float = 300.0):
+        self.timeout_s = timeout_s
+
+    def run_tests(
+        self,
+        project_dir: Path,
+        *,
+        timeout_s: float | None = None,
+    ) -> TestRunResult:
+        cwd = project_dir.resolve()
+        timeout = timeout_s or self.timeout_s
+
+        ensure_nextest_config(cwd)
+        xml_path = cwd / "target" / "nextest" / "default" / "junit.xml"
+        test_vectors_dir = cwd / "tests" / "test_vectors"
+
+        # Remove stale junit xml if present
+        if xml_path.exists():
+            xml_path.unlink()
+
+        args = [
+            "cargo",
+            "nextest",
+            "run",
+            "--no-fail-fast",
+            "--cargo-message-format",
+            "json",
+        ]
+
+        try:
+            proc = subprocess.run(
+                args,
+                cwd=cwd,
+                timeout=timeout,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            result = parse_junit_xml(xml_path, test_vectors_dir)
+            compiler_errors = extract_compiler_errors(proc.stdout)
+
+            execution_error = ""
+            if proc.returncode != 0 and result.tests == 0 and not compiler_errors:
+                execution_error = (
+                    proc.stderr.strip()
+                    or f"cargo nextest exited with code {proc.returncode}"
+                )
+
+            return TestRunResult(
+                tests=result.tests,
+                successes=result.successes,
+                failures=result.failures,
+                errors=result.errors,
+                skipped=result.skipped,
+                incorrect_testcases=result.incorrect_testcases,
+                compiler_errors=compiler_errors,
+                execution_error=execution_error,
+            )
+
+        except subprocess.TimeoutExpired:
+            return TestRunResult(execution_error=f"Test run timed out after {timeout}s")
+        except FileNotFoundError:
+            return TestRunResult(
+                execution_error="cargo or cargo-nextest executable not found"
+            )
+        except Exception as e:
+            logger.exception("Unexpected error during test execution")
+            return TestRunResult(execution_error=str(e))
