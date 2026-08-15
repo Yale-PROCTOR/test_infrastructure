@@ -28,7 +28,7 @@ class TestGenStrategy(Protocol):
         project_dir: Path,
         timeout_s: float = 300.0,
     ) -> EvaluationResult:
-        """Execute the test suite, parsing results into structured counts & feedback."""
+        """Execute the test suite, parsing results into counts & feedback."""
         ...
 
     def build_prompt(
