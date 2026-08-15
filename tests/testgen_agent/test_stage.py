@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from testgen_agent.core.agent import FakeAgentBinary
+from testgen_agent.core.models import EvaluationResult
+from testgen_agent.envelope import (
+    InputArtifacts,
+    OutputDestinations,
+    StageInput,
+    StageOutput,
+)
+from testgen_agent.rstest.strategy import RstestStrategy
+from testgen_agent.stage import run_stage
+
+
+def test_run_stage_missing_rust_project(tmp_path: Path) -> None:
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+
+    stage_in = StageInput(
+        run_id="run-1",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=tmp_path / "missing_proj"),
+        outputs=OutputDestinations(rust_project=tmp_path / "out_proj"),
+    )
+    stage_in.write(input_file)
+
+    code = run_stage(input_file, output_file)
+    assert code == 1
+    assert output_file.exists()
+
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert stage_out.error is not None
+    assert "does not exist" in stage_out.error
+
+
+def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
+    # Setup dummy source project
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    cargo_content = (
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "demo"\npath = "src/main.rs"\n'
+    )
+    (src_proj / "Cargo.toml").write_text(cargo_content, encoding="utf-8")
+    (src_proj / "src").mkdir()
+    (src_proj / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-2",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"agent_binary": "fake", "max_attempts": 2},
+    )
+    stage_in.write(input_file)
+
+    # Monkeypatch RstestStrategy methods so tests don't invoke cargo
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, p, initial_assets=None, timeout_s=120.0: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, p, timeout_s=300.0: EvaluationResult(
+            passed=True, tests_count=3, successes_count=3
+        ),
+    )
+
+    fake_agent = FakeAgentBinary()
+    code = run_stage(input_file, output_file, agent_override=fake_agent)
+
+    assert code == 0
+    assert output_file.exists()
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.metrics.get("tests_count") == 3
+    assert stage_out.metrics.get("passed") is True
+    assert (out_proj / "Cargo.toml").exists()
