@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 import tomlkit
@@ -18,6 +19,62 @@ RESOURCE_DIR = Path(__file__).resolve().parent / "resources"
 
 def resource_path(filename: str) -> Path:
     return RESOURCE_DIR / filename
+
+
+@dataclass(frozen=True)
+class RstestLayout:
+    """Centralized path resolver for rstest harness files and artifacts."""
+
+    project_dir: Path
+
+    @property
+    def cargo_toml(self) -> Path:
+        return self.project_dir / "Cargo.toml"
+
+    @property
+    def tests_dir(self) -> Path:
+        return self.project_dir / "tests"
+
+    @property
+    def int_tests_rs(self) -> Path:
+        return self.tests_dir / "int_tests.rs"
+
+    @property
+    def test_vectors_dir(self) -> Path:
+        return self.tests_dir / "test_vectors"
+
+    @property
+    def nextest_config(self) -> Path:
+        return self.project_dir / ".config" / "nextest.toml"
+
+    @property
+    def nextest_target_dir(self) -> Path:
+        return self.project_dir / "target" / "nextest"
+
+
+def get_crate_name(cargo_toml: Path) -> str:
+    """Extract crate name from Cargo.toml (preferring lib.name if present)."""
+    if not cargo_toml.exists():
+        return "unknown"
+    with cargo_toml.open("rb") as fp:
+        config = tomllib.load(fp)
+    crate_name = config.get("package", {}).get("name", "unknown")
+    if "lib" in config and isinstance(config["lib"], dict):
+        crate_name = config["lib"].get("name", crate_name)
+    return str(crate_name)
+
+
+def get_scaffolded_dev_deps(kind: ProjectKind) -> list[str]:
+    """Dynamically extract package names from dev_deps resource file for kind."""
+    file_path = resource_path(f"dev_deps_{kind}.txt")
+    if not file_path.exists():
+        return []
+    deps: set[str] = set()
+    for raw_line in file_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if line and not line.startswith("#"):
+            deps.add(shlex.split(line)[0])
+    return sorted(deps)
 
 
 def detect_project_kind(
@@ -97,13 +154,13 @@ def ensure_rlib(cargo_toml: Path) -> bool:
 
 
 def ensure_nextest_config(project_dir: Path) -> None:
-    config_path = project_dir / ".config" / "nextest.toml"
-    if config_path.exists():
+    layout = RstestLayout(project_dir)
+    if layout.nextest_config.exists():
         return
 
     config = '[profile.default.junit]\npath = "junit.xml"\n'
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(config, encoding="utf-8")
+    layout.nextest_config.parent.mkdir(parents=True, exist_ok=True)
+    layout.nextest_config.write_text(config, encoding="utf-8")
 
 
 def add_dev_dependencies(
@@ -138,99 +195,76 @@ def prepare_test_assets(
     kind: ProjectKind,
     initial_test_vectors: Path | None = None,
 ) -> None:
-    tests_dir = project_dir / "tests"
-    int_tests = tests_dir / "int_tests.rs"
-    test_vectors_dir = tests_dir / "test_vectors"
-
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    test_vectors_dir.mkdir(parents=True, exist_ok=True)
+    layout = RstestLayout(project_dir)
+    layout.tests_dir.mkdir(parents=True, exist_ok=True)
+    layout.test_vectors_dir.mkdir(parents=True, exist_ok=True)
 
     if initial_test_vectors and initial_test_vectors.exists():
         if initial_test_vectors.is_dir():
             logger.info(
                 "Copying initial test vectors from %s to %s",
                 initial_test_vectors,
-                test_vectors_dir,
+                layout.test_vectors_dir,
             )
             shutil.copytree(
                 initial_test_vectors,
-                test_vectors_dir,
+                layout.test_vectors_dir,
                 dirs_exist_ok=True,
             )
         elif initial_test_vectors.is_file():
             shutil.copy2(
                 initial_test_vectors,
-                test_vectors_dir / initial_test_vectors.name,
+                layout.test_vectors_dir / initial_test_vectors.name,
             )
 
-    template_name = f"int_tests_{kind}.rs"
-    template_path = resource_path(template_name)
+    template_path = resource_path(f"int_tests_{kind}.rs")
     template_content = template_path.read_text(encoding="utf-8")
 
     if kind == "lib":
-        cargo_toml = project_dir / "Cargo.toml"
-        crate_name = "unknown"
-        if cargo_toml.exists():
-            with cargo_toml.open("rb") as fp:
-                cargo_config = tomllib.load(fp)
-            crate_name = cargo_config.get("package", {}).get("name", "unknown")
-            if "lib" in cargo_config and isinstance(cargo_config["lib"], dict):
-                crate_name = cargo_config["lib"].get("name", crate_name)
+        crate_name = get_crate_name(layout.cargo_toml)
         template_content = template_content.replace("{{crate_name}}", crate_name)
 
-    int_tests.write_text(template_content, encoding="utf-8")
+    layout.int_tests_rs.write_text(template_content, encoding="utf-8")
     ensure_nextest_config(project_dir)
 
 
 def teardown_test_assets(project_dir: Path) -> None:
-    tests_dir = project_dir / "tests"
-    int_tests = tests_dir / "int_tests.rs"
-    test_vectors_dir = tests_dir / "test_vectors"
+    layout = RstestLayout(project_dir)
 
-    if int_tests.exists():
-        int_tests.unlink()
-        logger.info("Removed %s", int_tests)
+    if layout.int_tests_rs.exists():
+        layout.int_tests_rs.unlink()
+        logger.info("Removed %s", layout.int_tests_rs)
 
-    if test_vectors_dir.exists():
-        shutil.rmtree(test_vectors_dir)
-        logger.info("Removed %s", test_vectors_dir)
+    if layout.test_vectors_dir.exists():
+        shutil.rmtree(layout.test_vectors_dir)
+        logger.info("Removed %s", layout.test_vectors_dir)
 
-    if tests_dir.exists():
+    if layout.tests_dir.exists():
         with contextlib.suppress(OSError):
-            tests_dir.rmdir()
+            layout.tests_dir.rmdir()
 
-    nextest_toml = project_dir / ".config" / "nextest.toml"
-    if nextest_toml.exists():
-        nextest_toml.unlink()
-        logger.info("Removed %s", nextest_toml)
-        config_dir = project_dir / ".config"
+    if layout.nextest_config.exists():
+        layout.nextest_config.unlink()
+        logger.info("Removed %s", layout.nextest_config)
+        config_dir = layout.nextest_config.parent
         if config_dir.exists():
             with contextlib.suppress(OSError):
                 config_dir.rmdir()
 
-    nextest_target = project_dir / "target" / "nextest"
-    if nextest_target.exists():
-        shutil.rmtree(nextest_target)
-        logger.info("Removed %s", nextest_target)
+    if layout.nextest_target_dir.exists():
+        shutil.rmtree(layout.nextest_target_dir)
+        logger.info("Removed %s", layout.nextest_target_dir)
 
 
 def remove_dev_dependencies(
     cargo_toml: Path,
+    kind: ProjectKind,
     dep_names: list[str] | None = None,
 ) -> bool:
     if not cargo_toml.exists():
         return False
 
-    targets = dep_names or [
-        "assert_cmd",
-        "predicates",
-        "rstest",
-        "serde",
-        "serde_json",
-        "gag",
-        "regex",
-        "libloading",
-    ]
+    targets = dep_names or get_scaffolded_dev_deps(kind)
 
     content = cargo_toml.read_text(encoding="utf-8")
     doc = tomlkit.parse(content)
@@ -264,7 +298,8 @@ class ProjectPreparer:
 
     def __init__(self, project_dir: Path):
         self.project_dir = project_dir.resolve()
-        self.cargo_toml = self.project_dir / "Cargo.toml"
+        self.layout = RstestLayout(self.project_dir)
+        self.cargo_toml = self.layout.cargo_toml
 
     def setup(
         self,
@@ -280,7 +315,8 @@ class ProjectPreparer:
         prepare_test_assets(self.project_dir, detected_kind, initial_test_vectors)
         return detected_kind
 
-    def teardown(self) -> None:
+    def teardown(self, kind: ProjectKind | None = None) -> None:
         """Purge scaffolded test harnesses, vectors, configs, and dev deps."""
+        detected_kind = kind or detect_project_kind(self.cargo_toml, self.project_dir)
         teardown_test_assets(self.project_dir)
-        remove_dev_dependencies(self.cargo_toml)
+        remove_dev_dependencies(self.cargo_toml, detected_kind)

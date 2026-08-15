@@ -112,6 +112,7 @@ rstest = "0.26.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 custom_dep = "1.2.3"
+libloading = "0.9.0"
 """,
         encoding="utf-8",
     )
@@ -124,7 +125,7 @@ custom_dep = "1.2.3"
     assert (tmp_path / "target" / "nextest").exists()
 
     preparer = ProjectPreparer(tmp_path)
-    preparer.teardown()
+    preparer.teardown(kind="bin")
 
     assert not (tmp_path / "tests").exists()
     assert not (tmp_path / ".config").exists()
@@ -135,3 +136,5 @@ custom_dep = "1.2.3"
     assert "serde" not in updated_cargo
     # Custom non-scaffolded dependency is preserved
     assert "custom_dep" in updated_cargo
+    # lib-only dependency is preserved when tearing down a bin target
+    assert "libloading" in updated_cargo
