@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
-from testgen_agent.rstest.runner import extract_compiler_errors, parse_junit_xml
+from testgen_agent.rstest.runner import (
+    TestRunner,
+    extract_compiler_errors,
+    parse_junit_xml,
+)
 
 
 def test_parse_junit_xml_success(tmp_path: Path) -> None:
@@ -73,3 +78,19 @@ def test_extract_compiler_errors() -> None:
     errors = extract_compiler_errors(stdout)
     assert len(errors) == 1
     assert "error[E0425]" in errors[0]
+
+
+def test_runner_bin_override_env(tmp_path: Path, monkeypatch) -> None:
+    captured_env: dict[str, str] = {}
+
+    def mock_run(args, cwd, env, timeout, capture_output, text, check):
+        captured_env.update(env)
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    custom_bin = tmp_path / "custom_bin"
+    runner = TestRunner(bin_override=custom_bin)
+    runner.run_tests(tmp_path)
+
+    assert captured_env.get("TEST_DRIVER_BIN") == str(custom_bin.resolve())

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -128,17 +129,29 @@ class TestRunner:
 
     __test__ = False
 
-    def __init__(self, timeout_s: float = 300.0):
+    def __init__(
+        self,
+        timeout_s: float = 300.0,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
+    ):
         self.timeout_s = timeout_s
+        self.bin_override = bin_override
+        self.lib_override = lib_override
 
     def run_tests(
         self,
         project_dir: Path,
         *,
         timeout_s: float | None = None,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> TestRunResult:
         cwd = project_dir.resolve()
         timeout = timeout_s or self.timeout_s
+        bin_over = bin_override or self.bin_override
+        lib_over = lib_override or self.lib_override
 
         ensure_nextest_config(cwd)
         xml_path = cwd / "target" / "nextest" / "default" / "junit.xml"
@@ -157,10 +170,23 @@ class TestRunner:
             "json",
         ]
 
+        env = os.environ.copy()
+        if extra_env:
+            env.update(extra_env)
+        if bin_over is not None:
+            resolved_bin = bin_over.resolve()
+            env["TEST_DRIVER_BIN"] = str(resolved_bin)
+            logger.debug("Running tests with TEST_DRIVER_BIN=%s", resolved_bin)
+        if lib_over is not None:
+            resolved_lib = lib_over.resolve()
+            env["TEST_DRIVER_LIB"] = str(resolved_lib)
+            logger.debug("Running tests with TEST_DRIVER_LIB=%s", resolved_lib)
+
         try:
             proc = subprocess.run(
                 args,
                 cwd=cwd,
+                env=env,
                 timeout=timeout,
                 capture_output=True,
                 text=True,

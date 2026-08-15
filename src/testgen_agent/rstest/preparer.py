@@ -51,7 +51,7 @@ def detect_project_kind(
 
 
 def ensure_rlib(cargo_toml: Path) -> bool:
-    """Ensure that `crate-type` in `[lib]` includes `"rlib"`.
+    """Ensure that `crate-type` in `[lib]` includes `"rlib"` and `"cdylib"`.
 
     Returns True if modified.
     """
@@ -65,27 +65,34 @@ def ensure_rlib(cargo_toml: Path) -> bool:
     if not isinstance(lib, dict):
         return False
 
+    required = ["rlib", "cdylib"]
     if "crate-type" not in lib:
-        lib["crate-type"] = ["rlib"]
+        lib["crate-type"] = required
         cargo_toml.write_text(tomlkit.dumps(doc), encoding="utf-8")
-        logger.info("Added crate-type = ['rlib'] to %s", cargo_toml)
+        logger.info("Added crate-type = %s to %s", required, cargo_toml)
         return True
 
     crate_types = lib["crate-type"]
     if isinstance(crate_types, str):
-        if crate_types == "rlib":
-            return False
-        lib["crate-type"] = [crate_types, "rlib"]
+        existing = [crate_types]
     elif isinstance(crate_types, list):
-        if "rlib" in crate_types:
-            return False
-        crate_types.append("rlib")
+        existing = list(crate_types)
     else:
-        lib["crate-type"] = ["rlib"]
+        existing = []
 
-    cargo_toml.write_text(tomlkit.dumps(doc), encoding="utf-8")
-    logger.info("Updated crate-type to include 'rlib' in %s", cargo_toml)
-    return True
+    modified = False
+    for req in required:
+        if req not in existing:
+            existing.append(req)
+            modified = True
+
+    if modified:
+        lib["crate-type"] = existing
+        cargo_toml.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        logger.info("Updated crate-type to include %s in %s", required, cargo_toml)
+        return True
+
+    return False
 
 
 def ensure_nextest_config(project_dir: Path) -> None:

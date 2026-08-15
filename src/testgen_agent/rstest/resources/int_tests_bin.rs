@@ -16,7 +16,7 @@ struct TestVector {
     #[serde(default)]
     stderr: Option<OutputConfig>,
     #[serde(default)]
-    has_ub: Option<String>,
+    has_ub: Option<serde_json::Value>,
 }
 
 #[derive(serde::Deserialize)]
@@ -32,13 +32,29 @@ fn test_from_json(#[files("tests/test_vectors/*.json")] path: PathBuf) {
     let json_content = std::fs::read_to_string(&path).expect("Failed to read file");
     let test_case: TestVector = serde_json::from_str(&json_content).expect("Invalid JSON format");
 
-    if let Some(ub) = test_case.has_ub {
-        eprintln!("Skipping test due to UB: {}", ub);
-        return;
+    if let Some(ref ub) = test_case.has_ub {
+        let is_ub = match ub {
+            serde_json::Value::Bool(b) => *b,
+            serde_json::Value::Number(n) => n.as_i64() != Some(0),
+            serde_json::Value::String(s) => !s.is_empty(),
+            serde_json::Value::Null => false,
+            _ => true,
+        };
+        if is_ub {
+            eprintln!("Skipping test due to UB: {:?}", ub);
+            return;
+        }
     }
 
-    let cmd_name = env!("CARGO_PKG_NAME");
-    let mut cmd = Command::cargo_bin(cmd_name).unwrap();
+    let (mut cmd, target_desc) = if let Ok(bin_path) = std::env::var("TEST_DRIVER_BIN") {
+        (Command::new(&bin_path), bin_path)
+    } else {
+        let cmd_name = env!("CARGO_PKG_NAME");
+        let c = Command::cargo_bin(cmd_name).unwrap();
+        let p = format!("{:?}", c.get_program());
+        (c, p)
+    };
+    eprintln!("Running test {:?} with binary: {}", path, target_desc);
 
     cmd.args(&test_case.argv).write_stdin(test_case.stdin);
 

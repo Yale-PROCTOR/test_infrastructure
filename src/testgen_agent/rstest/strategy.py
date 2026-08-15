@@ -13,8 +13,15 @@ from testgen_agent.rstest.runner import TestRunner
 class RstestStrategy(TestGenStrategy):
     """Strategy implementing parameterized rstest + JSON vector test generation."""
 
-    def __init__(self) -> None:
-        self._runner = TestRunner()
+    def __init__(
+        self,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
+    ) -> None:
+        self._runner = TestRunner(
+            bin_override=bin_override,
+            lib_override=lib_override,
+        )
 
     @property
     @override

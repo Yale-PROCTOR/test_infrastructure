@@ -71,6 +71,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to Rust project",
     )
     run_p.add_argument(
+        "--bin-override",
+        type=Path,
+        default=None,
+        help="Path to pre-compiled or instrumented binary override",
+    )
+    run_p.add_argument(
+        "--lib-override",
+        type=Path,
+        default=None,
+        help="Path to pre-compiled or instrumented cdylib override (.so)",
+    )
+    run_p.add_argument(
         "--timeout",
         type=float,
         default=300.0,
@@ -100,6 +112,18 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["bin", "lib"],
         default=None,
         help="Explicitly override project kind (bin or lib)",
+    )
+    auto_p.add_argument(
+        "--bin-override",
+        type=Path,
+        default=None,
+        help="Path to pre-compiled or instrumented binary override",
+    )
+    auto_p.add_argument(
+        "--lib-override",
+        type=Path,
+        default=None,
+        help="Path to pre-compiled or instrumented cdylib override (.so)",
     )
     auto_p.add_argument(
         "--timeout",
@@ -136,6 +160,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Directory with initial test vector JSONs",
+    )
+    gen_p.add_argument(
+        "--bin-override",
+        type=Path,
+        default=None,
+        help="Path to pre-compiled or instrumented binary override",
+    )
+    gen_p.add_argument(
+        "--lib-override",
+        type=Path,
+        default=None,
+        help="Path to pre-compiled or instrumented cdylib override (.so)",
     )
     gen_p.add_argument(
         "--timeout",
@@ -204,7 +240,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command in ("run", "auto"):
         logger.info("Running tests in %s", project_dir)
-        runner = TestRunner(timeout_s=args.timeout)
+        runner = TestRunner(
+            timeout_s=args.timeout,
+            bin_override=args.bin_override,
+            lib_override=args.lib_override,
+        )
         result = runner.run_tests(project_dir)
         print(result.format_readable())
 
@@ -223,7 +263,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             else CliAgentBinary(binary=args.agent)
         )
         loop_config = LoopConfig(max_attempts=args.attempts, timeout_s=args.timeout)
-        strategy = RstestStrategy()
+        strategy = RstestStrategy(
+            bin_override=args.bin_override,
+            lib_override=args.lib_override,
+        )
         loop = ConvergenceLoop(strategy=strategy, agent=agent, config=loop_config)
         vectors_dir = args.vectors.resolve() if args.vectors else None
 
