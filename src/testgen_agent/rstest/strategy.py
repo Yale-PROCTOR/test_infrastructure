@@ -6,6 +6,7 @@ from typing import override
 from testgen_agent.core.models import EvaluationResult
 from testgen_agent.core.protocols import TestGenStrategy
 from testgen_agent.rstest.preparer import ProjectPreparer
+from testgen_agent.rstest.prompts import build_rstest_prompt
 from testgen_agent.rstest.runner import TestRunner
 
 
@@ -59,8 +60,7 @@ class RstestStrategy(TestGenStrategy):
         evaluation: EvaluationResult,
         attempt: int,
     ) -> str:
-        # Prompt generation implementation will be added in Phase 4
-        return f"Attempt {attempt}: Ensure tests pass.\n\n{evaluation.feedback_text}"
+        return build_rstest_prompt(project_dir, evaluation, attempt)
 
     @override
     def is_converged(self, evaluation: EvaluationResult) -> bool:

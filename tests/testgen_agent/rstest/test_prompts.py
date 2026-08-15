@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from testgen_agent.core.models import EvaluationResult
+from testgen_agent.rstest.prompts import build_rstest_prompt
+
+
+def test_build_rstest_prompt_bin(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        """
+[package]
+name = "cli_demo"
+version = "0.1.0"
+
+[[bin]]
+name = "cli_demo"
+path = "src/main.rs"
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    eval_initial = EvaluationResult(passed=False, feedback_text="No tests found")
+    prompt = build_rstest_prompt(tmp_path, eval_initial, attempt=1)
+
+    assert "Executable (`bin`)" in prompt
+    assert "tests/test_vectors/*.json" in prompt
+    assert "No tests found" in prompt
+
+
+def test_build_rstest_prompt_lib_with_compiler_errors(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        """
+[package]
+name = "lib_demo"
+version = "0.1.0"
+
+[lib]
+name = "lib_demo"
+path = "src/lib.rs"
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    eval_error = EvaluationResult(
+        passed=False,
+        compiler_errors=[
+            "error[E0425]: cannot find function `bar` in crate `lib_demo`"
+        ],
+        feedback_text="compilation failed",
+    )
+    prompt = build_rstest_prompt(tmp_path, eval_error, attempt=2)
+
+    assert "Library (`lib`)" in prompt
+    assert "LibState" in prompt
+    assert "error[E0425]" in prompt
+    assert "compilation failed" in prompt

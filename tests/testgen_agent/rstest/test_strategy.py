@@ -7,6 +7,14 @@ from testgen_agent.rstest.strategy import RstestStrategy
 
 
 def test_rstest_strategy_interface(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "demo"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
     strat = RstestStrategy()
     assert strat.name == "rstest"
 
