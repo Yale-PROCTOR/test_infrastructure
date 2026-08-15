@@ -6,9 +6,14 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from testgen_agent.core.agent import CliAgentBinary, FakeAgentBinary
+from testgen_agent.core.loop import ConvergenceLoop
+from testgen_agent.core.models import LoopConfig
 from testgen_agent.rstest.models import ProjectKind
 from testgen_agent.rstest.preparer import ProjectPreparer
 from testgen_agent.rstest.runner import TestRunner
+from testgen_agent.rstest.strategy import RstestStrategy
+from testgen_agent.stage import run_stage
 
 logger = logging.getLogger("testgen_agent")
 
@@ -103,6 +108,60 @@ def build_parser() -> argparse.ArgumentParser:
         help="Timeout in seconds",
     )
 
+    # generate subcommand (full convergence loop)
+    gen_p = subparsers.add_parser(
+        "generate",
+        help="Run autonomous iterative test generation loop with a coding agent",
+    )
+    gen_p.add_argument(
+        "--project-dir",
+        type=Path,
+        required=True,
+        help="Path to Rust project",
+    )
+    gen_p.add_argument(
+        "--agent",
+        type=str,
+        default="opencode",
+        help="Agent binary to use ('opencode', 'fake', or command name)",
+    )
+    gen_p.add_argument(
+        "--attempts",
+        type=int,
+        default=3,
+        help="Maximum loop iteration attempts",
+    )
+    gen_p.add_argument(
+        "--vectors",
+        type=Path,
+        default=None,
+        help="Directory with initial test vector JSONs",
+    )
+    gen_p.add_argument(
+        "--timeout",
+        type=float,
+        default=300.0,
+        help="Timeout in seconds per attempt",
+    )
+
+    # stage subcommand (Proctor envelope)
+    stage_p = subparsers.add_parser(
+        "stage",
+        help="Run test generation stage via Proctor envelope (stage_input.json)",
+    )
+    stage_p.add_argument(
+        "--input",
+        type=Path,
+        required=True,
+        help="Path to stage_input.json",
+    )
+    stage_p.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Path to stage_output.json",
+    )
+
     return parser
 
 
@@ -115,6 +174,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         level=log_level,
         format="[%(levelname)s] %(name)s: %(message)s",
     )
+
+    if args.command == "stage":
+        return run_stage(args.input, args.output)
 
     project_dir = args.project_dir.resolve()
     if not project_dir.exists():
@@ -148,6 +210,32 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if not result.ok:
             return 1
+
+    if args.command == "generate":
+        logger.info(
+            "Running test generation loop on %s with agent '%s'",
+            project_dir,
+            args.agent,
+        )
+        agent = (
+            FakeAgentBinary()
+            if args.agent == "fake"
+            else CliAgentBinary(binary=args.agent)
+        )
+        loop_config = LoopConfig(max_attempts=args.attempts, timeout_s=args.timeout)
+        strategy = RstestStrategy()
+        loop = ConvergenceLoop(strategy=strategy, agent=agent, config=loop_config)
+        vectors_dir = args.vectors.resolve() if args.vectors else None
+
+        res = loop.run(workspace_dir=project_dir, initial_assets=vectors_dir)
+        print(res.final_evaluation.feedback_text)
+        if not res.success:
+            logger.error("Test generation did not converge.")
+            return 1
+        logger.info(
+            "Test generation successfully converged in %d iteration(s)!",
+            res.iterations,
+        )
 
     return 0
 

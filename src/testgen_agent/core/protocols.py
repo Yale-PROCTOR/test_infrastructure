@@ -9,6 +9,8 @@ from testgen_agent.core.models import EvaluationResult
 class TestGenStrategy(Protocol):
     """Protocol implemented by each test generation variant."""
 
+    __test__: bool = False
+
     @property
     def name(self) -> str:
         """Name of the strategy."""
