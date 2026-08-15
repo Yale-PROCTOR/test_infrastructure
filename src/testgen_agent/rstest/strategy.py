@@ -72,3 +72,8 @@ class RstestStrategy(TestGenStrategy):
     @override
     def is_converged(self, evaluation: EvaluationResult) -> bool:
         return evaluation.passed and evaluation.tests_count > 0
+
+    @override
+    def teardown(self, project_dir: Path) -> None:
+        preparer = ProjectPreparer(project_dir)
+        preparer.teardown()

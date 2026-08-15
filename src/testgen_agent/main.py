@@ -180,6 +180,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Timeout in seconds per attempt",
     )
 
+    # teardown subcommand
+    teardown_p = subparsers.add_parser(
+        "teardown",
+        help="Teardown test harness, vectors, nextest config, and dev-dependencies",
+    )
+    teardown_p.add_argument(
+        "--project-dir",
+        type=Path,
+        required=True,
+        help="Path to Rust project",
+    )
+
     # stage subcommand (Proctor envelope)
     stage_p = subparsers.add_parser(
         "stage",
@@ -218,6 +230,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not project_dir.exists():
         logger.error("Project directory does not exist: %s", project_dir)
         return 1
+
+    if args.command == "teardown":
+        logger.info("Tearing down test artifacts in %s", project_dir)
+        preparer = ProjectPreparer(project_dir)
+        preparer.teardown()
+        logger.info("Teardown completed successfully.")
+        return 0
 
     if args.command in ("setup", "auto"):
         kind_override: ProjectKind | None = args.kind

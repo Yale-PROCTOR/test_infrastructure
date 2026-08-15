@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 import shlex
 import shutil
@@ -181,6 +182,83 @@ def prepare_test_assets(
     ensure_nextest_config(project_dir)
 
 
+def teardown_test_assets(project_dir: Path) -> None:
+    tests_dir = project_dir / "tests"
+    int_tests = tests_dir / "int_tests.rs"
+    test_vectors_dir = tests_dir / "test_vectors"
+
+    if int_tests.exists():
+        int_tests.unlink()
+        logger.info("Removed %s", int_tests)
+
+    if test_vectors_dir.exists():
+        shutil.rmtree(test_vectors_dir)
+        logger.info("Removed %s", test_vectors_dir)
+
+    if tests_dir.exists():
+        with contextlib.suppress(OSError):
+            tests_dir.rmdir()
+
+    nextest_toml = project_dir / ".config" / "nextest.toml"
+    if nextest_toml.exists():
+        nextest_toml.unlink()
+        logger.info("Removed %s", nextest_toml)
+        config_dir = project_dir / ".config"
+        if config_dir.exists():
+            with contextlib.suppress(OSError):
+                config_dir.rmdir()
+
+    nextest_target = project_dir / "target" / "nextest"
+    if nextest_target.exists():
+        shutil.rmtree(nextest_target)
+        logger.info("Removed %s", nextest_target)
+
+
+def remove_dev_dependencies(
+    cargo_toml: Path,
+    dep_names: list[str] | None = None,
+) -> bool:
+    if not cargo_toml.exists():
+        return False
+
+    targets = dep_names or [
+        "assert_cmd",
+        "predicates",
+        "rstest",
+        "serde",
+        "serde_json",
+        "gag",
+        "regex",
+        "libloading",
+    ]
+
+    content = cargo_toml.read_text(encoding="utf-8")
+    doc = tomlkit.parse(content)
+    if "dev-dependencies" not in doc:
+        return False
+
+    dev_deps = doc["dev-dependencies"]
+    if not isinstance(dev_deps, dict):
+        return False
+
+    modified = False
+    for name in targets:
+        if name in dev_deps:
+            del dev_deps[name]
+            modified = True
+
+    if len(dev_deps) == 0:
+        del doc["dev-dependencies"]
+        modified = True
+
+    if modified:
+        cargo_toml.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        logger.info("Cleaned up dev-dependencies in %s", cargo_toml)
+        return True
+
+    return False
+
+
 class ProjectPreparer:
     """Prepares a Rust project workspace for test generation and test driving."""
 
@@ -201,3 +279,8 @@ class ProjectPreparer:
         add_dev_dependencies(self.project_dir, detected_kind, timeout_s=timeout_s)
         prepare_test_assets(self.project_dir, detected_kind, initial_test_vectors)
         return detected_kind
+
+    def teardown(self) -> None:
+        """Purge scaffolded test harnesses, vectors, configs, and dev deps."""
+        teardown_test_assets(self.project_dir)
+        remove_dev_dependencies(self.cargo_toml)

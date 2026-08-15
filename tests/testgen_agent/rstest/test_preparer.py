@@ -94,3 +94,44 @@ name = "my_lib"
     assert "{{crate_name}}" not in int_tests.read_text(encoding="utf-8")
     assert (tmp_path / "tests" / "test_vectors" / "test1.json").exists()
     assert (tmp_path / ".config" / "nextest.toml").exists()
+
+
+def test_teardown_test_assets_and_deps(tmp_path: Path) -> None:
+    from testgen_agent.rstest.preparer import ProjectPreparer
+
+    cargo_toml = tmp_path / "Cargo.toml"
+    cargo_toml.write_text(
+        """
+[package]
+name = "teardown_demo"
+version = "0.1.0"
+edition = "2021"
+
+[dev-dependencies]
+rstest = "0.26.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+custom_dep = "1.2.3"
+""",
+        encoding="utf-8",
+    )
+
+    prepare_test_assets(tmp_path, "bin")
+    (tmp_path / "target" / "nextest").mkdir(parents=True, exist_ok=True)
+
+    assert (tmp_path / "tests" / "int_tests.rs").exists()
+    assert (tmp_path / ".config" / "nextest.toml").exists()
+    assert (tmp_path / "target" / "nextest").exists()
+
+    preparer = ProjectPreparer(tmp_path)
+    preparer.teardown()
+
+    assert not (tmp_path / "tests").exists()
+    assert not (tmp_path / ".config").exists()
+    assert not (tmp_path / "target" / "nextest").exists()
+
+    updated_cargo = cargo_toml.read_text(encoding="utf-8")
+    assert "rstest" not in updated_cargo
+    assert "serde" not in updated_cargo
+    # Custom non-scaffolded dependency is preserved
+    assert "custom_dep" in updated_cargo

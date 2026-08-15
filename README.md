@@ -139,6 +139,9 @@ uv run testgen auto --project-dir path/to/project
 
 # Run full autonomous convergence loop with a coding agent
 uv run testgen generate --project-dir path/to/project --agent opencode --attempts 3
+
+# Teardown test harness and purge scaffolding artifacts
+uv run testgen teardown --project-dir path/to/project
 ```
 
 ### 2. `testgen-stage` -- Proctor Stage Contract

@@ -45,3 +45,7 @@ class TestGenStrategy(Protocol):
     def is_converged(self, evaluation: EvaluationResult) -> bool:
         """Determine if all tests pass and criteria are satisfied."""
         ...
+
+    def teardown(self, project_dir: Path) -> None:
+        """Purge scaffolded test harnesses, vectors, and strategy artifacts."""
+        ...
