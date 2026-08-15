@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import logging
+import shutil
+import subprocess
+from pathlib import Path
+
+logger = logging.getLogger("testgen_agent.core.workspace")
+
+
+class WorkspaceError(RuntimeError):
+    """Raised when a workspace or git operation fails."""
+
+
+class WorkspaceManager:
+    """Manages workspace staging and git transactional checkpoints/reverts."""
+
+    @staticmethod
+    def stage_project(
+        source_dir: Path,
+        target_dir: Path,
+        overwrite: bool = True,
+    ) -> Path:
+        """Copies project to target directory, ignoring build and git files."""
+        source = source_dir.resolve()
+        target = target_dir.resolve()
+
+        if not source.exists() or not source.is_dir():
+            raise WorkspaceError(
+                f"Source directory does not exist or is not a directory: {source}"
+            )
+
+        if target.exists():
+            if overwrite:
+                shutil.rmtree(target)
+            else:
+                raise WorkspaceError(f"Target directory already exists: {target}")
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        def _ignore_patterns(path: str, names: list[str]) -> set[str]:
+            ignored = set()
+            for name in names:
+                if name in {".git", "target", ".venv", "__pycache__"}:
+                    ignored.add(name)
+            return ignored
+
+        shutil.copytree(source, target, ignore=_ignore_patterns)
+        logger.debug("Staged project from %s to %s", source, target)
+        return target
+
+    @staticmethod
+    def _run_git_cmd(
+        project_dir: Path,
+        args: list[str],
+        check: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = ["git", *args]
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=project_dir,
+                capture_output=True,
+                text=True,
+                check=check,
+            )
+        except subprocess.CalledProcessError as e:
+            logger.error("Git command '%s' failed: %s", " ".join(cmd), e.stderr)
+            raise WorkspaceError(
+                f"Git command failed: {' '.join(cmd)}\n{e.stderr}"
+            ) from e
+        return res
+
+    @classmethod
+    def init_git(cls, project_dir: Path) -> None:
+        """Initializes git repository if not already initialized."""
+        project_dir = project_dir.resolve()
+        git_dir = project_dir / ".git"
+
+        if not git_dir.exists():
+            cls._run_git_cmd(project_dir, ["init", "-b", "main"])
+
+        # Configure local git user/email if not set
+        cls._run_git_cmd(project_dir, ["config", "user.name", "TestGen Agent"])
+        cls._run_git_cmd(project_dir, ["config", "user.email", "testgen@proctor.local"])
+
+    @classmethod
+    def create_checkpoint(cls, project_dir: Path, message: str) -> str:
+        """Stages all files and commits a checkpoint. Returns the commit hash."""
+        project_dir = project_dir.resolve()
+        cls.init_git(project_dir)
+
+        cls._run_git_cmd(project_dir, ["add", "-A"])
+        # Check if there are changes to commit
+        status_res = cls._run_git_cmd(project_dir, ["status", "--porcelain"])
+        if status_res.stdout.strip():
+            cls._run_git_cmd(project_dir, ["commit", "-m", message])
+        else:
+            # Check if HEAD exists, if not, create empty commit
+            head_check = cls._run_git_cmd(
+                project_dir, ["rev-parse", "--verify", "HEAD"], check=False
+            )
+            if head_check.returncode != 0:
+                cls._run_cmd = cls._run_git_cmd(
+                    project_dir, ["commit", "--allow-empty", "-m", message]
+                )
+
+        rev_res = cls._run_git_cmd(project_dir, ["rev-parse", "HEAD"])
+        commit_hash = rev_res.stdout.strip()
+        logger.debug("Created git checkpoint %s: %s", commit_hash[:8], message)
+        return commit_hash
+
+    @classmethod
+    def revert_to_checkpoint(cls, project_dir: Path, commit_ish: str = "HEAD") -> None:
+        """Hard resets workspace to a given commit and cleans untracked files."""
+        project_dir = project_dir.resolve()
+        logger.debug("Reverting workspace %s to %s", project_dir, commit_ish)
+        cls._run_git_cmd(project_dir, ["reset", "--hard", commit_ish])
+        cls._run_git_cmd(project_dir, ["clean", "-fd"])
+
+    @classmethod
+    def get_diff(cls, project_dir: Path, base_commit: str = "HEAD~1") -> str:
+        """Returns the diff against base_commit or HEAD."""
+        project_dir = project_dir.resolve()
+        res = cls._run_git_cmd(project_dir, ["diff", base_commit], check=False)
+        return res.stdout

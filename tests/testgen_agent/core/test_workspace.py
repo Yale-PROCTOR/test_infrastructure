@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from testgen_agent.core.workspace import WorkspaceError, WorkspaceManager
+
+
+def test_stage_project(tmp_path: Path) -> None:
+    src = tmp_path / "src_project"
+    src.mkdir()
+    (src / "Cargo.toml").write_text('[package]\nname = "foo"\n', encoding="utf-8")
+    (src / "src").mkdir()
+    lib_content = "pub fn add(a: i32, b: i32) -> i32 { a + b }\n"
+    (src / "src" / "lib.rs").write_text(lib_content, encoding="utf-8")
+
+    # Excluded directories
+    (src / ".git").mkdir()
+    (src / ".git" / "config").write_text("git config", encoding="utf-8")
+    (src / "target").mkdir()
+    (src / "target" / "dummy").write_text("binary", encoding="utf-8")
+
+    dst = tmp_path / "staged_project"
+    res = WorkspaceManager.stage_project(src, dst)
+
+    assert res == dst
+    assert (dst / "Cargo.toml").exists()
+    assert (dst / "src" / "lib.rs").exists()
+    assert not (dst / ".git").exists()
+    assert not (dst / "target").exists()
+
+
+def test_stage_project_nonexistent(tmp_path: Path) -> None:
+    with pytest.raises(WorkspaceError):
+        WorkspaceManager.stage_project(tmp_path / "nonexistent", tmp_path / "dst")
+
+
+def test_git_checkpoint_and_revert(tmp_path: Path) -> None:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    file1 = proj / "file1.txt"
+    file1.write_text("hello v1\n", encoding="utf-8")
+
+    # Baseline checkpoint
+    c1 = WorkspaceManager.create_checkpoint(proj, "initial commit")
+    assert len(c1) == 40
+
+    # Modify file and create a new untracked file
+    file1.write_text("hello v2 modified\n", encoding="utf-8")
+    file2 = proj / "file2.txt"
+    file2.write_text("untracked\n", encoding="utf-8")
+
+    # Check diff
+    diff = WorkspaceManager.get_diff(proj, base_commit="HEAD")
+    assert "+hello v2 modified" in diff
+
+    # Revert to checkpoint
+    WorkspaceManager.revert_to_checkpoint(proj, "HEAD")
+    assert file1.read_text(encoding="utf-8") == "hello v1\n"
+    assert not file2.exists()
