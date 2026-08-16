@@ -46,9 +46,10 @@ fn get_library_path() -> PathBuf {
 
 #[rstest]
 fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
-    let json_content = fs::read_to_string(&path).unwrap_or_else(|_| panic!("Could not read file {:?}", path));
-    let vector: TestVector =
-        serde_json::from_str(&json_content).unwrap_or_else(|_| panic!("Could not parse JSON in {:?}", path));
+    let json_content =
+        fs::read_to_string(&path).unwrap_or_else(|_| panic!("Could not read file {:?}", path));
+    let vector: TestVector = serde_json::from_str(&json_content)
+        .unwrap_or_else(|_| panic!("Could not parse JSON in {:?}", path));
 
     if let Some(ref ub) = vector.has_ub {
         let is_ub = match ub {
@@ -66,11 +67,20 @@ fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
 
     let lib_path = get_library_path();
     eprintln!("Running test {:?} with library: {:?}", path, lib_path);
-    let lib = unsafe { Library::new(&lib_path).unwrap_or_else(|e| panic!("Failed to load library {:?}: {}", lib_path, e)) };
+    let lib = unsafe {
+        Library::new(&lib_path)
+            .unwrap_or_else(|e| panic!("Failed to load library {:?}: {}", lib_path, e))
+    };
 
     // 1. Prepare IO capture
-    let stdout_buf = vector.stdout.as_ref().map(|_| BufferRedirect::stdout().unwrap());
-    let stderr_buf = vector.stderr.as_ref().map(|_| BufferRedirect::stderr().unwrap());
+    let stdout_buf = vector
+        .stdout
+        .as_ref()
+        .map(|_| BufferRedirect::stdout().unwrap());
+    let stderr_buf = vector
+        .stderr
+        .as_ref()
+        .map(|_| BufferRedirect::stderr().unwrap());
 
     // 2. Prepare the necessary lib state: expected, and under-process
     // let expected = vector.lib_state_out;
@@ -80,6 +90,7 @@ fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
         // let func: libloading::Symbol<unsafe extern "C" fn(...) -> ...> =
         //     lib.get(b"some_function\0").expect("Symbol not found");
         // let _ret = func(...);
+        todo!("Implement library FFI call in tests/int_tests.rs");
     }
 
     // 4. Verify standard output if specified
@@ -89,7 +100,13 @@ fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
         drop(buf); // Release stdout
         if config.is_regex {
             let re = Regex::new(&config.pattern).unwrap();
-            assert!(re.is_match(&output), "stdout regex mismatch in {:?}\nExpected match for: {}\nActual: {}", path, config.pattern, output);
+            assert!(
+                re.is_match(&output),
+                "stdout regex mismatch in {:?}\nExpected match for: {}\nActual: {}",
+                path,
+                config.pattern,
+                output
+            );
         } else {
             assert_eq!(output, config.pattern, "stdout mismatch in {:?}", path);
         }
@@ -102,7 +119,13 @@ fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
         drop(buf); // Release stderr
         if config.is_regex {
             let re = Regex::new(&config.pattern).unwrap();
-            assert!(re.is_match(&output), "stderr regex mismatch in {:?}\nExpected match for: {}\nActual: {}", path, config.pattern, output);
+            assert!(
+                re.is_match(&output),
+                "stderr regex mismatch in {:?}\nExpected match for: {}\nActual: {}",
+                path,
+                config.pattern,
+                output
+            );
         } else {
             assert_eq!(output, config.pattern, "stderr mismatch in {:?}", path);
         }
