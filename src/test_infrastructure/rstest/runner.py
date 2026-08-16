@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -252,24 +253,73 @@ class TestRunner:
     ) -> CoverageSummary | None:
         """Executes cargo llvm-cov to extract structured coverage metrics."""
         cwd = project_dir.resolve()
+        bin_over = bin_override or self.bin_override
         env = self._build_env(
             bin_override=bin_override,
             lib_override=lib_override,
             extra_env=extra_env,
         )
 
-        args = [
-            "cargo",
-            "llvm-cov",
-            "--json",
-            "--summary-only",
-            "--test",
-            "int_tests",
-            "--",
-            "--test-threads=1",
-        ]
-
         try:
+            if bin_over is not None and bin_over.exists():
+                # 1. Run tests with --no-report so child process emits profraw counters
+                run_args = [
+                    "cargo",
+                    "llvm-cov",
+                    "--test",
+                    "int_tests",
+                    "--no-report",
+                    "--",
+                    "--test-threads=1",
+                ]
+                subprocess.run(
+                    run_args,
+                    cwd=cwd,
+                    env=env,
+                    timeout=timeout_s,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+                # 2. Sync override binary into llvm-cov build destination
+                target_bin = (
+                    cwd / "target" / "llvm-cov-target" / "debug" / bin_over.name
+                )
+                if target_bin.parent.exists():
+                    shutil.copy2(bin_over, target_bin)
+
+                # 3. Generate summary report
+                rep_args = [
+                    "cargo",
+                    "llvm-cov",
+                    "report",
+                    "--json",
+                    "--summary-only",
+                ]
+                proc = subprocess.run(
+                    rep_args,
+                    cwd=cwd,
+                    env=env,
+                    timeout=timeout_s,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return parse_llvm_cov_json(proc.stdout)
+                return None
+
+            args = [
+                "cargo",
+                "llvm-cov",
+                "--json",
+                "--summary-only",
+                "--test",
+                "int_tests",
+                "--",
+                "--test-threads=1",
+            ]
             proc = subprocess.run(
                 args,
                 cwd=cwd,

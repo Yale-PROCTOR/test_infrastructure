@@ -54,6 +54,9 @@ fn test_from_json(#[files("tests/test_vectors/*.json")] path: PathBuf) {
         let p = format!("{:?}", c.get_program());
         (c, p)
     };
+    if let Ok(prof) = std::env::var("LLVM_PROFILE_FILE") {
+        cmd.env("LLVM_PROFILE_FILE", prof);
+    }
     eprintln!("Running test {:?} with binary: {}", path, target_desc);
 
     cmd.args(&test_case.argv).write_stdin(test_case.stdin);
