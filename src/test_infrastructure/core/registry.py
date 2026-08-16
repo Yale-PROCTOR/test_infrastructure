@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from testgen_agent.core.protocols import TestGenStrategy
+from test_infrastructure.core.protocols import TestGenStrategy
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,6 @@ def list_strategies() -> list[str]:
 
 def _ensure_builtins_registered() -> None:
     if "rstest" not in _STRATEGY_FACTORIES:
-        from testgen_agent.rstest.strategy import RstestStrategy
+        from test_infrastructure.rstest.strategy import RstestStrategy
 
         register_strategy("rstest", RstestStrategy)

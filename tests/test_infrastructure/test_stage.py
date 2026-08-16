@@ -2,16 +2,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from testgen_agent.core.agent import FakeAgentBinary
-from testgen_agent.core.models import EvaluationResult
-from testgen_agent.envelope import (
+from test_infrastructure.core.agent import FakeAgentBinary
+from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.envelope import (
     InputArtifacts,
     OutputDestinations,
     StageInput,
     StageOutput,
 )
-from testgen_agent.rstest.strategy import RstestStrategy
-from testgen_agent.stage import run_stage
+from test_infrastructure.rstest.strategy import RstestStrategy
+from test_infrastructure.stage import run_stage
 
 
 def test_run_stage_missing_rust_project(tmp_path: Path) -> None:

@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-logger = logging.getLogger("testgen_agent.core.workspace")
+logger = logging.getLogger("test_infrastructure.core.workspace")
 
 
 class WorkspaceError(RuntimeError):

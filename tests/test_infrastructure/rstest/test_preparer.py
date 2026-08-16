@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from testgen_agent.rstest.preparer import (
+from test_infrastructure.rstest.preparer import (
     detect_project_kind,
     ensure_rlib,
     prepare_test_assets,
@@ -97,7 +97,7 @@ name = "my_lib"
 
 
 def test_teardown_test_assets_and_deps(tmp_path: Path) -> None:
-    from testgen_agent.rstest.preparer import ProjectPreparer
+    from test_infrastructure.rstest.preparer import ProjectPreparer
 
     cargo_toml = tmp_path / "Cargo.toml"
     cargo_toml.write_text(

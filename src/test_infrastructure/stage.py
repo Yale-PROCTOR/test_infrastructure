@@ -7,24 +7,24 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from testgen_agent.core.agent import AgentBinary, get_agent
-from testgen_agent.core.loop import ConvergenceLoop
-from testgen_agent.core.models import TestGenConfig
-from testgen_agent.core.registry import get_strategy
-from testgen_agent.core.workspace import WorkspaceManager
-from testgen_agent.envelope import (
+from test_infrastructure.core.agent import AgentBinary, get_agent
+from test_infrastructure.core.loop import ConvergenceLoop
+from test_infrastructure.core.models import TestGenConfig
+from test_infrastructure.core.registry import get_strategy
+from test_infrastructure.core.workspace import WorkspaceManager
+from test_infrastructure.envelope import (
     OutputDestinations,
     StageInput,
     StageOutput,
 )
 
-logger = logging.getLogger("testgen_agent.stage")
+logger = logging.getLogger("test_infrastructure.stage")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="testgen-stage",
-        description="Proctor stage runner for test generation",
+        prog="testinfra-stage",
+        description="Proctor stage runner for testing infrastructure",
     )
     parser.add_argument(
         "--input",

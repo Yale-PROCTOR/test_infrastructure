@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from testgen_agent.rstest.models import (
+from test_infrastructure.rstest.models import (
     OutputConfig,
     TestCaseFailure,
     TestRunResult,

@@ -4,16 +4,16 @@ import logging
 from importlib import resources
 from pathlib import Path
 
-from testgen_agent.core.models import EvaluationResult
-from testgen_agent.rstest.preparer import detect_project_kind
+from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.rstest.preparer import detect_project_kind
 
-logger = logging.getLogger("testgen_agent.rstest.prompts")
+logger = logging.getLogger("test_infrastructure.rstest.prompts")
 
 
 def _read_resource_text(filename: str) -> str:
     try:
         return (
-            resources.files("testgen_agent.rstest.resources")
+            resources.files("test_infrastructure.rstest.resources")
             .joinpath(filename)
             .read_text(encoding="utf-8")
         )

@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import override
 
-from testgen_agent.core.agent import FakeAgentBinary
-from testgen_agent.core.loop import ConvergenceLoop
-from testgen_agent.core.models import EvaluationResult, TestGenConfig
-from testgen_agent.core.protocols import TestGenStrategy
+from test_infrastructure.core.agent import FakeAgentBinary
+from test_infrastructure.core.loop import ConvergenceLoop
+from test_infrastructure.core.models import EvaluationResult, TestGenConfig
+from test_infrastructure.core.protocols import TestGenStrategy
 
 
 class MockStrategy(TestGenStrategy):

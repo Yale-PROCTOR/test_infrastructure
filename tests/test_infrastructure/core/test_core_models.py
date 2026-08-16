@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from testgen_agent.core.models import (
+from test_infrastructure.core.models import (
     EvaluationResult,
     TestGenRunResult,
 )
@@ -21,7 +21,7 @@ def test_evaluation_result() -> None:
 
 
 def test_test_gen_config_defaults() -> None:
-    from testgen_agent.core.models import TestGenConfig
+    from test_infrastructure.core.models import TestGenConfig
 
     cfg = TestGenConfig()
     assert cfg.strategy == "rstest"
@@ -31,7 +31,7 @@ def test_test_gen_config_defaults() -> None:
 
 
 def test_test_gen_config_custom() -> None:
-    from testgen_agent.core.models import TestGenConfig
+    from test_infrastructure.core.models import TestGenConfig
 
     cfg = TestGenConfig(
         strategy="custom",

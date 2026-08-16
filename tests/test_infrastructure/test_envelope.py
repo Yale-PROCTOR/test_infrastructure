@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from testgen_agent.envelope import (
+from test_infrastructure.envelope import (
     ContractError,
     InputArtifacts,
     OutputDestinations,

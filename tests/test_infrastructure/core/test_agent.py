@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from testgen_agent.core.agent import (
+from test_infrastructure.core.agent import (
     ClaudeCodeAgent,
     FakeAgentBinary,
     OpenCodeAgent,
@@ -63,7 +63,7 @@ def test_claude_code_agent_build_command() -> None:
 
 
 def test_agent_command_execution(tmp_path: Path) -> None:
-    from testgen_agent.core.agent import _run_agent_command
+    from test_infrastructure.core.agent import _run_agent_command
 
     cmd = [
         sys.executable,
@@ -78,7 +78,7 @@ def test_agent_command_execution(tmp_path: Path) -> None:
 
 
 def test_agent_command_timeout(tmp_path: Path) -> None:
-    from testgen_agent.core.agent import _run_agent_command
+    from test_infrastructure.core.agent import _run_agent_command
 
     cmd = [sys.executable, "-c", "import time; time.sleep(2)"]
     res = _run_agent_command(cmd, tmp_path, "TestAgent", timeout_s=0.2)

@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-logger = logging.getLogger("testgen_agent.core.agent")
+logger = logging.getLogger("test_infrastructure.core.agent")
 
 
 class AgentExecutionResult(BaseModel):

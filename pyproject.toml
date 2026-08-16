@@ -1,7 +1,7 @@
 [project]
-name = "testgen_agent"
+name = "test_infrastructure"
 version = "0.1.0"
-description = "Test Generation Agent"
+description = "Proctor Testing Infrastructure & Harness Platform"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -12,8 +12,10 @@ dependencies = [
 ]
 
 [project.scripts]
-testgen = "testgen_agent.main:main"
-testgen-stage = "testgen_agent.stage:main"
+testinfra = "test_infrastructure.main:main"
+testinfra-stage = "test_infrastructure.stage:main"
+test-infra = "test_infrastructure.main:main"
+test-infra-stage = "test_infrastructure.stage:main"
 
 [build-system]
 requires = ["uv_build>=0.11.0,<0.12.0"]

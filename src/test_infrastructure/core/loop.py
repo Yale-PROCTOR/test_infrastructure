@@ -4,12 +4,12 @@ import json
 import logging
 from pathlib import Path
 
-from testgen_agent.core.agent import AgentBinary
-from testgen_agent.core.models import TestGenConfig, TestGenRunResult
-from testgen_agent.core.protocols import TestGenStrategy
-from testgen_agent.core.workspace import WorkspaceManager
+from test_infrastructure.core.agent import AgentBinary
+from test_infrastructure.core.models import TestGenConfig, TestGenRunResult
+from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.core.workspace import WorkspaceManager
 
-logger = logging.getLogger("testgen_agent.core.loop")
+logger = logging.getLogger("test_infrastructure.core.loop")
 
 
 class ConvergenceLoop:

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from testgen_agent.core.models import EvaluationResult
-from testgen_agent.rstest.prompts import build_rstest_prompt
+from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.rstest.prompts import build_rstest_prompt
 
 
 def test_build_rstest_prompt_bin(tmp_path: Path) -> None:

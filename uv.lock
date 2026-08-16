@@ -481,7 +481,7 @@ wheels = [
 ]
 
 [[package]]
-name = "testgen-agent"
+name = "test-infrastructure"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

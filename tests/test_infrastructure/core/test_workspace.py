@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from testgen_agent.core.workspace import WorkspaceError, WorkspaceManager
+from test_infrastructure.core.workspace import WorkspaceError, WorkspaceManager
 
 
 def test_stage_project(tmp_path: Path) -> None:

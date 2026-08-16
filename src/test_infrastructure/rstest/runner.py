@@ -11,14 +11,14 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
-from testgen_agent.rstest.models import (
+from test_infrastructure.rstest.models import (
     CoverageItem,
     CoverageSummary,
     FileCoverage,
     TestCaseFailure,
     TestRunResult,
 )
-from testgen_agent.rstest.preparer import ensure_nextest_config
+from test_infrastructure.rstest.preparer import ensure_nextest_config
 
 logger = logging.getLogger(__name__)
 

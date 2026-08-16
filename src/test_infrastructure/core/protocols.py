@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from testgen_agent.core.models import EvaluationResult
+from test_infrastructure.core.models import EvaluationResult
 
 
 class TestGenStrategy(Protocol):

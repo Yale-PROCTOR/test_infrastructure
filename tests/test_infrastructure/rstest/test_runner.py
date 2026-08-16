@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from testgen_agent.rstest.runner import (
+from test_infrastructure.rstest.runner import (
     TestRunner,
     extract_compiler_errors,
     parse_junit_xml,
@@ -131,7 +131,7 @@ def test_runner_lib_override_so_env(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_parse_llvm_cov_json() -> None:
-    from testgen_agent.rstest.runner import parse_llvm_cov_json
+    from test_infrastructure.rstest.runner import parse_llvm_cov_json
 
     sample_json = """{
       "data": [

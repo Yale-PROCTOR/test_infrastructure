@@ -5,14 +5,14 @@ from typing import override
 
 import pytest
 
-from testgen_agent.core.models import EvaluationResult
-from testgen_agent.core.protocols import TestGenStrategy
-from testgen_agent.core.registry import (
+from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.core.registry import (
     get_strategy,
     list_strategies,
     register_strategy,
 )
-from testgen_agent.rstest.strategy import RstestStrategy
+from test_infrastructure.rstest.strategy import RstestStrategy
 
 
 class DummyStrategy(TestGenStrategy):

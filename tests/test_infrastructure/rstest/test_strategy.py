@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from testgen_agent.core.models import EvaluationResult
-from testgen_agent.rstest.strategy import RstestStrategy
+from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.rstest.strategy import RstestStrategy
 
 
 def test_rstest_strategy_interface(tmp_path: Path) -> None:

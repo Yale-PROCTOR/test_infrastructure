@@ -3,11 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, override
 
-from testgen_agent.core.models import EvaluationResult
-from testgen_agent.core.protocols import TestGenStrategy
-from testgen_agent.rstest.preparer import ProjectPreparer
-from testgen_agent.rstest.prompts import build_rstest_prompt
-from testgen_agent.rstest.runner import TestRunner
+from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.rstest.preparer import ProjectPreparer
+from test_infrastructure.rstest.prompts import build_rstest_prompt
+from test_infrastructure.rstest.runner import TestRunner
 
 
 class RstestStrategy(TestGenStrategy):

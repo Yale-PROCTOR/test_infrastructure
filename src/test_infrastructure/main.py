@@ -6,19 +6,19 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from testgen_agent.core.agent import get_agent
-from testgen_agent.core.loop import ConvergenceLoop
-from testgen_agent.core.models import TestGenConfig
-from testgen_agent.core.registry import get_strategy
-from testgen_agent.stage import run_stage
+from test_infrastructure.core.agent import get_agent
+from test_infrastructure.core.loop import ConvergenceLoop
+from test_infrastructure.core.models import TestGenConfig
+from test_infrastructure.core.registry import get_strategy
+from test_infrastructure.stage import run_stage
 
-logger = logging.getLogger("testgen_agent")
+logger = logging.getLogger("test_infrastructure")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="testgen",
-        description="Autonomous and template-driven test generation agent harness",
+        prog="testinfra",
+        description="Proctor Testing Infrastructure & Harness Platform",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 

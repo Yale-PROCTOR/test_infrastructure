@@ -11,7 +11,7 @@ from pathlib import Path
 
 import tomlkit
 
-from testgen_agent.rstest.models import ProjectKind
+from test_infrastructure.rstest.models import ProjectKind
 
 logger = logging.getLogger(__name__)
 RESOURCE_DIR = Path(__file__).resolve().parent / "resources"
