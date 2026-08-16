@@ -11,7 +11,13 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
-from testgen_agent.rstest.models import TestCaseFailure, TestRunResult
+from testgen_agent.rstest.models import (
+    CoverageItem,
+    CoverageSummary,
+    FileCoverage,
+    TestCaseFailure,
+    TestRunResult,
+)
 from testgen_agent.rstest.preparer import ensure_nextest_config
 
 logger = logging.getLogger(__name__)
@@ -58,22 +64,19 @@ def parse_junit_xml(
             if match:
                 vector_path = Path(match.group(1))
                 if vector_path.exists():
-                    try:
+                    with contextlib.suppress(Exception):
                         vector_data = json.loads(
                             vector_path.read_text(encoding="utf-8")
                         )
-                    except Exception as e:
-                        logger.warning(
-                            "Failed to parse test vector JSON %s: %e",
-                            vector_path,
-                            e,
-                        )
-            elif test_vectors_dir and test_vectors_dir.exists():
-                candidate = test_vectors_dir / f"{tc_name}.json"
-                if candidate.exists():
-                    vector_path = candidate
-                    with contextlib.suppress(Exception):
-                        vector_data = json.loads(candidate.read_text(encoding="utf-8"))
+
+            if not vector_path and test_vectors_dir and test_vectors_dir.exists():
+                for p in sorted(test_vectors_dir.glob("*.json")):
+                    stem = p.stem.replace("-", "_")
+                    if stem in tc_name:
+                        vector_path = p
+                        with contextlib.suppress(Exception):
+                            vector_data = json.loads(p.read_text(encoding="utf-8"))
+                        break
 
             incorrect_testcases.append(
                 TestCaseFailure(
@@ -84,7 +87,7 @@ def parse_junit_xml(
                 )
             )
 
-    successes = max(0, tests - (failures + errors + skipped))
+    successes = max(0, tests - failures - errors - skipped)
     return TestRunResult(
         tests=tests,
         successes=successes,
@@ -124,6 +127,72 @@ def extract_compiler_errors(stdout: str) -> list[str]:
     return errors
 
 
+def parse_llvm_cov_json(json_str: str) -> CoverageSummary:
+    """Parses cargo-llvm-cov summary JSON into CoverageSummary."""
+    try:
+        data = json.loads(json_str)
+    except json.JSONDecodeError:
+        return CoverageSummary()
+
+    export_data = data.get("data", [])
+    if not export_data:
+        return CoverageSummary()
+
+    first_export = export_data[0]
+    totals = first_export.get("totals", {})
+
+    lines = CoverageItem(
+        count=int(totals.get("lines", {}).get("count", 0)),
+        covered=int(totals.get("lines", {}).get("covered", 0)),
+        percent=float(totals.get("lines", {}).get("percent", 0.0)),
+    )
+    functions = CoverageItem(
+        count=int(totals.get("functions", {}).get("count", 0)),
+        covered=int(totals.get("functions", {}).get("covered", 0)),
+        percent=float(totals.get("functions", {}).get("percent", 0.0)),
+    )
+    regions = CoverageItem(
+        count=int(totals.get("regions", {}).get("count", 0)),
+        covered=int(totals.get("regions", {}).get("covered", 0)),
+        percent=float(totals.get("regions", {}).get("percent", 0.0)),
+    )
+
+    files: list[FileCoverage] = []
+    for f in first_export.get("files", []):
+        fn = str(f.get("filename", ""))
+        summary = f.get("summary", {})
+        f_lines = CoverageItem(
+            count=int(summary.get("lines", {}).get("count", 0)),
+            covered=int(summary.get("lines", {}).get("covered", 0)),
+            percent=float(summary.get("lines", {}).get("percent", 0.0)),
+        )
+        f_funcs = CoverageItem(
+            count=int(summary.get("functions", {}).get("count", 0)),
+            covered=int(summary.get("functions", {}).get("covered", 0)),
+            percent=float(summary.get("functions", {}).get("percent", 0.0)),
+        )
+        f_regions = CoverageItem(
+            count=int(summary.get("regions", {}).get("count", 0)),
+            covered=int(summary.get("regions", {}).get("covered", 0)),
+            percent=float(summary.get("regions", {}).get("percent", 0.0)),
+        )
+        files.append(
+            FileCoverage(
+                filename=fn,
+                lines=f_lines,
+                functions=f_funcs,
+                regions=f_regions,
+            )
+        )
+
+    return CoverageSummary(
+        lines=lines,
+        functions=functions,
+        regions=regions,
+        files=files,
+    )
+
+
 class TestRunner:
     """Executes cargo nextest (or cargo test) and collects structured test results."""
 
@@ -137,6 +206,91 @@ class TestRunner:
         self.bin_override = bin_override
         self.lib_override = lib_override
 
+    def _build_env(
+        self,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        env = os.environ.copy()
+        if extra_env:
+            env.update(extra_env)
+
+        bin_over = bin_override or self.bin_override
+        lib_over = lib_override or self.lib_override
+
+        if bin_over is not None:
+            resolved_bin = bin_over.resolve()
+            env["TEST_DRIVER_BIN"] = str(resolved_bin)
+            logger.debug("Running tests with TEST_DRIVER_BIN=%s", resolved_bin)
+
+        if lib_over is not None:
+            resolved_lib = lib_over.resolve()
+            if resolved_lib.suffix == ".rlib":
+                crate_name = resolved_lib.stem.removeprefix("lib")
+                existing_flags = env.get("RUSTFLAGS", "")
+                link_flags = (
+                    f"--extern {crate_name}={resolved_lib} "
+                    f"-L dependency={resolved_lib.parent}"
+                )
+                env["RUSTFLAGS"] = f"{existing_flags} {link_flags}".strip()
+                logger.debug("Running tests with RUSTFLAGS=%s", env["RUSTFLAGS"])
+            else:
+                env["TEST_DRIVER_LIB"] = str(resolved_lib)
+                logger.debug("Running tests with TEST_DRIVER_LIB=%s", resolved_lib)
+
+        return env
+
+    def collect_coverage(
+        self,
+        project_dir: Path,
+        *,
+        timeout_s: float,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> CoverageSummary | None:
+        """Executes cargo llvm-cov to extract structured coverage metrics."""
+        cwd = project_dir.resolve()
+        env = self._build_env(
+            bin_override=bin_override,
+            lib_override=lib_override,
+            extra_env=extra_env,
+        )
+
+        args = [
+            "cargo",
+            "llvm-cov",
+            "--json",
+            "--summary-only",
+            "--test",
+            "int_tests",
+            "--",
+            "--test-threads=1",
+        ]
+
+        try:
+            proc = subprocess.run(
+                args,
+                cwd=cwd,
+                env=env,
+                timeout=timeout_s,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return parse_llvm_cov_json(proc.stdout)
+            logger.debug(
+                "cargo llvm-cov returned %d: %s",
+                proc.returncode,
+                proc.stderr.strip(),
+            )
+            return None
+        except Exception as e:
+            logger.debug("Coverage collection failed: %s", e)
+            return None
+
     def run_tests(
         self,
         project_dir: Path,
@@ -145,12 +299,10 @@ class TestRunner:
         bin_override: Path | None = None,
         lib_override: Path | None = None,
         extra_env: dict[str, str] | None = None,
+        collect_coverage: bool = False,
     ) -> TestRunResult:
         cwd = project_dir.resolve()
         timeout = timeout_s
-        bin_over = bin_override or self.bin_override
-        lib_over = lib_override or self.lib_override
-
         ensure_nextest_config(cwd)
         xml_path = cwd / "target" / "nextest" / "default" / "junit.xml"
         test_vectors_dir = cwd / "tests" / "test_vectors"
@@ -168,27 +320,11 @@ class TestRunner:
             "json",
         ]
 
-        env = os.environ.copy()
-        if extra_env:
-            env.update(extra_env)
-        if bin_over is not None:
-            resolved_bin = bin_over.resolve()
-            env["TEST_DRIVER_BIN"] = str(resolved_bin)
-            logger.debug("Running tests with TEST_DRIVER_BIN=%s", resolved_bin)
-        if lib_over is not None:
-            resolved_lib = lib_over.resolve()
-            if resolved_lib.suffix == ".rlib":
-                crate_name = resolved_lib.stem.removeprefix("lib")
-                existing_flags = env.get("RUSTFLAGS", "")
-                link_flags = (
-                    f"--extern {crate_name}={resolved_lib} "
-                    f"-L dependency={resolved_lib.parent}"
-                )
-                env["RUSTFLAGS"] = f"{existing_flags} {link_flags}".strip()
-                logger.debug("Running tests with RUSTFLAGS=%s", env["RUSTFLAGS"])
-            else:
-                env["TEST_DRIVER_LIB"] = str(resolved_lib)
-                logger.debug("Running tests with TEST_DRIVER_LIB=%s", resolved_lib)
+        env = self._build_env(
+            bin_override=bin_override,
+            lib_override=lib_override,
+            extra_env=extra_env,
+        )
 
         try:
             proc = subprocess.run(
@@ -211,6 +347,21 @@ class TestRunner:
                     or f"cargo nextest exited with code {proc.returncode}"
                 )
 
+            coverage: CoverageSummary | None = None
+            if (
+                collect_coverage
+                and result.ok
+                and not compiler_errors
+                and not execution_error
+            ):
+                coverage = self.collect_coverage(
+                    cwd,
+                    timeout_s=timeout,
+                    bin_override=bin_override,
+                    lib_override=lib_override,
+                    extra_env=extra_env,
+                )
+
             return TestRunResult(
                 tests=result.tests,
                 successes=result.successes,
@@ -220,6 +371,7 @@ class TestRunner:
                 incorrect_testcases=result.incorrect_testcases,
                 compiler_errors=compiler_errors,
                 execution_error=execution_error,
+                coverage=coverage,
             )
 
         except subprocess.TimeoutExpired:

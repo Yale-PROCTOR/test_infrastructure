@@ -68,6 +68,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=TestGenConfig.model_fields["timeout_s"].default,
         help="Timeout in seconds for operations",
     )
+    base_parser.add_argument(
+        "--coverage",
+        action="store_true",
+        default=TestGenConfig.model_fields["collect_coverage"].default,
+        help="Collect LLVM code coverage via cargo-llvm-cov",
+    )
+    base_parser.add_argument(
+        "--min-coverage",
+        type=float,
+        default=TestGenConfig.model_fields["min_coverage"].default,
+        help="Minimum line coverage percentage required for convergence",
+    )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -180,6 +192,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         bin_override=getattr(args, "bin_override", None),
         lib_override=getattr(args, "lib_override", None),
         vectors=getattr(args, "vectors", None),
+        collect_coverage=getattr(args, "coverage", False),
+        min_coverage=getattr(args, "min_coverage", None),
     )
 
     if args.command == "teardown":
@@ -228,10 +242,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 bin_override=config.bin_override,
                 lib_override=config.lib_override,
             )
-            eval_res = strategy.evaluate(project_dir, timeout_s=config.timeout_s)
+            collect_cov = config.collect_coverage or config.min_coverage is not None
+            eval_res = strategy.evaluate(
+                project_dir,
+                timeout_s=config.timeout_s,
+                collect_coverage=collect_cov,
+            )
             print(eval_res.feedback_text)
 
-            if not eval_res.passed or eval_res.tests_count == 0:
+            if not strategy.is_converged(eval_res, min_coverage=config.min_coverage):
                 return 1
         except Exception as e:
             logger.error("Test execution failed: %s", e, exc_info=args.debug)

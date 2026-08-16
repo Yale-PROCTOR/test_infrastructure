@@ -88,6 +88,21 @@ def build_rstest_prompt(
             sections.append(evaluation.feedback_text)
             sections.append("\n```\n")
 
+        if evaluation.coverage_summary:
+            lines_cov = evaluation.coverage_summary.get("lines", {})
+            funcs_cov = evaluation.coverage_summary.get("functions", {})
+            l_cov = lines_cov.get("covered", 0)
+            l_cnt = lines_cov.get("count", 0)
+            l_pct = lines_cov.get("percent", 0.0)
+            f_cov = funcs_cov.get("covered", 0)
+            f_cnt = funcs_cov.get("count", 0)
+            f_pct = funcs_cov.get("percent", 0.0)
+            sections.append("### Code Coverage Status:\n")
+            sections.append(
+                f"- Line Coverage: {l_cov}/{l_cnt} ({l_pct:.1f}%)\n"
+                f"- Function Coverage: {f_cov}/{f_cnt} ({f_pct:.1f}%)\n"
+            )
+
         if evaluation.execution_error:
             sections.append(f"### Execution Error:\n{evaluation.execution_error}\n")
 

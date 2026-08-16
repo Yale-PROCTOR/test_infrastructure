@@ -5,6 +5,7 @@ import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from testgen_agent.core.agent import AgentBinary, get_agent
 from testgen_agent.core.loop import ConvergenceLoop
@@ -157,7 +158,7 @@ def run_stage(
     )
 
     status = "success" if run_result.success else "failure"
-    metrics = {
+    metrics: dict[str, Any] = {
         "iterations": run_result.iterations,
         "tests_count": run_result.final_evaluation.tests_count,
         "successes_count": run_result.final_evaluation.successes_count,
@@ -165,6 +166,10 @@ def run_stage(
         "errors_count": run_result.final_evaluation.errors_count,
         "passed": run_result.final_evaluation.passed,
     }
+    if run_result.final_evaluation.coverage_percent is not None:
+        metrics["coverage_percent"] = run_result.final_evaluation.coverage_percent
+    if run_result.final_evaluation.coverage_summary is not None:
+        metrics["coverage_summary"] = run_result.final_evaluation.coverage_summary
 
     err_msg = None
     if not run_result.success:

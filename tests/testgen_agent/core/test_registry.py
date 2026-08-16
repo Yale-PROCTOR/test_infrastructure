@@ -35,6 +35,7 @@ class DummyStrategy(TestGenStrategy):
         self,
         project_dir: Path,
         timeout_s: float,
+        collect_coverage: bool = False,
     ) -> EvaluationResult:
         return EvaluationResult(passed=True, tests_count=1)
 
@@ -48,7 +49,11 @@ class DummyStrategy(TestGenStrategy):
         return "prompt"
 
     @override
-    def is_converged(self, evaluation: EvaluationResult) -> bool:
+    def is_converged(
+        self,
+        evaluation: EvaluationResult,
+        min_coverage: float | None = None,
+    ) -> bool:
         return True
 
     @override

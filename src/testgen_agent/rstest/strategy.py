@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from testgen_agent.core.models import EvaluationResult
 from testgen_agent.core.protocols import TestGenStrategy
@@ -46,8 +46,19 @@ class RstestStrategy(TestGenStrategy):
         self,
         project_dir: Path,
         timeout_s: float,
+        collect_coverage: bool = False,
     ) -> EvaluationResult:
-        run_res = self._runner.run_tests(project_dir, timeout_s=timeout_s)
+        run_res = self._runner.run_tests(
+            project_dir,
+            timeout_s=timeout_s,
+            collect_coverage=collect_coverage,
+        )
+        cov_percent: float | None = None
+        cov_summary: dict[str, Any] | None = None
+        if run_res.coverage is not None:
+            cov_percent = run_res.coverage.lines.percent
+            cov_summary = run_res.coverage.model_dump()
+
         return EvaluationResult(
             passed=run_res.ok,
             tests_count=run_res.tests,
@@ -58,6 +69,8 @@ class RstestStrategy(TestGenStrategy):
             feedback_text=run_res.format_readable(),
             compiler_errors=run_res.compiler_errors,
             execution_error=run_res.execution_error,
+            coverage_percent=cov_percent,
+            coverage_summary=cov_summary,
         )
 
     @override
@@ -70,8 +83,20 @@ class RstestStrategy(TestGenStrategy):
         return build_rstest_prompt(project_dir, evaluation, attempt)
 
     @override
-    def is_converged(self, evaluation: EvaluationResult) -> bool:
-        return evaluation.passed and evaluation.tests_count > 0
+    def is_converged(
+        self,
+        evaluation: EvaluationResult,
+        min_coverage: float | None = None,
+    ) -> bool:
+        if not (evaluation.passed and evaluation.tests_count > 0):
+            return False
+        return not (
+            min_coverage is not None
+            and (
+                evaluation.coverage_percent is None
+                or evaluation.coverage_percent < min_coverage
+            )
+        )
 
     @override
     def teardown(self, project_dir: Path) -> None:

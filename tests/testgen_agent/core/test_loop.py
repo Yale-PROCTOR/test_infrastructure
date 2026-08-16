@@ -35,6 +35,7 @@ class MockStrategy(TestGenStrategy):
         self,
         project_dir: Path,
         timeout_s: float,
+        collect_coverage: bool = False,
     ) -> EvaluationResult:
         res = self.outcomes[min(self.call_count, len(self.outcomes) - 1)]
         self.call_count += 1
@@ -50,7 +51,11 @@ class MockStrategy(TestGenStrategy):
         return f"Fix errors in attempt {attempt}"
 
     @override
-    def is_converged(self, evaluation: EvaluationResult) -> bool:
+    def is_converged(
+        self,
+        evaluation: EvaluationResult,
+        min_coverage: float | None = None,
+    ) -> bool:
         return evaluation.passed and evaluation.tests_count > 0
 
 

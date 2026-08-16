@@ -29,6 +29,7 @@ class TestGenStrategy(Protocol):
         self,
         project_dir: Path,
         timeout_s: float,
+        collect_coverage: bool = False,
     ) -> EvaluationResult:
         """Execute the test suite, parsing results into counts & feedback."""
         ...
@@ -42,8 +43,12 @@ class TestGenStrategy(Protocol):
         """Render the prompt for the coding agent."""
         ...
 
-    def is_converged(self, evaluation: EvaluationResult) -> bool:
-        """Determine if all tests pass and criteria are satisfied."""
+    def is_converged(
+        self,
+        evaluation: EvaluationResult,
+        min_coverage: float | None = None,
+    ) -> bool:
+        """Determine if all tests pass and coverage criteria are satisfied."""
         ...
 
     def teardown(self, project_dir: Path) -> None:

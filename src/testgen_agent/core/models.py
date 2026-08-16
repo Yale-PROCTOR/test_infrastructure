@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +20,7 @@ class EvaluationResult(BaseModel):
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
     coverage_percent: float | None = None
+    coverage_summary: dict[str, Any] | None = None
 
 
 class TestGenConfig(BaseModel):
@@ -32,6 +34,8 @@ class TestGenConfig(BaseModel):
     bin_override: Path | None = None
     lib_override: Path | None = None
     vectors: Path | None = None
+    collect_coverage: bool = False
+    min_coverage: float | None = Field(default=None, ge=0.0, le=100.0)
 
 
 class TestGenRunResult(BaseModel):

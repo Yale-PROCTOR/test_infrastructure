@@ -18,8 +18,19 @@ def test_rstest_strategy_interface(tmp_path: Path) -> None:
     strat = RstestStrategy()
     assert strat.name == "rstest"
 
-    eval_pass = EvaluationResult(passed=True, tests_count=3, successes_count=3)
+    eval_pass = EvaluationResult(
+        passed=True,
+        tests_count=3,
+        successes_count=3,
+        coverage_percent=85.0,
+    )
     assert strat.is_converged(eval_pass) is True
+    assert strat.is_converged(eval_pass, min_coverage=80.0) is True
+    assert strat.is_converged(eval_pass, min_coverage=90.0) is False
+
+    eval_no_cov = EvaluationResult(passed=True, tests_count=3, successes_count=3)
+    assert strat.is_converged(eval_no_cov) is True
+    assert strat.is_converged(eval_no_cov, min_coverage=80.0) is False
 
     eval_fail = EvaluationResult(passed=False, tests_count=3, failures_count=1)
     assert strat.is_converged(eval_fail) is False

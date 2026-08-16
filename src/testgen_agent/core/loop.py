@@ -54,11 +54,17 @@ class ConvergenceLoop:
         )
 
         # 3. Initial evaluation
+        collect_cov = (
+            self.config.collect_coverage or self.config.min_coverage is not None
+        )
         eval_result = self.strategy.evaluate(
             workspace_dir,
             timeout_s=self.config.timeout_s,
+            collect_coverage=collect_cov,
         )
-        if self.strategy.is_converged(eval_result):
+        if self.strategy.is_converged(
+            eval_result, min_coverage=self.config.min_coverage
+        ):
             logger.info("Tests already converged after initial setup.")
             return TestGenRunResult(
                 success=True,
@@ -93,9 +99,12 @@ class ConvergenceLoop:
             eval_result = self.strategy.evaluate(
                 workspace_dir,
                 timeout_s=self.config.timeout_s,
+                collect_coverage=collect_cov,
             )
 
-            if self.strategy.is_converged(eval_result):
+            if self.strategy.is_converged(
+                eval_result, min_coverage=self.config.min_coverage
+            ):
                 logger.info("Test suite converged on attempt %d!", attempt)
                 WorkspaceManager.create_checkpoint(
                     workspace_dir, f"testgen: attempt {attempt} converged"

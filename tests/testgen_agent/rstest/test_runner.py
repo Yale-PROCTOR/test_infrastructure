@@ -128,3 +128,38 @@ def test_runner_lib_override_so_env(tmp_path: Path, monkeypatch) -> None:
     runner.run_tests(tmp_path, timeout_s=60.0)
 
     assert captured_env.get("TEST_DRIVER_LIB") == str(custom_so.resolve())
+
+
+def test_parse_llvm_cov_json() -> None:
+    from testgen_agent.rstest.runner import parse_llvm_cov_json
+
+    sample_json = """{
+      "data": [
+        {
+          "files": [
+            {
+              "filename": "/path/to/src/main.rs",
+              "summary": {
+                "lines": { "count": 10, "covered": 8, "percent": 80.0 },
+                "functions": { "count": 2, "covered": 2, "percent": 100.0 },
+                "regions": { "count": 12, "covered": 9, "percent": 75.0 }
+              }
+            }
+          ],
+          "totals": {
+            "lines": { "count": 10, "covered": 8, "percent": 80.0 },
+            "functions": { "count": 2, "covered": 2, "percent": 100.0 },
+            "regions": { "count": 12, "covered": 9, "percent": 75.0 }
+          }
+        }
+      ],
+      "type": "llvm.coverage.json.export"
+    }"""
+    cov = parse_llvm_cov_json(sample_json)
+    assert cov.lines.count == 10
+    assert cov.lines.covered == 8
+    assert cov.lines.percent == 80.0
+    assert cov.functions.percent == 100.0
+    assert cov.regions.percent == 75.0
+    assert len(cov.files) == 1
+    assert "Coverage Summary:" in cov.format_readable()

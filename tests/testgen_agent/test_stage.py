@@ -70,7 +70,7 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         RstestStrategy,
         "evaluate",
-        lambda self, p, timeout_s: EvaluationResult(
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
             passed=True, tests_count=3, successes_count=3
         ),
     )
