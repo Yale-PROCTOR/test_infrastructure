@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from testgen_agent.core.models import (
     EvaluationResult,
-    LoopConfig,
     TestGenRunResult,
 )
 
@@ -21,9 +20,28 @@ def test_evaluation_result() -> None:
     assert res.tests_count == 5
 
 
-def test_loop_config() -> None:
-    cfg = LoopConfig(max_attempts=5, timeout_s=150.0)
-    assert cfg.max_attempts == 5
+def test_test_gen_config_defaults() -> None:
+    from testgen_agent.core.models import TestGenConfig
+
+    cfg = TestGenConfig()
+    assert cfg.strategy == "rstest"
+    assert cfg.agent == "opencode"
+    assert cfg.attempts == 3
+    assert cfg.timeout_s == 900.0
+
+
+def test_test_gen_config_custom() -> None:
+    from testgen_agent.core.models import TestGenConfig
+
+    cfg = TestGenConfig(
+        strategy="custom",
+        agent="claude-code",
+        attempts=5,
+        timeout_s=150.0,
+    )
+    assert cfg.strategy == "custom"
+    assert cfg.agent == "claude-code"
+    assert cfg.attempts == 5
     assert cfg.timeout_s == 150.0
 
 

@@ -21,7 +21,7 @@ def register_strategy(
     logger.debug("Registered testgen strategy '%s'", key)
 
 
-def get_strategy(name: str = "rstest", **kwargs: Any) -> TestGenStrategy:
+def get_strategy(name: str, **kwargs: Any) -> TestGenStrategy:
     """Retrieve and instantiate a strategy by name."""
     _ensure_builtins_registered()
     key = name.lower()

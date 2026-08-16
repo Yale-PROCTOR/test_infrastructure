@@ -21,13 +21,17 @@ class EvaluationResult(BaseModel):
     coverage_percent: float | None = None
 
 
-class LoopConfig(BaseModel):
+class TestGenConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
     __test__ = False
 
-    max_attempts: int = 3
-    timeout_s: float = 300.0
-    agent_type: str = "opencode"
+    strategy: str = "rstest"
+    agent: str = "opencode"
+    attempts: int = Field(default=3, ge=1)
+    timeout_s: float = Field(default=900.0, gt=0.0)
+    bin_override: Path | None = None
+    lib_override: Path | None = None
+    vectors: Path | None = None
 
 
 class TestGenRunResult(BaseModel):

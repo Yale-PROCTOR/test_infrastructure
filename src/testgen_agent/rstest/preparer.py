@@ -167,7 +167,7 @@ def add_dev_dependencies(
     project_dir: Path,
     kind: ProjectKind,
     *,
-    timeout_s: float = 120.0,
+    timeout_s: float,
 ) -> None:
     deps_file = resource_path(f"dev_deps_{kind}.txt")
     if not deps_file.exists():
@@ -303,9 +303,9 @@ class ProjectPreparer:
 
     def setup(
         self,
+        timeout_s: float,
         kind: ProjectKind | None = None,
         initial_test_vectors: Path | None = None,
-        timeout_s: float = 120.0,
     ) -> ProjectKind:
         detected_kind = kind or detect_project_kind(self.cargo_toml, self.project_dir)
         if detected_kind == "lib":

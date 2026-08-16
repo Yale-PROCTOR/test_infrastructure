@@ -32,20 +32,20 @@ class RstestStrategy(TestGenStrategy):
     def setup_workspace(
         self,
         project_dir: Path,
+        timeout_s: float,
         initial_assets: Path | None = None,
-        timeout_s: float = 120.0,
     ) -> None:
         preparer = ProjectPreparer(project_dir)
         preparer.setup(
-            initial_test_vectors=initial_assets,
             timeout_s=timeout_s,
+            initial_test_vectors=initial_assets,
         )
 
     @override
     def evaluate(
         self,
         project_dir: Path,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> EvaluationResult:
         run_res = self._runner.run_tests(project_dir, timeout_s=timeout_s)
         return EvaluationResult(

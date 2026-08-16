@@ -19,7 +19,7 @@ def test_fake_agent(tmp_path: Path) -> None:
         (ws / "agent_output.txt").write_text(f"Prompt: {prompt}", encoding="utf-8")
 
     agent = FakeAgentBinary(action=write_file)
-    res = agent.run(tmp_path, "Generate tests")
+    res = agent.run(tmp_path, "Generate tests", timeout_s=10.0)
 
     assert res.success is True
     assert res.exit_code == 0
@@ -71,7 +71,7 @@ def test_agent_command_execution(tmp_path: Path) -> None:
         "import sys; print(f'Executed: {sys.argv[-1]}')",
         "my_prompt",
     ]
-    res = _run_agent_command(cmd, tmp_path, "TestAgent")
+    res = _run_agent_command(cmd, tmp_path, "TestAgent", timeout_s=10.0)
     assert res.success is True
     assert res.exit_code == 0
     assert "Executed: my_prompt" in res.stdout
@@ -88,13 +88,13 @@ def test_agent_command_timeout(tmp_path: Path) -> None:
 
 def test_get_agent_factory() -> None:
     assert "opencode" in list_agents()
-    assert "claude" in list_agents()
+    assert "claude-code" in list_agents()
     assert "fake" in list_agents()
 
     opencode = get_agent("opencode")
     assert isinstance(opencode, OpenCodeAgent)
 
-    claude = get_agent("claude")
+    claude = get_agent("claude-code")
     assert isinstance(claude, ClaudeCodeAgent)
 
     fake = get_agent("fake")

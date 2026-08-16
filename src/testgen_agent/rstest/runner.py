@@ -131,11 +131,9 @@ class TestRunner:
 
     def __init__(
         self,
-        timeout_s: float = 300.0,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
     ):
-        self.timeout_s = timeout_s
         self.bin_override = bin_override
         self.lib_override = lib_override
 
@@ -143,13 +141,13 @@ class TestRunner:
         self,
         project_dir: Path,
         *,
-        timeout_s: float | None = None,
+        timeout_s: float,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
         extra_env: dict[str, str] | None = None,
     ) -> TestRunResult:
         cwd = project_dir.resolve()
-        timeout = timeout_s or self.timeout_s
+        timeout = timeout_s
         bin_over = bin_override or self.bin_override
         lib_over = lib_override or self.lib_override
 

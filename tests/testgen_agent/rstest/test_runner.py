@@ -91,6 +91,6 @@ def test_runner_bin_override_env(tmp_path: Path, monkeypatch) -> None:
 
     custom_bin = tmp_path / "custom_bin"
     runner = TestRunner(bin_override=custom_bin)
-    runner.run_tests(tmp_path)
+    runner.run_tests(tmp_path, timeout_s=60.0)
 
     assert captured_env.get("TEST_DRIVER_BIN") == str(custom_bin.resolve())

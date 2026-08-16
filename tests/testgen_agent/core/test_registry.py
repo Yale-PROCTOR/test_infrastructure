@@ -25,8 +25,8 @@ class DummyStrategy(TestGenStrategy):
     def setup_workspace(
         self,
         project_dir: Path,
+        timeout_s: float,
         initial_assets: Path | None = None,
-        timeout_s: float = 120.0,
     ) -> None:
         pass
 
@@ -34,7 +34,7 @@ class DummyStrategy(TestGenStrategy):
     def evaluate(
         self,
         project_dir: Path,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> EvaluationResult:
         return EvaluationResult(passed=True, tests_count=1)
 

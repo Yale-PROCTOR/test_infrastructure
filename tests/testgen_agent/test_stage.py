@@ -57,7 +57,7 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"agent_binary": "fake", "max_attempts": 2},
+        config={"agent": "fake", "attempts": 2},
     )
     stage_in.write(input_file)
 
@@ -65,12 +65,12 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, p, initial_assets=None, timeout_s=120.0: None,
+        lambda self, p, timeout_s, initial_assets=None: None,
     )
     monkeypatch.setattr(
         RstestStrategy,
         "evaluate",
-        lambda self, p, timeout_s=300.0: EvaluationResult(
+        lambda self, p, timeout_s: EvaluationResult(
             passed=True, tests_count=3, successes_count=3
         ),
     )

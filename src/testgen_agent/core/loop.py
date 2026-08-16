@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 from testgen_agent.core.agent import AgentBinary
-from testgen_agent.core.models import LoopConfig, TestGenRunResult
+from testgen_agent.core.models import TestGenConfig, TestGenRunResult
 from testgen_agent.core.protocols import TestGenStrategy
 from testgen_agent.core.workspace import WorkspaceManager
 
@@ -18,12 +18,12 @@ class ConvergenceLoop:
         self,
         strategy: TestGenStrategy,
         agent: AgentBinary,
-        config: LoopConfig | None = None,
+        config: TestGenConfig,
         revert_on_failure: bool = False,
     ) -> None:
         self.strategy = strategy
         self.agent = agent
-        self.config = config or LoopConfig()
+        self.config = config
         self.revert_on_failure = revert_on_failure
 
     def run(
@@ -33,10 +33,10 @@ class ConvergenceLoop:
     ) -> TestGenRunResult:
         workspace_dir = workspace_dir.resolve()
         logger.info(
-            "Starting test generation loop on %s with strategy '%s' (max_attempts=%d)",
+            "Starting test generation loop on %s with strategy '%s' (attempts=%d)",
             workspace_dir,
             self.strategy.name,
-            self.config.max_attempts,
+            self.config.attempts,
         )
 
         # 1. Initialize git baseline
@@ -69,11 +69,11 @@ class ConvergenceLoop:
             )
 
         # 4. Iterative refinement loop
-        for attempt in range(1, self.config.max_attempts + 1):
+        for attempt in range(1, self.config.attempts + 1):
             logger.info(
                 "Beginning test generation attempt %d/%d",
                 attempt,
-                self.config.max_attempts,
+                self.config.attempts,
             )
             prompt = self.strategy.build_prompt(workspace_dir, eval_result, attempt)
 
@@ -119,8 +119,8 @@ class ConvergenceLoop:
 
             if self.revert_on_failure:
                 logger.info(
-                    "Reverting workspace to setup checkpoint %s",
-                    checkpoint_before_attempts[:8],
+                    "Rolling back workspace to checkpoint before attempt %d",
+                    attempt,
                 )
                 WorkspaceManager.revert_to_checkpoint(
                     workspace_dir, checkpoint_before_attempts
@@ -132,12 +132,12 @@ class ConvergenceLoop:
 
         logger.error(
             "Exhausted all %d attempts without convergence.",
-            self.config.max_attempts,
+            self.config.attempts,
         )
         return TestGenRunResult(
             success=False,
             strategy_name=self.strategy.name,
-            iterations=self.config.max_attempts,
+            iterations=self.config.attempts,
             final_evaluation=eval_result,
             artifacts_dir=workspace_dir,
         )

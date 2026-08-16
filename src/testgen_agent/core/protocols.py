@@ -19,8 +19,8 @@ class TestGenStrategy(Protocol):
     def setup_workspace(
         self,
         project_dir: Path,
+        timeout_s: float,
         initial_assets: Path | None = None,
-        timeout_s: float = 120.0,
     ) -> None:
         """Scaffold dependencies, harness templates, and initial test vectors."""
         ...
@@ -28,7 +28,7 @@ class TestGenStrategy(Protocol):
     def evaluate(
         self,
         project_dir: Path,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> EvaluationResult:
         """Execute the test suite, parsing results into counts & feedback."""
         ...

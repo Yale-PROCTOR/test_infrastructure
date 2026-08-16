@@ -8,7 +8,7 @@ from pathlib import Path
 
 from testgen_agent.core.agent import AgentBinary, get_agent
 from testgen_agent.core.loop import ConvergenceLoop
-from testgen_agent.core.models import LoopConfig
+from testgen_agent.core.models import TestGenConfig
 from testgen_agent.core.registry import get_strategy
 from testgen_agent.core.workspace import WorkspaceManager
 from testgen_agent.envelope import (
@@ -97,53 +97,50 @@ def run_stage(
         error_output.write(output_path)
         return 1
 
+    raw_config = dict(stage_input.config)
+    if stage_input.framework.timeout_s is not None:
+        raw_config["timeout_s"] = float(stage_input.framework.timeout_s)
+
+    try:
+        config = TestGenConfig.model_validate(raw_config)
+    except Exception as e:
+        logger.error("Failed to validate stage configuration: %s", e)
+        error_output = StageOutput(
+            status="failure",
+            stage_id=stage_input.stage_id,
+            error=f"Invalid stage configuration: {e}",
+        )
+        error_output.write(output_path)
+        return 1
+
     # Select agent binary
     if agent_override is not None:
         agent = agent_override
     else:
-        agent_type = stage_input.config.get("agent_binary", "opencode")
         try:
-            agent = get_agent(agent_type)
+            agent = get_agent(config.agent)
         except Exception as e:
-            logger.error("Failed to initialize agent '%s': %s", agent_type, e)
+            logger.error("Failed to initialize agent '%s': %s", config.agent, e)
             error_output = StageOutput(
                 status="failure",
                 stage_id=stage_input.stage_id,
-                error=f"Invalid agent_binary '{agent_type}': {e}",
+                error=f"Invalid agent '{config.agent}': {e}",
             )
             error_output.write(output_path)
             return 1
 
-    max_attempts = int(stage_input.config.get("max_attempts", 3))
-    timeout_s = float(
-        stage_input.framework.timeout_s
-        if stage_input.framework.timeout_s is not None
-        else stage_input.config.get("timeout_s", 300.0)
-    )
-
-    loop_config = LoopConfig(
-        max_attempts=max_attempts,
-        timeout_s=timeout_s,
-    )
-
-    strategy_name = stage_input.config.get("strategy", "rstest")
-    bin_override_str = stage_input.config.get("bin_override")
-    lib_override_str = stage_input.config.get("lib_override")
-    bin_override = Path(bin_override_str) if bin_override_str else None
-    lib_override = Path(lib_override_str) if lib_override_str else None
-
     try:
         strategy = get_strategy(
-            strategy_name,
-            bin_override=bin_override,
-            lib_override=lib_override,
+            config.strategy,
+            bin_override=config.bin_override,
+            lib_override=config.lib_override,
         )
     except Exception as e:
-        logger.error("Failed to initialize strategy '%s': %s", strategy_name, e)
+        logger.error("Failed to initialize strategy '%s': %s", config.strategy, e)
         error_output = StageOutput(
             status="failure",
             stage_id=stage_input.stage_id,
-            error=f"Invalid strategy '{strategy_name}': {e}",
+            error=f"Invalid strategy '{config.strategy}': {e}",
         )
         error_output.write(output_path)
         return 1
@@ -151,7 +148,7 @@ def run_stage(
     loop = ConvergenceLoop(
         strategy=strategy,
         agent=agent,
-        config=loop_config,
+        config=config,
     )
 
     run_result = loop.run(

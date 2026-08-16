@@ -31,7 +31,7 @@ class AgentBinary(Protocol):
         self,
         workspace_dir: Path,
         prompt: str,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> AgentExecutionResult: ...
 
 
@@ -39,7 +39,7 @@ def _run_agent_command(
     cmd: list[str],
     workspace_dir: Path,
     agent_name: str,
-    timeout_s: float = 300.0,
+    timeout_s: float,
 ) -> AgentExecutionResult:
     """Execute an agent subprocess command with timeout and error handling."""
     workspace_dir = workspace_dir.resolve()
@@ -130,7 +130,7 @@ class OpenCodeAgent:
         self,
         workspace_dir: Path,
         prompt: str,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> AgentExecutionResult:
         cmd = self.build_command(prompt)
         return _run_agent_command(cmd, workspace_dir, "OpenCode", timeout_s)
@@ -164,7 +164,7 @@ class ClaudeCodeAgent:
         self,
         workspace_dir: Path,
         prompt: str,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> AgentExecutionResult:
         cmd = self.build_command(prompt)
         return _run_agent_command(cmd, workspace_dir, "ClaudeCode", timeout_s)
@@ -190,7 +190,7 @@ class FakeAgentBinary:
         self,
         workspace_dir: Path,
         prompt: str,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> AgentExecutionResult:
         self.invocations.append((workspace_dir, prompt))
         if self.action is not None:
@@ -212,7 +212,7 @@ AGENT_REGISTRY: dict[str, type[AgentBinary]] = {
 }
 
 
-def get_agent(name: str = "opencode", **kwargs: Any) -> AgentBinary:
+def get_agent(name: str, **kwargs: Any) -> AgentBinary:
     """Retrieve and instantiate an agent driver by name."""
     key = name.lower()
     cls = AGENT_REGISTRY.get(key)

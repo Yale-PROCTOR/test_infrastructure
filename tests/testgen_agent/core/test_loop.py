@@ -5,7 +5,7 @@ from typing import override
 
 from testgen_agent.core.agent import FakeAgentBinary
 from testgen_agent.core.loop import ConvergenceLoop
-from testgen_agent.core.models import EvaluationResult, LoopConfig
+from testgen_agent.core.models import EvaluationResult, TestGenConfig
 from testgen_agent.core.protocols import TestGenStrategy
 
 
@@ -24,8 +24,8 @@ class MockStrategy(TestGenStrategy):
     def setup_workspace(
         self,
         project_dir: Path,
+        timeout_s: float,
         initial_assets: Path | None = None,
-        timeout_s: float = 120.0,
     ) -> None:
         self.setup_called = True
         (project_dir / "setup_done.txt").write_text("done", encoding="utf-8")
@@ -34,7 +34,7 @@ class MockStrategy(TestGenStrategy):
     def evaluate(
         self,
         project_dir: Path,
-        timeout_s: float = 300.0,
+        timeout_s: float,
     ) -> EvaluationResult:
         res = self.outcomes[min(self.call_count, len(self.outcomes) - 1)]
         self.call_count += 1
@@ -58,7 +58,7 @@ def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
     eval_pass = EvaluationResult(passed=True, tests_count=5, successes_count=5)
     strategy = MockStrategy([eval_pass])
     agent = FakeAgentBinary()
-    loop = ConvergenceLoop(strategy, agent, LoopConfig(max_attempts=3))
+    loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=3, timeout_s=300.0))
 
     res = loop.run(tmp_path)
 
@@ -78,7 +78,7 @@ def test_convergence_loop_passes_on_attempt_2(tmp_path: Path) -> None:
         (ws / "fixed.txt").write_text("fixed", encoding="utf-8")
 
     agent = FakeAgentBinary(action=fix_action)
-    loop = ConvergenceLoop(strategy, agent, LoopConfig(max_attempts=3))
+    loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=3, timeout_s=300.0))
 
     res = loop.run(tmp_path)
 
@@ -91,7 +91,7 @@ def test_convergence_loop_fails_after_max_attempts(tmp_path: Path) -> None:
     eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
     strategy = MockStrategy([eval_fail])
     agent = FakeAgentBinary()
-    loop = ConvergenceLoop(strategy, agent, LoopConfig(max_attempts=2))
+    loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=2, timeout_s=300.0))
 
     res = loop.run(tmp_path)
 

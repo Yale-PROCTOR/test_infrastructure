@@ -8,7 +8,7 @@ from pathlib import Path
 
 from testgen_agent.core.agent import get_agent
 from testgen_agent.core.loop import ConvergenceLoop
-from testgen_agent.core.models import LoopConfig
+from testgen_agent.core.models import TestGenConfig
 from testgen_agent.core.registry import get_strategy
 from testgen_agent.stage import run_stage
 
@@ -19,10 +19,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="testgen",
         description="Autonomous and template-driven test generation agent harness",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
     # Common parent parser for workspace commands
-    base_parser = argparse.ArgumentParser(add_help=False)
+    base_parser = argparse.ArgumentParser(
+        add_help=False,
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
     base_parser.add_argument(
         "--debug",
         action="store_true",
@@ -37,8 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
     base_parser.add_argument(
         "--strategy",
         type=str,
-        default="rstest",
-        help="Test generation strategy (default: rstest)",
+        default=TestGenConfig.model_fields["strategy"].default,
+        help="Test generation strategy",
     )
     base_parser.add_argument(
         "--vectors",
@@ -61,7 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
     base_parser.add_argument(
         "--timeout",
         type=float,
-        default=300.0,
+        default=TestGenConfig.model_fields["timeout_s"].default,
         help="Timeout in seconds for operations",
     )
 
@@ -71,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "setup",
         parents=[base_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Scaffold test harness and dev dependencies",
     )
 
@@ -78,6 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "run",
         parents=[base_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run tests and parse results",
     )
 
@@ -85,6 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "auto",
         parents=[base_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Set up test harness and immediately run tests",
     )
 
@@ -92,18 +99,19 @@ def build_parser() -> argparse.ArgumentParser:
     gen_p = subparsers.add_parser(
         "generate",
         parents=[base_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run autonomous iterative test generation loop with a coding agent",
     )
     gen_p.add_argument(
         "--agent",
         type=str,
-        default="opencode",
-        help="Agent binary to use ('opencode', 'fake', or command name)",
+        default=TestGenConfig.model_fields["agent"].default,
+        help="Agent binary to use",
     )
     gen_p.add_argument(
         "--attempts",
         type=int,
-        default=3,
+        default=TestGenConfig.model_fields["attempts"].default,
         help="Maximum loop iteration attempts",
     )
 
@@ -111,12 +119,14 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "teardown",
         parents=[base_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Teardown test harness, vectors, nextest config, and dev-dependencies",
     )
 
     # stage subcommand (Proctor envelope)
     stage_p = subparsers.add_parser(
         "stage",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run test generation stage via Proctor envelope (stage_input.json)",
     )
     stage_p.add_argument(
@@ -158,10 +168,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.error("Project directory does not exist: %s", project_dir)
         return 1
 
+    config = TestGenConfig(
+        strategy=args.strategy,
+        agent=getattr(args, "agent", TestGenConfig.model_fields["agent"].default),
+        attempts=getattr(
+            args,
+            "attempts",
+            TestGenConfig.model_fields["attempts"].default,
+        ),
+        timeout_s=args.timeout,
+        bin_override=getattr(args, "bin_override", None),
+        lib_override=getattr(args, "lib_override", None),
+        vectors=getattr(args, "vectors", None),
+    )
+
     if args.command == "teardown":
         logger.info("Tearing down test artifacts in %s", project_dir)
         try:
-            strategy = get_strategy(args.strategy)
+            strategy = get_strategy(config.strategy)
             strategy.teardown(project_dir)
             logger.info("Teardown completed successfully.")
             return 0
@@ -170,22 +194,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     if args.command in ("setup", "auto"):
-        vectors_dir: Path | None = args.vectors.resolve() if args.vectors else None
+        vectors_dir: Path | None = config.vectors.resolve() if config.vectors else None
         try:
             logger.info(
                 "Setting up test harness in %s using strategy '%s'",
                 project_dir,
-                args.strategy,
+                config.strategy,
             )
             strategy = get_strategy(
-                args.strategy,
-                bin_override=getattr(args, "bin_override", None),
-                lib_override=getattr(args, "lib_override", None),
+                config.strategy,
+                bin_override=config.bin_override,
+                lib_override=config.lib_override,
             )
             strategy.setup_workspace(
                 project_dir=project_dir,
                 initial_assets=vectors_dir,
-                timeout_s=args.timeout,
+                timeout_s=config.timeout_s,
             )
             logger.info("Successfully set up test harness.")
         except Exception as e:
@@ -196,15 +220,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.info(
             "Running tests in %s using strategy '%s'",
             project_dir,
-            args.strategy,
+            config.strategy,
         )
         try:
             strategy = get_strategy(
-                args.strategy,
-                bin_override=args.bin_override,
-                lib_override=args.lib_override,
+                config.strategy,
+                bin_override=config.bin_override,
+                lib_override=config.lib_override,
             )
-            eval_res = strategy.evaluate(project_dir, timeout_s=args.timeout)
+            eval_res = strategy.evaluate(project_dir, timeout_s=config.timeout_s)
             print(eval_res.feedback_text)
 
             if not eval_res.passed or eval_res.tests_count == 0:
@@ -217,33 +241,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.info(
             "Running test generation loop on %s with strategy '%s' and agent '%s'",
             project_dir,
-            args.strategy,
-            args.agent,
+            config.strategy,
+            config.agent,
         )
         try:
-            agent = get_agent(args.agent)
+            agent = get_agent(config.agent)
         except Exception as e:
             logger.error(
                 "Failed to initialize agent '%s': %s",
-                args.agent,
+                config.agent,
                 e,
                 exc_info=args.debug,
             )
             return 1
 
-        loop_config = LoopConfig(max_attempts=args.attempts, timeout_s=args.timeout)
         try:
             strategy = get_strategy(
-                args.strategy,
-                bin_override=args.bin_override,
-                lib_override=args.lib_override,
+                config.strategy,
+                bin_override=config.bin_override,
+                lib_override=config.lib_override,
             )
         except Exception as e:
             logger.error("Failed to initialize strategy: %s", e, exc_info=args.debug)
             return 1
 
-        loop = ConvergenceLoop(strategy=strategy, agent=agent, config=loop_config)
-        vectors_dir = args.vectors.resolve() if args.vectors else None
+        loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
+        vectors_dir = config.vectors.resolve() if config.vectors else None
 
         res = loop.run(workspace_dir=project_dir, initial_assets=vectors_dir)
         print(res.final_evaluation.feedback_text)
