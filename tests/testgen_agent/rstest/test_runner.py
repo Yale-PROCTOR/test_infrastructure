@@ -94,3 +94,37 @@ def test_runner_bin_override_env(tmp_path: Path, monkeypatch) -> None:
     runner.run_tests(tmp_path, timeout_s=60.0)
 
     assert captured_env.get("TEST_DRIVER_BIN") == str(custom_bin.resolve())
+
+
+def test_runner_lib_override_rlib_env(tmp_path: Path, monkeypatch) -> None:
+    captured_env: dict[str, str] = {}
+
+    def mock_run(args, cwd, env, timeout, capture_output, text, check):
+        captured_env.update(env)
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    custom_rlib = tmp_path / "libdemo.rlib"
+    runner = TestRunner(lib_override=custom_rlib)
+    runner.run_tests(tmp_path, timeout_s=60.0)
+
+    rustflags = captured_env.get("RUSTFLAGS", "")
+    assert f"--extern demo={custom_rlib.resolve()}" in rustflags
+    assert f"-L dependency={custom_rlib.parent.resolve()}" in rustflags
+
+
+def test_runner_lib_override_so_env(tmp_path: Path, monkeypatch) -> None:
+    captured_env: dict[str, str] = {}
+
+    def mock_run(args, cwd, env, timeout, capture_output, text, check):
+        captured_env.update(env)
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    custom_so = tmp_path / "libdemo.so"
+    runner = TestRunner(lib_override=custom_so)
+    runner.run_tests(tmp_path, timeout_s=60.0)
+
+    assert captured_env.get("TEST_DRIVER_LIB") == str(custom_so.resolve())

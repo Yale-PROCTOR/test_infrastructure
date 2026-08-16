@@ -48,11 +48,11 @@ def build_rstest_prompt(
             "2. Complete `tests/int_tests.rs`:\n"
             "   - Update the `LibState` struct with appropriate fields (or types) "
             "needed for inputs/outputs.\n"
-            "   - In `test_lib_interface`, invoke the library functions or FFI calls "
-            "with data from `vector.lib_state_in` and assert that "
-            "`vector.lib_state_out` matches.\n"
-            "3. Create JSON test vectors in `tests/test_vectors/*.json` covering valid "
-            "inputs, edge cases, and expected outputs.\n"
+            "   - In `test_lib_interface`, invoke the library functions "
+            "directly from the linked crate with data from `vector.lib_state_in` "
+            "and assert that `vector.lib_state_out` matches.\n"
+            "3. Create JSON test vectors in `tests/test_vectors/*.json` covering "
+            "valid inputs, edge cases, and expected outputs.\n"
         )
         if schema_doc:
             sections.append(f"### Test Vector Schema & Reference:\n{schema_doc}\n")

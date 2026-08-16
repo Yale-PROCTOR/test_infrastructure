@@ -112,7 +112,7 @@ rstest = "0.26.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 custom_dep = "1.2.3"
-libloading = "0.9.0"
+gag = "1.0.0"
 """,
         encoding="utf-8",
     )
@@ -137,4 +137,4 @@ libloading = "0.9.0"
     # Custom non-scaffolded dependency is preserved
     assert "custom_dep" in updated_cargo
     # lib-only dependency is preserved when tearing down a bin target
-    assert "libloading" in updated_cargo
+    assert "gag" in updated_cargo

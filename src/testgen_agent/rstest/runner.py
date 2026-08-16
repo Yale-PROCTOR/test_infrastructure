@@ -177,8 +177,18 @@ class TestRunner:
             logger.debug("Running tests with TEST_DRIVER_BIN=%s", resolved_bin)
         if lib_over is not None:
             resolved_lib = lib_over.resolve()
-            env["TEST_DRIVER_LIB"] = str(resolved_lib)
-            logger.debug("Running tests with TEST_DRIVER_LIB=%s", resolved_lib)
+            if resolved_lib.suffix == ".rlib":
+                crate_name = resolved_lib.stem.removeprefix("lib")
+                existing_flags = env.get("RUSTFLAGS", "")
+                link_flags = (
+                    f"--extern {crate_name}={resolved_lib} "
+                    f"-L dependency={resolved_lib.parent}"
+                )
+                env["RUSTFLAGS"] = f"{existing_flags} {link_flags}".strip()
+                logger.debug("Running tests with RUSTFLAGS=%s", env["RUSTFLAGS"])
+            else:
+                env["TEST_DRIVER_LIB"] = str(resolved_lib)
+                logger.debug("Running tests with TEST_DRIVER_LIB=%s", resolved_lib)
 
         try:
             proc = subprocess.run(

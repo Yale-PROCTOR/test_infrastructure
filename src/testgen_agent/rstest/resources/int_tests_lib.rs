@@ -1,5 +1,6 @@
+extern crate {{crate_name}};
+
 use gag::BufferRedirect;
-use libloading::Library;
 use regex::Regex;
 use rstest::rstest;
 use serde::Deserialize;
@@ -36,14 +37,6 @@ struct OutputConfig {
     is_regex: bool,
 }
 
-fn get_library_path() -> PathBuf {
-    if let Ok(override_path) = std::env::var("TEST_DRIVER_LIB") {
-        PathBuf::from(override_path)
-    } else {
-        PathBuf::from("target/debug/lib{{crate_name}}.so")
-    }
-}
-
 #[rstest]
 fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
     let json_content =
@@ -65,13 +58,6 @@ fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
         }
     }
 
-    let lib_path = get_library_path();
-    eprintln!("Running test {:?} with library: {:?}", path, lib_path);
-    let lib = unsafe {
-        Library::new(&lib_path)
-            .unwrap_or_else(|e| panic!("Failed to load library {:?}: {}", lib_path, e))
-    };
-
     // 1. Prepare IO capture
     let stdout_buf = vector
         .stdout
@@ -85,12 +71,10 @@ fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
     // 2. Prepare the necessary lib state: expected, and under-process
     // let expected = vector.lib_state_out;
 
-    // 3. Execute the unsafe FFI library call from the dynamically loaded library
+    // 3. Execute the library function directly via rlib
     unsafe {
-        // let func: libloading::Symbol<unsafe extern "C" fn(...) -> ...> =
-        //     lib.get(b"some_function\0").expect("Symbol not found");
-        // let _ret = func(...);
-        todo!("Implement library FFI call in tests/int_tests.rs");
+        // Example: let _ret = {{crate_name}}::some_function(...);
+        todo!("Implement library function call in tests/int_tests.rs");
     }
 
     // 4. Verify standard output if specified
