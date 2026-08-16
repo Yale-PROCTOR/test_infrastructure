@@ -32,8 +32,45 @@ def test_stage_project(tmp_path: Path) -> None:
 
 
 def test_stage_project_nonexistent(tmp_path: Path) -> None:
-    with pytest.raises(WorkspaceError):
+    with pytest.raises(WorkspaceError, match="does not exist"):
         WorkspaceManager.stage_project(tmp_path / "nonexistent", tmp_path / "dst")
+
+
+def test_stage_project_no_cargo_toml(tmp_path: Path) -> None:
+    src = tmp_path / "no_cargo"
+    src.mkdir()
+    (src / "test.txt").write_text("hello", encoding="utf-8")
+    with pytest.raises(WorkspaceError, match="No Cargo.toml found"):
+        WorkspaceManager.stage_project(src, tmp_path / "dst")
+
+
+def test_stage_project_drops_borrowed_gitdir(tmp_path: Path) -> None:
+    src = tmp_path / "submodule_proj"
+    src.mkdir()
+    (src / "Cargo.toml").write_text('[package]\nname = "sub"\n', encoding="utf-8")
+    # Submodule .git is a file, not directory
+    (src / ".git").write_text("gitdir: ../.git/modules/submodule\n", encoding="utf-8")
+
+    dst = tmp_path / "staged_sub"
+    WorkspaceManager.stage_project(src, dst)
+    assert not (dst / ".git").exists()
+
+
+def test_stage_project_materializes_symlinks(tmp_path: Path) -> None:
+    src = tmp_path / "symlink_proj"
+    src.mkdir()
+    (src / "Cargo.toml").write_text('[package]\nname = "sym"\n', encoding="utf-8")
+    real_target = tmp_path / "real_file.txt"
+    real_target.write_text("real content\n", encoding="utf-8")
+
+    symlink_file = src / "link.txt"
+    symlink_file.symlink_to(real_target)
+
+    dst = tmp_path / "staged_sym"
+    WorkspaceManager.stage_project(src, dst)
+    assert (dst / "link.txt").exists()
+    assert not (dst / "link.txt").is_symlink()
+    assert (dst / "link.txt").read_text(encoding="utf-8") == "real content\n"
 
 
 def test_git_checkpoint_and_revert(tmp_path: Path) -> None:

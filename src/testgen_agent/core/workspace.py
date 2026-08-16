@@ -16,12 +16,36 @@ class WorkspaceManager:
     """Manages workspace staging and git transactional checkpoints/reverts."""
 
     @staticmethod
+    def _drop_borrowed_gitdir(project_dir: Path) -> None:
+        """Remove a `.git` file that points at a repository living elsewhere."""
+        git_path = project_dir / ".git"
+        if git_path.is_file():
+            git_path.unlink()
+            logger.info("Dropped borrowed .git pointer file in %s", project_dir)
+
+    @staticmethod
+    def check_destination(target_dir: Path, overwrite: bool = True) -> None:
+        """Verify the output destination is usable and not holding preexisting work."""
+        target = target_dir.resolve()
+        if target.exists() and any(target.iterdir()):
+            if overwrite:
+                shutil.rmtree(target)
+            else:
+                raise WorkspaceError(
+                    f"Target directory already exists and is not empty: {target}"
+                )
+
+    @classmethod
     def stage_project(
+        cls,
         source_dir: Path,
         target_dir: Path,
         overwrite: bool = True,
     ) -> Path:
-        """Copies project to target directory, ignoring build and git files."""
+        """Copies project to target directory, materialising symlinks.
+
+        Ignores build and git artifacts.
+        """
         source = source_dir.resolve()
         target = target_dir.resolve()
 
@@ -30,12 +54,11 @@ class WorkspaceManager:
                 f"Source directory does not exist or is not a directory: {source}"
             )
 
-        if target.exists():
-            if overwrite:
-                shutil.rmtree(target)
-            else:
-                raise WorkspaceError(f"Target directory already exists: {target}")
+        cargo_toml = source / "Cargo.toml"
+        if not cargo_toml.exists():
+            raise WorkspaceError(f"No Cargo.toml found in source project: {source}")
 
+        cls.check_destination(target, overwrite=overwrite)
         target.parent.mkdir(parents=True, exist_ok=True)
 
         def _ignore_patterns(path: str, names: list[str]) -> set[str]:
@@ -45,7 +68,14 @@ class WorkspaceManager:
                     ignored.add(name)
             return ignored
 
-        shutil.copytree(source, target, ignore=_ignore_patterns)
+        shutil.copytree(
+            source,
+            target,
+            symlinks=False,
+            ignore=_ignore_patterns,
+            dirs_exist_ok=True,
+        )
+        cls._drop_borrowed_gitdir(target)
         logger.debug("Staged project from %s to %s", source, target)
         return target
 
@@ -75,6 +105,7 @@ class WorkspaceManager:
     def init_git(cls, project_dir: Path) -> None:
         """Initializes git repository if not already initialized."""
         project_dir = project_dir.resolve()
+        cls._drop_borrowed_gitdir(project_dir)
         git_dir = project_dir / ".git"
 
         if not git_dir.exists():
