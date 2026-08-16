@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from testgen_agent.core.protocols import TestGenStrategy
+
+logger = logging.getLogger(__name__)
+
+_STRATEGY_FACTORIES: dict[str, Callable[..., TestGenStrategy]] = {}
+
+
+def register_strategy(
+    name: str,
+    factory: Callable[..., TestGenStrategy],
+) -> None:
+    """Register a strategy factory under a given name (case-insensitive)."""
+    key = name.lower()
+    _STRATEGY_FACTORIES[key] = factory
+    logger.debug("Registered testgen strategy '%s'", key)
+
+
+def get_strategy(name: str = "rstest", **kwargs: Any) -> TestGenStrategy:
+    """Retrieve and instantiate a strategy by name."""
+    _ensure_builtins_registered()
+    key = name.lower()
+    factory = _STRATEGY_FACTORIES.get(key)
+    if factory is None:
+        available = list_strategies()
+        raise ValueError(
+            f"Unknown test generation strategy '{name}'. Available: {available}"
+        )
+    return factory(**kwargs)
+
+
+def list_strategies() -> list[str]:
+    """Return sorted list of all registered strategy names."""
+    _ensure_builtins_registered()
+    return sorted(_STRATEGY_FACTORIES.keys())
+
+
+def _ensure_builtins_registered() -> None:
+    if "rstest" not in _STRATEGY_FACTORIES:
+        from testgen_agent.rstest.strategy import RstestStrategy
+
+        register_strategy("rstest", RstestStrategy)

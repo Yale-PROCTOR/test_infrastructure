@@ -85,3 +85,33 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
     assert stage_out.metrics.get("tests_count") == 3
     assert stage_out.metrics.get("passed") is True
     assert (out_proj / "Cargo.toml").exists()
+
+
+def test_run_stage_unknown_strategy(tmp_path: Path) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-3",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"strategy": "non_existent_strategy"},
+    )
+    stage_in.write(input_file)
+
+    code = run_stage(input_file, output_file)
+    assert code == 1
+    assert output_file.exists()
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert stage_out.error is not None
+    assert "Invalid strategy 'non_existent_strategy'" in stage_out.error

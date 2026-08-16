@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import override
+
+import pytest
+
+from testgen_agent.core.models import EvaluationResult
+from testgen_agent.core.protocols import TestGenStrategy
+from testgen_agent.core.registry import (
+    get_strategy,
+    list_strategies,
+    register_strategy,
+)
+from testgen_agent.rstest.strategy import RstestStrategy
+
+
+class DummyStrategy(TestGenStrategy):
+    @property
+    @override
+    def name(self) -> str:
+        return "dummy"
+
+    @override
+    def setup_workspace(
+        self,
+        project_dir: Path,
+        initial_assets: Path | None = None,
+        timeout_s: float = 120.0,
+    ) -> None:
+        pass
+
+    @override
+    def evaluate(
+        self,
+        project_dir: Path,
+        timeout_s: float = 300.0,
+    ) -> EvaluationResult:
+        return EvaluationResult(passed=True, tests_count=1)
+
+    @override
+    def build_prompt(
+        self,
+        project_dir: Path,
+        evaluation: EvaluationResult,
+        attempt: int,
+    ) -> str:
+        return "prompt"
+
+    @override
+    def is_converged(self, evaluation: EvaluationResult) -> bool:
+        return True
+
+    @override
+    def teardown(self, project_dir: Path) -> None:
+        pass
+
+
+def test_builtin_rstest_registered() -> None:
+    strategies = list_strategies()
+    assert "rstest" in strategies
+
+    strat = get_strategy("rstest")
+    assert isinstance(strat, RstestStrategy)
+    assert strat.name == "rstest"
+
+
+def test_case_insensitive_get_strategy() -> None:
+    strat = get_strategy("RSTEST")
+    assert isinstance(strat, RstestStrategy)
+
+
+def test_unknown_strategy_raises() -> None:
+    with pytest.raises(ValueError, match="Unknown test generation strategy 'unknown'"):
+        get_strategy("unknown")
+
+
+def test_custom_strategy_registration() -> None:
+    register_strategy("dummy", DummyStrategy)
+    assert "dummy" in list_strategies()
+
+    strat = get_strategy("dummy")
+    assert isinstance(strat, DummyStrategy)
+    assert strat.name == "dummy"

@@ -9,13 +9,13 @@ from pathlib import Path
 from testgen_agent.core.agent import AgentBinary, CliAgentBinary, FakeAgentBinary
 from testgen_agent.core.loop import ConvergenceLoop
 from testgen_agent.core.models import LoopConfig
+from testgen_agent.core.registry import get_strategy
 from testgen_agent.core.workspace import WorkspaceManager
 from testgen_agent.envelope import (
     OutputDestinations,
     StageInput,
     StageOutput,
 )
-from testgen_agent.rstest.strategy import RstestStrategy
 
 logger = logging.getLogger("testgen_agent.stage")
 
@@ -119,7 +119,28 @@ def run_stage(
         timeout_s=timeout_s,
     )
 
-    strategy = RstestStrategy()
+    strategy_name = stage_input.config.get("strategy", "rstest")
+    bin_override_str = stage_input.config.get("bin_override")
+    lib_override_str = stage_input.config.get("lib_override")
+    bin_override = Path(bin_override_str) if bin_override_str else None
+    lib_override = Path(lib_override_str) if lib_override_str else None
+
+    try:
+        strategy = get_strategy(
+            strategy_name,
+            bin_override=bin_override,
+            lib_override=lib_override,
+        )
+    except Exception as e:
+        logger.error("Failed to initialize strategy '%s': %s", strategy_name, e)
+        error_output = StageOutput(
+            status="failure",
+            stage_id=stage_input.stage_id,
+            error=f"Invalid strategy '{strategy_name}': {e}",
+        )
+        error_output.write(output_path)
+        return 1
+
     loop = ConvergenceLoop(
         strategy=strategy,
         agent=agent,
