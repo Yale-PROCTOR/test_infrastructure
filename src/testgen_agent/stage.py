@@ -6,7 +6,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from testgen_agent.core.agent import AgentBinary, CliAgentBinary, FakeAgentBinary
+from testgen_agent.core.agent import AgentBinary, get_agent
 from testgen_agent.core.loop import ConvergenceLoop
 from testgen_agent.core.models import LoopConfig
 from testgen_agent.core.registry import get_strategy
@@ -102,10 +102,17 @@ def run_stage(
         agent = agent_override
     else:
         agent_type = stage_input.config.get("agent_binary", "opencode")
-        if agent_type == "fake":
-            agent = FakeAgentBinary()
-        else:
-            agent = CliAgentBinary(binary=agent_type)
+        try:
+            agent = get_agent(agent_type)
+        except Exception as e:
+            logger.error("Failed to initialize agent '%s': %s", agent_type, e)
+            error_output = StageOutput(
+                status="failure",
+                stage_id=stage_input.stage_id,
+                error=f"Invalid agent_binary '{agent_type}': {e}",
+            )
+            error_output.write(output_path)
+            return 1
 
     max_attempts = int(stage_input.config.get("max_attempts", 3))
     timeout_s = float(

@@ -6,7 +6,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from testgen_agent.core.agent import CliAgentBinary, FakeAgentBinary
+from testgen_agent.core.agent import get_agent
 from testgen_agent.core.loop import ConvergenceLoop
 from testgen_agent.core.models import LoopConfig
 from testgen_agent.core.registry import get_strategy
@@ -20,14 +20,14 @@ def build_parser() -> argparse.ArgumentParser:
         prog="testgen",
         description="Autonomous and template-driven test generation agent harness",
     )
-    parser.add_argument(
+
+    # Common parent parser for workspace commands
+    base_parser = argparse.ArgumentParser(add_help=False)
+    base_parser.add_argument(
         "--debug",
         action="store_true",
         help="Enable debug logging",
     )
-
-    # Common parent parser for workspace commands
-    base_parser = argparse.ArgumentParser(add_help=False)
     base_parser.add_argument(
         "--project-dir",
         type=Path,
@@ -118,6 +118,11 @@ def build_parser() -> argparse.ArgumentParser:
     stage_p = subparsers.add_parser(
         "stage",
         help="Run test generation stage via Proctor envelope (stage_input.json)",
+    )
+    stage_p.add_argument(
+        "--debug",
+        action="store_true",
+        help="Enable debug logging",
     )
     stage_p.add_argument(
         "--input",
@@ -215,11 +220,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.strategy,
             args.agent,
         )
-        agent = (
-            FakeAgentBinary()
-            if args.agent == "fake"
-            else CliAgentBinary(binary=args.agent)
-        )
+        try:
+            agent = get_agent(args.agent)
+        except Exception as e:
+            logger.error(
+                "Failed to initialize agent '%s': %s",
+                args.agent,
+                e,
+                exc_info=args.debug,
+            )
+            return 1
+
         loop_config = LoopConfig(max_attempts=args.attempts, timeout_s=args.timeout)
         try:
             strategy = get_strategy(

@@ -3,7 +3,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from testgen_agent.core.agent import CliAgentBinary, FakeAgentBinary
+import pytest
+
+from testgen_agent.core.agent import (
+    ClaudeCodeAgent,
+    FakeAgentBinary,
+    OpenCodeAgent,
+    get_agent,
+    list_agents,
+)
 
 
 def test_fake_agent(tmp_path: Path) -> None:
@@ -20,26 +28,77 @@ def test_fake_agent(tmp_path: Path) -> None:
     assert len(agent.invocations) == 1
 
 
-def test_cli_agent_echo(tmp_path: Path) -> None:
-    # Run python -c "print('hello')" as a mock CLI binary
-    agent = CliAgentBinary(
-        binary=sys.executable,
-        args=["-c", "print('CLI ran: {prompt}')"],
+def test_opencode_agent_build_command() -> None:
+    agent = OpenCodeAgent(
+        binary="opencode",
+        model="claude-3-5-sonnet",
+        auto_approve=True,
     )
-    res = agent.run(tmp_path, "my_prompt")
+    cmd = agent.build_command("Generate test harness")
+    assert cmd == [
+        "opencode",
+        "run",
+        "--auto",
+        "--model",
+        "claude-3-5-sonnet",
+        "Generate test harness",
+    ]
 
+
+def test_claude_code_agent_build_command() -> None:
+    agent = ClaudeCodeAgent(
+        binary="claude",
+        model="claude-3-7-sonnet",
+        danger_skip_permissions=True,
+    )
+    cmd = agent.build_command("Generate test harness")
+    assert cmd == [
+        "claude",
+        "-p",
+        "Generate test harness",
+        "--dangerously-skip-permissions",
+        "--model",
+        "claude-3-7-sonnet",
+    ]
+
+
+def test_agent_command_execution(tmp_path: Path) -> None:
+    from testgen_agent.core.agent import _run_agent_command
+
+    cmd = [
+        sys.executable,
+        "-c",
+        "import sys; print(f'Executed: {sys.argv[-1]}')",
+        "my_prompt",
+    ]
+    res = _run_agent_command(cmd, tmp_path, "TestAgent")
     assert res.success is True
     assert res.exit_code == 0
-    assert "CLI ran: my_prompt" in res.stdout
+    assert "Executed: my_prompt" in res.stdout
 
 
-def test_cli_agent_timeout(tmp_path: Path) -> None:
-    # Run a command that sleeps longer than timeout
-    agent = CliAgentBinary(
-        binary=sys.executable,
-        args=["-c", "import time; time.sleep(2)"],
-    )
-    res = agent.run(tmp_path, "prompt", timeout_s=0.2)
+def test_agent_command_timeout(tmp_path: Path) -> None:
+    from testgen_agent.core.agent import _run_agent_command
 
+    cmd = [sys.executable, "-c", "import time; time.sleep(2)"]
+    res = _run_agent_command(cmd, tmp_path, "TestAgent", timeout_s=0.2)
     assert res.success is False
     assert "Timeout" in res.error_message
+
+
+def test_get_agent_factory() -> None:
+    assert "opencode" in list_agents()
+    assert "claude" in list_agents()
+    assert "fake" in list_agents()
+
+    opencode = get_agent("opencode")
+    assert isinstance(opencode, OpenCodeAgent)
+
+    claude = get_agent("claude")
+    assert isinstance(claude, ClaudeCodeAgent)
+
+    fake = get_agent("fake")
+    assert isinstance(fake, FakeAgentBinary)
+
+    with pytest.raises(ValueError, match="Unknown coding agent 'unknown'"):
+        get_agent("unknown")
