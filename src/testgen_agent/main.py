@@ -126,6 +126,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=TestGenConfig.model_fields["attempts"].default,
         help="Maximum loop iteration attempts",
     )
+    gen_p.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        default=None,
+        help="Directory to store attempt logs, prompts, diffs, and evidence",
+    )
 
     # teardown subcommand
     subparsers.add_parser(
@@ -286,8 +292,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
         vectors_dir = config.vectors.resolve() if config.vectors else None
+        artifacts_dir = getattr(args, "artifacts_dir", None)
 
-        res = loop.run(workspace_dir=project_dir, initial_assets=vectors_dir)
+        res = loop.run(
+            workspace_dir=project_dir,
+            initial_assets=vectors_dir,
+            artifacts_dir=artifacts_dir,
+        )
         print(res.final_evaluation.feedback_text)
         if not res.success:
             logger.error("Test generation did not converge.")

@@ -152,9 +152,14 @@ def run_stage(
         config=config,
     )
 
+    artifacts_dir = stage_input.outputs.artifacts_dir
+    if artifacts_dir is None and stage_input.framework.workdir is not None:
+        artifacts_dir = stage_input.framework.workdir / "artifacts"
+
     run_result = loop.run(
         workspace_dir=workspace_dir,
         initial_assets=stage_input.inputs.test_vectors,
+        artifacts_dir=artifacts_dir,
     )
 
     status = "success" if run_result.success else "failure"

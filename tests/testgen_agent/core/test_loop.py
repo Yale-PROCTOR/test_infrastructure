@@ -103,3 +103,48 @@ def test_convergence_loop_fails_after_max_attempts(tmp_path: Path) -> None:
     assert res.success is False
     assert res.iterations == 2
     assert len(agent.invocations) == 2
+
+
+def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    eval_fail = EvaluationResult(
+        passed=False,
+        tests_count=1,
+        failures_count=1,
+        feedback_text="Test failed on 1 vector",
+    )
+    eval_pass = EvaluationResult(
+        passed=True,
+        tests_count=2,
+        successes_count=2,
+        feedback_text="All tests passed",
+        coverage_percent=100.0,
+        coverage_summary={"lines": {"count": 10, "covered": 10, "percent": 100.0}},
+    )
+    strategy = MockStrategy([eval_fail, eval_fail, eval_pass])
+
+    def fix_action(ws: Path, prompt: str) -> None:
+        (ws / "fixed.txt").write_text("fixed content", encoding="utf-8")
+
+    agent = FakeAgentBinary(action=fix_action)
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+
+    res = loop.run(workspace_dir)
+    assert res.success is True
+
+    attempt1_dir = artifacts_dir / "attempts" / "attempt_1"
+    assert (attempt1_dir / "prompt.txt").exists()
+    assert (attempt1_dir / "agent.log").exists()
+    assert (attempt1_dir / "evaluation.txt").exists()
+    assert (attempt1_dir / "patch.diff").exists()
+
+    assert (artifacts_dir / "coverage.json").exists()
+    assert (artifacts_dir / "summary.json").exists()

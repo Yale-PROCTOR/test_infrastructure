@@ -54,7 +54,8 @@ def _run_agent_command(
         res = subprocess.run(
             cmd,
             cwd=workspace_dir,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
             timeout=timeout_s,
             check=False,
@@ -65,7 +66,7 @@ def _run_agent_command(
             success=success,
             exit_code=res.returncode,
             stdout=res.stdout,
-            stderr=res.stderr,
+            stderr="",
             duration_s=duration,
             error_message="" if success else f"Exit code {res.returncode}",
         )
@@ -77,14 +78,12 @@ def _run_agent_command(
             timeout_s,
         )
         raw_out = e.stdout
-        raw_err = e.stderr
         stdout = raw_out.decode() if isinstance(raw_out, bytes) else (raw_out or "")
-        stderr = raw_err.decode() if isinstance(raw_err, bytes) else (raw_err or "")
         return AgentExecutionResult(
             success=False,
             exit_code=-1,
             stdout=stdout,
-            stderr=stderr,
+            stderr="",
             duration_s=duration,
             error_message=f"Timeout after {timeout_s}s",
         )

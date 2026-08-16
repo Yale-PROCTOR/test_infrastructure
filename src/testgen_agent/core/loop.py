@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -20,18 +21,78 @@ class ConvergenceLoop:
         agent: AgentBinary,
         config: TestGenConfig,
         revert_on_failure: bool = False,
+        artifacts_dir: Path | None = None,
     ) -> None:
         self.strategy = strategy
         self.agent = agent
         self.config = config
         self.revert_on_failure = revert_on_failure
+        self.artifacts_dir = artifacts_dir
+
+    def _record_attempt_artifacts(
+        self,
+        attempt_dir: Path,
+        prompt: str,
+        log: str,
+        feedback: str,
+        diff: str,
+    ) -> None:
+        try:
+            attempt_dir.mkdir(parents=True, exist_ok=True)
+            (attempt_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+            (attempt_dir / "agent.log").write_text(log, encoding="utf-8")
+            (attempt_dir / "evaluation.txt").write_text(feedback, encoding="utf-8")
+            (attempt_dir / "patch.diff").write_text(diff, encoding="utf-8")
+        except Exception as e:
+            logger.warning(
+                "Failed to write attempt artifacts to %s: %s", attempt_dir, e
+            )
+
+    def _record_final_summary(
+        self,
+        artifacts_dir: Path,
+        success: bool,
+        iterations: int,
+        final_result: TestGenRunResult,
+    ) -> None:
+        try:
+            artifacts_dir.mkdir(parents=True, exist_ok=True)
+            if final_result.final_evaluation.coverage_summary:
+                (artifacts_dir / "coverage.json").write_text(
+                    json.dumps(
+                        final_result.final_evaluation.coverage_summary, indent=2
+                    ),
+                    encoding="utf-8",
+                )
+
+            summary = {
+                "success": success,
+                "strategy": self.strategy.name,
+                "iterations": iterations,
+                "passed": final_result.final_evaluation.passed,
+                "tests_count": final_result.final_evaluation.tests_count,
+                "successes_count": final_result.final_evaluation.successes_count,
+                "failures_count": final_result.final_evaluation.failures_count,
+                "errors_count": final_result.final_evaluation.errors_count,
+                "coverage_percent": final_result.final_evaluation.coverage_percent,
+            }
+            (artifacts_dir / "summary.json").write_text(
+                json.dumps(summary, indent=2), encoding="utf-8"
+            )
+        except Exception as e:
+            logger.warning("Failed to write final summary to %s: %s", artifacts_dir, e)
 
     def run(
         self,
         workspace_dir: Path,
         initial_assets: Path | None = None,
+        artifacts_dir: Path | None = None,
     ) -> TestGenRunResult:
         workspace_dir = workspace_dir.resolve()
+        art_dir = artifacts_dir or self.artifacts_dir
+        if art_dir is not None:
+            art_dir = art_dir.resolve()
+
         logger.info(
             "Starting test generation loop on %s with strategy '%s' (attempts=%d)",
             workspace_dir,
@@ -66,13 +127,16 @@ class ConvergenceLoop:
             eval_result, min_coverage=self.config.min_coverage
         ):
             logger.info("Tests already converged after initial setup.")
-            return TestGenRunResult(
+            run_res = TestGenRunResult(
                 success=True,
                 strategy_name=self.strategy.name,
                 iterations=0,
                 final_evaluation=eval_result,
-                artifacts_dir=workspace_dir,
+                artifacts_dir=art_dir or workspace_dir,
             )
+            if art_dir:
+                self._record_final_summary(art_dir, True, 0, run_res)
+            return run_res
 
         # 4. Iterative refinement loop
         for attempt in range(1, self.config.attempts + 1):
@@ -102,6 +166,20 @@ class ConvergenceLoop:
                 collect_coverage=collect_cov,
             )
 
+            diff_text = WorkspaceManager.get_diff(
+                workspace_dir, checkpoint_before_attempts
+            )
+
+            if art_dir:
+                attempt_dir = art_dir / "attempts" / f"attempt_{attempt}"
+                self._record_attempt_artifacts(
+                    attempt_dir=attempt_dir,
+                    prompt=prompt,
+                    log=agent_result.stdout,
+                    feedback=eval_result.feedback_text,
+                    diff=diff_text,
+                )
+
             if self.strategy.is_converged(
                 eval_result, min_coverage=self.config.min_coverage
             ):
@@ -109,13 +187,16 @@ class ConvergenceLoop:
                 WorkspaceManager.create_checkpoint(
                     workspace_dir, f"testgen: attempt {attempt} converged"
                 )
-                return TestGenRunResult(
+                run_res = TestGenRunResult(
                     success=True,
                     strategy_name=self.strategy.name,
                     iterations=attempt,
                     final_evaluation=eval_result,
-                    artifacts_dir=workspace_dir,
+                    artifacts_dir=art_dir or workspace_dir,
                 )
+                if art_dir:
+                    self._record_final_summary(art_dir, True, attempt, run_res)
+                return run_res
 
             logger.warning(
                 "Attempt %d did not converge. Failures: %d, Errors: %d, "
@@ -143,10 +224,13 @@ class ConvergenceLoop:
             "Exhausted all %d attempts without convergence.",
             self.config.attempts,
         )
-        return TestGenRunResult(
+        run_res = TestGenRunResult(
             success=False,
             strategy_name=self.strategy.name,
             iterations=self.config.attempts,
             final_evaluation=eval_result,
-            artifacts_dir=workspace_dir,
+            artifacts_dir=art_dir or workspace_dir,
         )
+        if art_dir:
+            self._record_final_summary(art_dir, False, self.config.attempts, run_res)
+        return run_res

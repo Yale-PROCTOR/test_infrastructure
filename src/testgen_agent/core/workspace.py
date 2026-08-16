@@ -115,6 +115,18 @@ class WorkspaceManager:
         cls._run_git_cmd(project_dir, ["config", "user.name", "TestGen Agent"])
         cls._run_git_cmd(project_dir, ["config", "user.email", "testgen@proctor.local"])
 
+        gitignore = project_dir / ".gitignore"
+        existing_ignore = (
+            gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+        )
+        candidates = ["/target", ".venv", "*.log", "__pycache__"]
+        ignores_to_add = [c for c in candidates if c not in existing_ignore]
+        if ignores_to_add:
+            new_content = (
+                existing_ignore.rstrip() + "\n" + "\n".join(ignores_to_add) + "\n"
+            )
+            gitignore.write_text(new_content.lstrip(), encoding="utf-8")
+
     @classmethod
     def create_checkpoint(cls, project_dir: Path, message: str) -> str:
         """Stages all files and commits a checkpoint. Returns the commit hash."""
