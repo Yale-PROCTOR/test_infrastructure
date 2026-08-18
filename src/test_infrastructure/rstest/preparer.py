@@ -173,9 +173,23 @@ def add_dev_dependencies(
     if not deps_file.exists():
         raise FileNotFoundError(f"Dependency list not found: {deps_file}")
 
+    cargo_toml = project_dir / "Cargo.toml"
+    existing_dev_deps: set[str] = set()
+    if cargo_toml.exists():
+        with cargo_toml.open("rb") as fp:
+            data = tomllib.load(fp)
+            existing_dev_deps = set(data.get("dev-dependencies", {}).keys())
+
     for raw_line in deps_file.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
+            continue
+
+        pkg_name = line.split()[0]
+        if pkg_name in existing_dev_deps:
+            logger.debug(
+                "dev-dependency '%s' already present in %s", pkg_name, cargo_toml
+            )
             continue
 
         args = ["cargo", "add", "--dev", *shlex.split(line)]
@@ -194,6 +208,7 @@ def prepare_test_assets(
     project_dir: Path,
     kind: ProjectKind,
     initial_test_vectors: Path | None = None,
+    overwrite: bool = False,
 ) -> None:
     layout = RstestLayout(project_dir)
     layout.tests_dir.mkdir(parents=True, exist_ok=True)
@@ -217,14 +232,21 @@ def prepare_test_assets(
                 layout.test_vectors_dir / initial_test_vectors.name,
             )
 
-    template_path = resource_path(f"int_tests_{kind}.rs")
-    template_content = template_path.read_text(encoding="utf-8")
+    if not layout.int_tests_rs.exists() or overwrite:
+        template_path = resource_path(f"int_tests_{kind}.rs")
+        template_content = template_path.read_text(encoding="utf-8")
 
-    if kind == "lib":
-        crate_name = get_crate_name(layout.cargo_toml)
-        template_content = template_content.replace("{{crate_name}}", crate_name)
+        if kind == "lib":
+            crate_name = get_crate_name(layout.cargo_toml)
+            template_content = template_content.replace("{{crate_name}}", crate_name)
 
-    layout.int_tests_rs.write_text(template_content, encoding="utf-8")
+        layout.int_tests_rs.write_text(template_content, encoding="utf-8")
+        logger.info("Scaffolded %s", layout.int_tests_rs)
+    else:
+        logger.debug(
+            "Test harness %s already exists, keeping existing", layout.int_tests_rs
+        )
+
     ensure_nextest_config(project_dir)
 
 
@@ -306,13 +328,19 @@ class ProjectPreparer:
         timeout_s: float,
         kind: ProjectKind | None = None,
         initial_test_vectors: Path | None = None,
+        overwrite: bool = False,
     ) -> ProjectKind:
         detected_kind = kind or detect_project_kind(self.cargo_toml, self.project_dir)
         if detected_kind == "lib":
             ensure_rlib(self.cargo_toml)
 
         add_dev_dependencies(self.project_dir, detected_kind, timeout_s=timeout_s)
-        prepare_test_assets(self.project_dir, detected_kind, initial_test_vectors)
+        prepare_test_assets(
+            self.project_dir,
+            detected_kind,
+            initial_test_vectors,
+            overwrite=overwrite,
+        )
         return detected_kind
 
     def teardown(self, kind: ProjectKind | None = None) -> None:

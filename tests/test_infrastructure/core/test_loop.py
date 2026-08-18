@@ -26,6 +26,7 @@ class MockStrategy(TestGenStrategy):
         project_dir: Path,
         timeout_s: float,
         initial_assets: Path | None = None,
+        overwrite: bool = False,
     ) -> None:
         self.setup_called = True
         (project_dir / "setup_done.txt").write_text("done", encoding="utf-8")

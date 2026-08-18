@@ -27,6 +27,7 @@ class DummyStrategy(TestGenStrategy):
         project_dir: Path,
         timeout_s: float,
         initial_assets: Path | None = None,
+        overwrite: bool = False,
     ) -> None:
         pass
 

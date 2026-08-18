@@ -138,3 +138,33 @@ gag = "1.0.0"
     assert "custom_dep" in updated_cargo
     # lib-only dependency is preserved when tearing down a bin target
     assert "gag" in updated_cargo
+
+
+def test_prepare_test_assets_preserves_existing_harness_unless_overwrite(
+    tmp_path: Path,
+) -> None:
+    cargo_toml = tmp_path / "Cargo.toml"
+    cargo_toml.write_text(
+        """
+[package]
+name = "preserve_demo"
+version = "0.1.0"
+edition = "2021"
+""",
+        encoding="utf-8",
+    )
+
+    prepare_test_assets(tmp_path, "bin")
+    int_tests = tmp_path / "tests" / "int_tests.rs"
+    assert int_tests.exists()
+
+    # User modifies int_tests.rs
+    int_tests.write_text("// custom customized harness code", encoding="utf-8")
+
+    # Non-destructive call does not overwrite
+    prepare_test_assets(tmp_path, "bin", overwrite=False)
+    assert int_tests.read_text(encoding="utf-8") == "// custom customized harness code"
+
+    # Forced overwrite resets to template
+    prepare_test_assets(tmp_path, "bin", overwrite=True)
+    assert int_tests.read_text(encoding="utf-8") != "// custom customized harness code"

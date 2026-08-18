@@ -34,11 +34,13 @@ class RstestStrategy(TestGenStrategy):
         project_dir: Path,
         timeout_s: float,
         initial_assets: Path | None = None,
+        overwrite: bool = False,
     ) -> None:
         preparer = ProjectPreparer(project_dir)
         preparer.setup(
             timeout_s=timeout_s,
             initial_test_vectors=initial_assets,
+            overwrite=overwrite,
         )
 
     @override

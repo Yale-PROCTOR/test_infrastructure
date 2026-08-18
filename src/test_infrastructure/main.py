@@ -84,11 +84,18 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # setup subcommand
-    subparsers.add_parser(
+    setup_p = subparsers.add_parser(
         "setup",
         parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        help="Scaffold test harness and dev dependencies",
+        help="Scaffold test harness and dev-dependencies",
+    )
+    setup_p.add_argument(
+        "--overwrite",
+        "--force",
+        dest="overwrite",
+        action="store_true",
+        help="Overwrite existing test harness files",
     )
 
     # run subcommand
@@ -96,15 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
         "run",
         parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        help="Run tests and parse results",
-    )
-
-    # auto subcommand (setup + run)
-    subparsers.add_parser(
-        "auto",
-        parents=[base_parser],
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        help="Set up test harness and immediately run tests",
+        help="Run tests and parse results (auto-scaffolding harness if missing)",
     )
 
     # generate subcommand (full convergence loop)
@@ -213,7 +212,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             logger.error("Teardown failed: %s", e, exc_info=args.debug)
             return 1
 
-    if args.command in ("setup", "auto"):
+    if args.command == "setup":
         vectors_dir: Path | None = config.vectors.resolve() if config.vectors else None
         try:
             logger.info(
@@ -230,23 +229,34 @@ def main(argv: Sequence[str] | None = None) -> int:
                 project_dir=project_dir,
                 initial_assets=vectors_dir,
                 timeout_s=config.timeout_s,
+                overwrite=getattr(args, "overwrite", False),
             )
             logger.info("Successfully set up test harness.")
+            return 0
         except Exception as e:
             logger.error("Setup failed: %s", e, exc_info=args.debug)
             return 1
 
-    if args.command in ("run", "auto"):
-        logger.info(
-            "Running tests in %s using strategy '%s'",
-            project_dir,
-            config.strategy,
-        )
+    if args.command == "run":
+        vectors_dir: Path | None = config.vectors.resolve() if config.vectors else None
         try:
             strategy = get_strategy(
                 config.strategy,
                 bin_override=config.bin_override,
                 lib_override=config.lib_override,
+            )
+            # Ensure harness and dev-dependencies are set up non-destructively
+            strategy.setup_workspace(
+                project_dir=project_dir,
+                initial_assets=vectors_dir,
+                timeout_s=config.timeout_s,
+                overwrite=False,
+            )
+
+            logger.info(
+                "Running tests in %s using strategy '%s'",
+                project_dir,
+                config.strategy,
             )
             collect_cov = config.collect_coverage or config.min_coverage is not None
             eval_res = strategy.evaluate(
@@ -258,6 +268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             if not strategy.is_converged(eval_res, min_coverage=config.min_coverage):
                 return 1
+            return 0
         except Exception as e:
             logger.error("Test execution failed: %s", e, exc_info=args.debug)
             return 1

@@ -79,32 +79,26 @@ Strategies implement a pluggable lifecycle protocol to support different testing
 ### 1. `testinfra` -- Development CLI
 
 ```bash
-# 1. Scaffold test harness and dev-dependencies
-uv run testinfra setup --project-dir path/to/project
-
-# 2. Run existing tests with nextest (and optional coverage)
+# 1. Run tests with nextest (auto-scaffolds harness if missing, optional coverage)
 uv run testinfra run --project-dir path/to/project --coverage
 
-# 3. Setup harness and immediately run tests
-uv run testinfra auto --project-dir path/to/project
+# 2. Explicitly scaffold test harness and dev-dependencies
+uv run testinfra setup --project-dir path/to/project
 
-# 4. Autonomous iterative test generation loop with a coding agent
+# 3. Autonomous iterative test generation loop with a coding agent
 uv run testinfra generate \
   --project-dir path/to/project \
   --agent opencode \
   --attempts 3 \
-  --coverage \
-  --min-coverage 80.0 \
-  --artifacts-dir path/to/artifacts
+  --min-coverage 80.0
 
-# 5. Teardown test harness and purge scaffolding artifacts
+# 4. Teardown test harness and purge scaffolding artifacts
 uv run testinfra teardown --project-dir path/to/project
 ```
 
 #### Key Subcommands:
-- `setup`: Scaffolds harnesses, dev-dependencies, and starter test vectors.
-- `run`: Runs tests via `cargo nextest` and outputs formatted results and optional coverage.
-- `auto`: Scaffolds harness if missing and immediately executes tests.
+- `run`: Runs tests via `cargo nextest` (auto-scaffolding harness if missing) and outputs formatted results and optional coverage.
+- `setup`: Scaffolds harnesses, dev-dependencies, and starter test vectors (`--overwrite` to force-reset).
 - `generate`: Runs the autonomous synthesis loop with an external coding agent.
 - `teardown`: Restores `Cargo.toml` and cleans up scaffolded test files.
 - `stage`: Executes test generation under the Proctor orchestrator contract.
