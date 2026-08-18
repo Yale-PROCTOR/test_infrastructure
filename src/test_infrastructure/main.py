@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--lib-override",
         type=Path,
         default=None,
-        help="Path to pre-compiled or instrumented cdylib override (.so)",
+        help="Path to pre-compiled or instrumented library override (.rlib)",
     )
     base_parser.add_argument(
         "--timeout",
