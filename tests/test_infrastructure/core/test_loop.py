@@ -148,3 +148,27 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
 
     assert (artifacts_dir / "coverage.json").exists()
     assert (artifacts_dir / "summary.json").exists()
+
+
+def test_convergence_loop_defaults_artifacts_to_dot_testinfra(tmp_path: Path) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    strategy = MockStrategy([eval_fail, eval_pass])
+
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+    )
+
+    res = loop.run(workspace_dir)
+    assert res.success is True
+
+    default_art_dir = workspace_dir / ".testinfra"
+    assert (default_art_dir / "summary.json").exists()
+    assert (default_art_dir / "attempts" / "attempt_1" / "prompt.txt").exists()
+    assert (default_art_dir / "attempts" / "attempt_1" / "agent.log").exists()

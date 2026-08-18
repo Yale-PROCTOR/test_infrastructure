@@ -89,9 +89,9 @@ class ConvergenceLoop:
         artifacts_dir: Path | None = None,
     ) -> TestGenRunResult:
         workspace_dir = workspace_dir.resolve()
-        art_dir = artifacts_dir or self.artifacts_dir
-        if art_dir is not None:
-            art_dir = art_dir.resolve()
+        art_dir = (
+            artifacts_dir or self.artifacts_dir or (workspace_dir / ".testinfra")
+        ).resolve()
 
         logger.info(
             "Starting test generation loop on %s with strategy '%s' (attempts=%d)",

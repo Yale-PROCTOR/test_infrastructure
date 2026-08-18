@@ -129,7 +129,7 @@ Emits `stage_output.json` conforming to the Proctor stage envelope contract with
 
 ## Evidence & Artifacts Hierarchy
 
-When `--artifacts-dir` is specified, structured evidence is persisted across iteration attempts:
+Structured evidence is automatically persisted across iteration attempts (defaulting to `<project_dir>/.testinfra/` or the directory specified via `--artifacts-dir` / `outputs.artifacts_dir`):
 
 ```text
 artifacts_dir/

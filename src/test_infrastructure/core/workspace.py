@@ -119,7 +119,15 @@ class WorkspaceManager:
         existing_ignore = (
             gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
         )
-        candidates = ["/target", ".venv", "*.log", "__pycache__"]
+        candidates = [
+            "/target",
+            ".venv",
+            "*.log",
+            "__pycache__",
+            ".testinfra",
+            "*.profraw",
+            "*.profdata",
+        ]
         ignores_to_add = [c for c in candidates if c not in existing_ignore]
         if ignores_to_add:
             new_content = (
