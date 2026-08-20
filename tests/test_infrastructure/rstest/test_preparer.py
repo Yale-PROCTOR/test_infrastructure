@@ -119,10 +119,14 @@ gag = "1.0.0"
 
     prepare_test_assets(tmp_path, "bin")
     (tmp_path / "target" / "nextest").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "target" / "llvm-cov-target").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "stray.profraw").write_text("profdata", encoding="utf-8")
 
     assert (tmp_path / "tests" / "int_tests.rs").exists()
     assert (tmp_path / ".config" / "nextest.toml").exists()
     assert (tmp_path / "target" / "nextest").exists()
+    assert (tmp_path / "target" / "llvm-cov-target").exists()
+    assert (tmp_path / "stray.profraw").exists()
 
     preparer = ProjectPreparer(tmp_path)
     preparer.teardown(kind="bin")
@@ -130,6 +134,8 @@ gag = "1.0.0"
     assert not (tmp_path / "tests").exists()
     assert not (tmp_path / ".config").exists()
     assert not (tmp_path / "target" / "nextest").exists()
+    assert not (tmp_path / "target" / "llvm-cov-target").exists()
+    assert not (tmp_path / "stray.profraw").exists()
 
     updated_cargo = cargo_toml.read_text(encoding="utf-8")
     assert "rstest" not in updated_cargo

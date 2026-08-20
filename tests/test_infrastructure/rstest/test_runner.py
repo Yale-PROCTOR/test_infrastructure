@@ -163,3 +163,27 @@ def test_parse_llvm_cov_json() -> None:
     assert cov.regions.percent == 75.0
     assert len(cov.files) == 1
     assert "Coverage Summary:" in cov.format_readable()
+
+
+def test_collect_coverage_env_and_cleanup(tmp_path: Path, monkeypatch) -> None:
+    captured_env: dict[str, str] = {}
+
+    def mock_run(args, cwd, env, timeout, capture_output, text, check):
+        captured_env.update(env)
+        # Create a stray profraw in cwd during execution
+        (cwd / "default_123_0_456.profraw").write_text("raw data", encoding="utf-8")
+        return subprocess.CompletedProcess(
+            args=args, returncode=0, stdout='{"type": "llvm.coverage.json.export"}'
+        )
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    runner = TestRunner()
+    runner.collect_coverage(tmp_path, timeout_s=30.0)
+
+    # Verify LLVM_PROFILE_FILE points to isolated target directory
+    assert "LLVM_PROFILE_FILE" in captured_env
+    assert "target/llvm-cov-target/profdata" in captured_env["LLVM_PROFILE_FILE"]
+
+    # Verify stray profraw was cleaned up from project root
+    assert not (tmp_path / "default_123_0_456.profraw").exists()

@@ -277,6 +277,16 @@ def teardown_test_assets(project_dir: Path) -> None:
         shutil.rmtree(layout.nextest_target_dir)
         logger.info("Removed %s", layout.nextest_target_dir)
 
+    for p in project_dir.glob("*.profraw"):
+        with contextlib.suppress(OSError):
+            p.unlink()
+            logger.info("Removed %s", p)
+
+    llvm_cov_target = project_dir / "target" / "llvm-cov-target"
+    if llvm_cov_target.exists():
+        shutil.rmtree(llvm_cov_target, ignore_errors=True)
+        logger.info("Removed %s", llvm_cov_target)
+
 
 def remove_dev_dependencies(
     cargo_toml: Path,

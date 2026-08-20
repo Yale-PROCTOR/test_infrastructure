@@ -260,6 +260,10 @@ class TestRunner:
             extra_env=extra_env,
         )
 
+        profdata_dir = cwd / "target" / "llvm-cov-target" / "profdata"
+        profdata_dir.mkdir(parents=True, exist_ok=True)
+        env["LLVM_PROFILE_FILE"] = str(profdata_dir / "%m_%p.profraw")
+
         try:
             if bin_over is not None and bin_over.exists():
                 # 1. Run tests with --no-report so child process emits profraw counters
@@ -340,6 +344,10 @@ class TestRunner:
         except Exception as e:
             logger.debug("Coverage collection failed: %s", e)
             return None
+        finally:
+            for p in cwd.glob("*.profraw"):
+                with contextlib.suppress(OSError):
+                    p.unlink()
 
     def run_tests(
         self,
