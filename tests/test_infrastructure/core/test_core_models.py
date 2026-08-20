@@ -15,9 +15,12 @@ def test_evaluation_result() -> None:
         errors_count=0,
         skipped_count=0,
         coverage_percent=100.0,
+        failing_testcases=[{"name": "tc1", "message": "assertion error"}],
     )
     assert res.passed is True
     assert res.tests_count == 5
+    assert len(res.failing_testcases) == 1
+    assert res.failing_testcases[0]["name"] == "tc1"
 
 
 def test_test_gen_config_defaults() -> None:

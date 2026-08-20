@@ -37,3 +37,28 @@ def test_rstest_strategy_interface(tmp_path: Path) -> None:
 
     prompt = strat.build_prompt(tmp_path, eval_fail, attempt=1)
     assert "Attempt 1" in prompt
+
+
+def test_rstest_strategy_evaluate_failing_testcases(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from test_infrastructure.rstest.models import TestCaseFailure, TestRunResult
+
+    strat = RstestStrategy()
+    monkeypatch.setattr(
+        strat._runner,
+        "run_tests",
+        lambda *args, **kwargs: TestRunResult(
+            tests=2,
+            failures=1,
+            incorrect_testcases=[TestCaseFailure(name="test_1", message="mismatch")],
+        ),
+    )
+
+    res = strat.evaluate(tmp_path, timeout_s=10.0)
+    assert res.passed is False
+    assert res.tests_count == 2
+    assert res.failures_count == 1
+    assert len(res.failing_testcases) == 1
+    assert res.failing_testcases[0]["name"] == "test_1"
+    assert res.failing_testcases[0]["message"] == "mismatch"

@@ -19,6 +19,7 @@ class EvaluationResult(BaseModel):
     feedback_text: str = ""
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
+    failing_testcases: list[dict[str, Any]] = Field(default_factory=list)
     coverage_percent: float | None = None
     coverage_summary: dict[str, Any] | None = None
 
