@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,6 +14,21 @@ from test_infrastructure.core.registry import get_strategy
 from test_infrastructure.stage import run_stage
 
 logger = logging.getLogger("test_infrastructure")
+
+
+def resolve_cli_path(p: Path | str | None) -> Path | None:
+    """Resolves CLI path arguments respecting caller PWD for uv / subprocesses."""
+    if p is None:
+        return None
+    path = Path(p)
+    if path.is_absolute():
+        return path
+    pwd = os.environ.get("PWD")
+    if pwd:
+        pwd_path = Path(pwd)
+        if pwd_path.is_dir():
+            return (pwd_path / path).resolve()
+    return path.resolve()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -178,12 +194,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     if args.command == "stage":
-        return run_stage(args.input, args.output)
+        input_path = resolve_cli_path(args.input)
+        output_path = resolve_cli_path(args.output)
+        if not input_path or not output_path:
+            logger.error("Invalid input or output path for stage")
+            return 1
+        return run_stage(input_path, output_path)
 
-    project_dir = args.project_dir.resolve()
-    if not project_dir.exists():
+    project_dir = resolve_cli_path(args.project_dir)
+    if not project_dir or not project_dir.exists():
         logger.error("Project directory does not exist: %s", project_dir)
         return 1
+
+    vectors_path = resolve_cli_path(getattr(args, "vectors", None))
+    bin_override_path = resolve_cli_path(getattr(args, "bin_override", None))
+    lib_override_path = resolve_cli_path(getattr(args, "lib_override", None))
+    artifacts_dir_path = resolve_cli_path(getattr(args, "artifacts_dir", None))
 
     config = TestGenConfig(
         strategy=args.strategy,
@@ -194,9 +220,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             TestGenConfig.model_fields["attempts"].default,
         ),
         timeout_s=args.timeout,
-        bin_override=getattr(args, "bin_override", None),
-        lib_override=getattr(args, "lib_override", None),
-        vectors=getattr(args, "vectors", None),
+        bin_override=bin_override_path,
+        lib_override=lib_override_path,
+        vectors=vectors_path,
         collect_coverage=getattr(args, "coverage", False),
         min_coverage=getattr(args, "min_coverage", None),
     )
@@ -213,7 +239,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     if args.command == "setup":
-        vectors_dir: Path | None = config.vectors.resolve() if config.vectors else None
         try:
             logger.info(
                 "Setting up test harness in %s using strategy '%s'",
@@ -227,7 +252,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             strategy.setup_workspace(
                 project_dir=project_dir,
-                initial_assets=vectors_dir,
+                initial_assets=config.vectors,
                 timeout_s=config.timeout_s,
                 overwrite=getattr(args, "overwrite", False),
             )
@@ -238,7 +263,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     if args.command == "run":
-        vectors_dir: Path | None = config.vectors.resolve() if config.vectors else None
         try:
             strategy = get_strategy(
                 config.strategy,
@@ -248,7 +272,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # Ensure harness and dev-dependencies are set up non-destructively
             strategy.setup_workspace(
                 project_dir=project_dir,
-                initial_assets=vectors_dir,
+                initial_assets=config.vectors,
                 timeout_s=config.timeout_s,
                 overwrite=False,
             )
@@ -302,13 +326,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
         loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
-        vectors_dir = config.vectors.resolve() if config.vectors else None
-        artifacts_dir = getattr(args, "artifacts_dir", None)
-
         res = loop.run(
             workspace_dir=project_dir,
-            initial_assets=vectors_dir,
-            artifacts_dir=artifacts_dir,
+            initial_assets=config.vectors,
+            artifacts_dir=artifacts_dir_path,
         )
         print(res.final_evaluation.feedback_text)
         if not res.success:
