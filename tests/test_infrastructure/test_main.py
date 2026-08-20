@@ -76,3 +76,80 @@ def test_main_cli_non_existent_project_dir(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     rc = main(["teardown", "--project-dir", "./non_existent_project"])
     assert rc == 1
+
+
+def test_main_cli_run_json(monkeypatch, tmp_path: Path, capsys) -> None:
+    from test_infrastructure.core.models import EvaluationResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True,
+            tests_count=2,
+            successes_count=2,
+            failing_testcases=[],
+        ),
+    )
+
+    rc = main(["run", "--project-dir", str(project_dir), "--json"])
+    assert rc == 0
+    captured = capsys.readouterr()
+    import json
+
+    data = json.loads(captured.out)
+    assert data["passed"] is True
+    assert data["tests_count"] == 2
+    assert data["failing_testcases"] == []
+
+
+def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
+    from test_infrastructure.core.models import EvaluationResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=False,
+            tests_count=2,
+            failures_count=1,
+            failing_testcases=[{"name": "fail1", "message": "assertion error"}],
+        ),
+    )
+
+    rc = main(["run", "--project-dir", str(project_dir), "--json"])
+    assert rc == 1
+    captured = capsys.readouterr()
+    import json
+
+    data = json.loads(captured.out)
+    assert data["passed"] is False
+    assert data["failures_count"] == 1
+    assert len(data["failing_testcases"]) == 1
+    assert data["failing_testcases"][0]["name"] == "fail1"

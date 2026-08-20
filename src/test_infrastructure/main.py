@@ -115,11 +115,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # run subcommand
-    subparsers.add_parser(
+    run_p = subparsers.add_parser(
         "run",
         parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run tests and parse results (auto-scaffolding harness if missing)",
+    )
+    run_p.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Output test evaluation results as serialized JSON to stdout",
     )
 
     # generate subcommand (full convergence loop)
@@ -288,7 +294,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 timeout_s=config.timeout_s,
                 collect_coverage=collect_cov,
             )
-            print(eval_res.feedback_text)
+
+            if getattr(args, "json", False):
+                print(eval_res.model_dump_json(indent=2))
+            else:
+                print(eval_res.feedback_text)
 
             if not strategy.is_converged(eval_res, min_coverage=config.min_coverage):
                 return 1
