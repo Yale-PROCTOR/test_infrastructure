@@ -109,9 +109,10 @@ def test_runner_lib_override_rlib_env(tmp_path: Path, monkeypatch) -> None:
     runner = TestRunner(lib_override=custom_rlib)
     runner.run_tests(tmp_path, timeout_s=60.0)
 
-    rustflags = captured_env.get("RUSTFLAGS", "")
-    assert f"--extern demo={custom_rlib.resolve()}" in rustflags
-    assert f"-L dependency={custom_rlib.parent.resolve()}" in rustflags
+    assert "RUSTC_WRAPPER" in captured_env
+    assert "rustc_wrapper.py" in captured_env["RUSTC_WRAPPER"]
+    assert captured_env.get("TEST_OVERRIDE_CRATE") == "demo"
+    assert captured_env.get("TEST_OVERRIDE_RLIB") == str(custom_rlib.resolve())
 
 
 def test_runner_lib_override_so_env(tmp_path: Path, monkeypatch) -> None:

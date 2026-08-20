@@ -229,13 +229,19 @@ class TestRunner:
             resolved_lib = lib_over.resolve()
             if resolved_lib.suffix == ".rlib":
                 crate_name = resolved_lib.stem.removeprefix("lib")
-                existing_flags = env.get("RUSTFLAGS", "")
-                link_flags = (
-                    f"--extern {crate_name}={resolved_lib} "
-                    f"-L dependency={resolved_lib.parent}"
+                wrapper_path = Path(__file__).resolve().parent / "rustc_wrapper.py"
+                if wrapper_path.exists():
+                    current_mode = wrapper_path.stat().st_mode
+                    wrapper_path.chmod(current_mode | 0o755)
+                env["RUSTC_WRAPPER"] = str(wrapper_path)
+                env["TEST_OVERRIDE_CRATE"] = crate_name
+                env["TEST_OVERRIDE_RLIB"] = str(resolved_lib)
+                logger.debug(
+                    "Running tests with RUSTC_WRAPPER=%s for crate %s=%s",
+                    wrapper_path,
+                    crate_name,
+                    resolved_lib,
                 )
-                env["RUSTFLAGS"] = f"{existing_flags} {link_flags}".strip()
-                logger.debug("Running tests with RUSTFLAGS=%s", env["RUSTFLAGS"])
             else:
                 env["TEST_DRIVER_LIB"] = str(resolved_lib)
                 logger.debug("Running tests with TEST_DRIVER_LIB=%s", resolved_lib)
