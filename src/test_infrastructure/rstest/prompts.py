@@ -83,9 +83,9 @@ def build_rstest_prompt(
                 "other files.\n"
             )
 
-        if evaluation.feedback_text:
+        if evaluation.summary:
             sections.append("### Test Failure Feedback:\n```text\n")
-            sections.append(evaluation.feedback_text)
+            sections.append(evaluation.summary)
             sections.append("\n```\n")
 
         if evaluation.coverage_summary:

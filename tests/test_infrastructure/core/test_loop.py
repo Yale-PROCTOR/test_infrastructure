@@ -115,13 +115,13 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
         passed=False,
         tests_count=1,
         failures_count=1,
-        feedback_text="Test failed on 1 vector",
+        summary="Test failed on 1 vector",
     )
     eval_pass = EvaluationResult(
         passed=True,
         tests_count=2,
         successes_count=2,
-        feedback_text="All tests passed",
+        summary="All tests passed",
         coverage_percent=100.0,
         coverage_summary={"lines": {"count": 10, "covered": 10, "percent": 100.0}},
     )

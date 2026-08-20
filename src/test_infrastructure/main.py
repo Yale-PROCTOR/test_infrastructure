@@ -298,7 +298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if getattr(args, "json", False):
                 print(eval_res.model_dump_json(indent=2))
             else:
-                print(eval_res.feedback_text)
+                print(eval_res.summary)
 
             if not strategy.is_converged(eval_res, min_coverage=config.min_coverage):
                 return 1
@@ -341,7 +341,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             initial_assets=config.vectors,
             artifacts_dir=artifacts_dir_path,
         )
-        print(res.final_evaluation.feedback_text)
+        print(res.final_evaluation.summary)
         if not res.success:
             logger.error("Test generation did not converge.")
             return 1

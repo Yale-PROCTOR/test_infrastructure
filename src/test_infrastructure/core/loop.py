@@ -176,7 +176,7 @@ class ConvergenceLoop:
                     attempt_dir=attempt_dir,
                     prompt=prompt,
                     log=agent_result.stdout,
-                    feedback=eval_result.feedback_text,
+                    feedback=eval_result.summary,
                     diff=diff_text,
                 )
 

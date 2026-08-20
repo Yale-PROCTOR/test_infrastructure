@@ -22,7 +22,7 @@ path = "src/main.rs"
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
-    eval_initial = EvaluationResult(passed=False, feedback_text="No tests found")
+    eval_initial = EvaluationResult(passed=False, summary="No tests found")
     prompt = build_rstest_prompt(tmp_path, eval_initial, attempt=1)
 
     assert "Executable (`bin`)" in prompt
@@ -51,7 +51,7 @@ path = "src/lib.rs"
         compiler_errors=[
             "error[E0425]: cannot find function `bar` in crate `lib_demo`"
         ],
-        feedback_text="compilation failed",
+        summary="compilation failed",
     )
     prompt = build_rstest_prompt(tmp_path, eval_error, attempt=2)
 
