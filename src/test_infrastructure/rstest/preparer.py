@@ -52,12 +52,12 @@ class RstestLayout:
         return self.project_dir / "target" / "nextest"
 
     @property
-    def testinfra_dir(self) -> Path:
-        return self.project_dir / ".testinfra"
+    def scripts_dir(self) -> Path:
+        return self.project_dir / ".scripts"
 
     @property
     def runner_script(self) -> Path:
-        return self.testinfra_dir / "run_tests.sh"
+        return self.scripts_dir / "run_tests.sh"
 
 
 def get_crate_name(cargo_toml: Path) -> str:
@@ -260,9 +260,9 @@ def prepare_test_assets(
 
 
 def write_testinfra_runner_script(project_dir: Path) -> Path:
-    """Generate an executable .testinfra/run_tests.sh script for the workspace."""
+    """Generate an executable .scripts/run_tests.sh script for the workspace."""
     layout = RstestLayout(project_dir)
-    layout.testinfra_dir.mkdir(parents=True, exist_ok=True)
+    layout.scripts_dir.mkdir(parents=True, exist_ok=True)
     repo_root = Path(__file__).resolve().parents[3]
     content = f"""#!/usr/bin/env bash
 set -euo pipefail
@@ -310,9 +310,9 @@ def teardown_test_assets(project_dir: Path) -> None:
         layout.runner_script.unlink()
         logger.info("Removed %s", layout.runner_script)
 
-    if layout.testinfra_dir.exists():
+    if layout.scripts_dir.exists():
         with contextlib.suppress(OSError):
-            layout.testinfra_dir.rmdir()
+            layout.scripts_dir.rmdir()
 
     for p in project_dir.glob("*.profraw"):
         with contextlib.suppress(OSError):

@@ -152,9 +152,10 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
     assert (artifacts_dir / "summary.json").exists()
 
 
-def test_convergence_loop_defaults_artifacts_to_dot_testinfra(tmp_path: Path) -> None:
+def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
     workspace_dir = tmp_path / "workspace"
     workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "custom_artifacts"
 
     eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
     eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
@@ -167,10 +168,20 @@ def test_convergence_loop_defaults_artifacts_to_dot_testinfra(tmp_path: Path) ->
         TestGenConfig(attempts=2, timeout_s=300.0),
     )
 
+    # 1. When artifacts_dir is None, no in-workspace artifact dump is created
     res = loop.run(workspace_dir)
     assert res.success is True
+    assert not (workspace_dir / ".testinfra").exists()
 
-    default_art_dir = workspace_dir / ".testinfra"
-    assert (default_art_dir / "summary.json").exists()
-    assert (default_art_dir / "attempts" / "attempt_1" / "prompt.txt").exists()
-    assert (default_art_dir / "attempts" / "attempt_1" / "agent.log").exists()
+    # 2. When artifacts_dir is provided, all telemetry is recorded there
+    strategy2 = MockStrategy([eval_fail, eval_pass])
+    loop2 = ConvergenceLoop(
+        strategy2,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+    )
+    res2 = loop2.run(workspace_dir, artifacts_dir=artifacts_dir)
+    assert res2.success is True
+    assert (artifacts_dir / "summary.json").exists()
+    assert (artifacts_dir / "attempts" / "attempt_1" / "prompt.txt").exists()
+    assert (artifacts_dir / "attempts" / "attempt_1" / "agent.log").exists()

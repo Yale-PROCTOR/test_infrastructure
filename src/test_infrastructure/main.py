@@ -11,6 +11,7 @@ from test_infrastructure.core.agent import get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import TestGenConfig
 from test_infrastructure.core.registry import get_strategy
+from test_infrastructure.core.workspace import WorkspaceManager
 from test_infrastructure.stage import run_stage
 
 logger = logging.getLogger("test_infrastructure")
@@ -32,6 +33,7 @@ def resolve_cli_path(p: Path | str | None) -> Path | None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Constructs the unified CLI argument parser for test_infrastructure."""
     parser = argparse.ArgumentParser(
         prog="testinfra",
         description="Proctor Testing Infrastructure & Harness Platform",
@@ -63,19 +65,19 @@ def build_parser() -> argparse.ArgumentParser:
     base_parser.add_argument(
         "--vectors",
         type=Path,
-        default=None,
+        default=TestGenConfig.model_fields["vectors"].default,
         help="Directory with initial test vector JSONs",
     )
     base_parser.add_argument(
         "--bin-override",
         type=Path,
-        default=None,
+        default=TestGenConfig.model_fields["bin_override"].default,
         help="Path to pre-compiled or instrumented binary override",
     )
     base_parser.add_argument(
         "--lib-override",
         type=Path,
-        default=None,
+        default=TestGenConfig.model_fields["lib_override"].default,
         help="Path to pre-compiled or instrumented library override (.rlib)",
     )
     base_parser.add_argument(
@@ -135,6 +137,19 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run autonomous iterative test generation loop with a coding agent",
     )
+    mode_group = gen_p.add_mutually_exclusive_group(required=True)
+    mode_group.add_argument(
+        "--run-dir",
+        type=Path,
+        default=None,
+        help="Base run directory mapping to canonical out/rust, out/artifacts, work",
+    )
+    mode_group.add_argument(
+        "--in-place",
+        action="store_true",
+        default=False,
+        help="Run test generation directly in-place on the target project directory",
+    )
     gen_p.add_argument(
         "--agent",
         type=str,
@@ -146,12 +161,6 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=TestGenConfig.model_fields["attempts"].default,
         help="Maximum loop iteration attempts",
-    )
-    gen_p.add_argument(
-        "--artifacts-dir",
-        type=Path,
-        default=None,
-        help="Directory to store attempt logs, prompts, diffs, and evidence",
     )
 
     # teardown subcommand
@@ -215,7 +224,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     vectors_path = resolve_cli_path(getattr(args, "vectors", None))
     bin_override_path = resolve_cli_path(getattr(args, "bin_override", None))
     lib_override_path = resolve_cli_path(getattr(args, "lib_override", None))
-    artifacts_dir_path = resolve_cli_path(getattr(args, "artifacts_dir", None))
+    run_dir_path = resolve_cli_path(getattr(args, "run_dir", None))
 
     config = TestGenConfig(
         strategy=args.strategy,
@@ -308,9 +317,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     if args.command == "generate":
+        if run_dir_path is not None:
+            out_rust = run_dir_path / "out" / "rust"
+            out_artifacts = run_dir_path / "out" / "artifacts"
+            work_dir = run_dir_path / "work"
+            out_rust.parent.mkdir(parents=True, exist_ok=True)
+            out_artifacts.mkdir(parents=True, exist_ok=True)
+            work_dir.mkdir(parents=True, exist_ok=True)
+            target_workspace = WorkspaceManager.stage_project(project_dir, out_rust)
+            target_artifacts = out_artifacts
+        else:
+            target_workspace = project_dir
+            target_artifacts = None
+
         logger.info(
             "Running test generation loop on %s with strategy '%s' and agent '%s'",
-            project_dir,
+            target_workspace,
             config.strategy,
             config.agent,
         )
@@ -337,9 +359,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
         res = loop.run(
-            workspace_dir=project_dir,
+            workspace_dir=target_workspace,
             initial_assets=config.vectors,
-            artifacts_dir=artifacts_dir_path,
+            artifacts_dir=target_artifacts,
         )
         print(res.final_evaluation.summary)
         if not res.success:
@@ -349,6 +371,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "Test generation successfully converged in %d iteration(s)!",
             res.iterations,
         )
+        return 0
 
     return 0
 

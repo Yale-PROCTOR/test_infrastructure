@@ -153,3 +153,118 @@ def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
     assert data["failures_count"] == 1
     assert len(data["failing_testcases"]) == 1
     assert data["failing_testcases"][0]["name"] == "fail1"
+
+
+def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
+    from test_infrastructure.core.agent import FakeAgentBinary
+    from test_infrastructure.core.loop import ConvergenceLoop
+    from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "src_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "src_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / "run_output"
+
+    monkeypatch.setattr(
+        "test_infrastructure.main.get_agent",
+        lambda name: FakeAgentBinary(),
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        ConvergenceLoop,
+        "run",
+        lambda self, workspace_dir, initial_assets=None, artifacts_dir=None: (
+            TestGenRunResult(
+                success=True,
+                strategy_name="rstest",
+                iterations=1,
+                final_evaluation=EvaluationResult(
+                    passed=True,
+                    tests_count=1,
+                    summary="All passed",
+                ),
+            )
+        ),
+    )
+
+    rc = main(
+        [
+            "generate",
+            "--project-dir",
+            str(project_dir),
+            "--run-dir",
+            str(run_dir),
+        ]
+    )
+    assert rc == 0
+    assert (run_dir / "out" / "rust").exists()
+    assert (run_dir / "out" / "artifacts").exists()
+    assert (run_dir / "work").exists()
+
+
+def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
+    from test_infrastructure.core.agent import FakeAgentBinary
+    from test_infrastructure.core.loop import ConvergenceLoop
+    from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "src_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "src_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        "test_infrastructure.main.get_agent",
+        lambda name: FakeAgentBinary(),
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        ConvergenceLoop,
+        "run",
+        lambda self, workspace_dir, initial_assets=None, artifacts_dir=None: (
+            TestGenRunResult(
+                success=True,
+                strategy_name="rstest",
+                iterations=1,
+                final_evaluation=EvaluationResult(
+                    passed=True,
+                    tests_count=1,
+                    summary="All passed",
+                ),
+            )
+        ),
+    )
+
+    rc = main(
+        [
+            "generate",
+            "--project-dir",
+            str(project_dir),
+            "--in-place",
+        ]
+    )
+    assert rc == 0
+
+
+def test_main_cli_generate_missing_mode_fails(tmp_path: Path) -> None:
+    import pytest
+
+    project_dir = tmp_path / "src_project"
+    project_dir.mkdir()
+
+    with pytest.raises(SystemExit):
+        main(["generate", "--project-dir", str(project_dir)])

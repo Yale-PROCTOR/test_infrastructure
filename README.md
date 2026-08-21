@@ -88,6 +88,7 @@ uv run testinfra setup --project-dir path/to/project
 # 3. Autonomous iterative test generation loop with a coding agent
 uv run testinfra generate \
   --project-dir path/to/project \
+  --run-dir path/to/run_dir \
   --agent opencode \
   --attempts 3 \
   --min-coverage 80.0
@@ -97,7 +98,7 @@ uv run testinfra teardown --project-dir path/to/project
 ```
 
 #### Key Subcommands:
-- `run`: Runs tests via `cargo nextest` (auto-scaffolding harness if missing) and outputs formatted results and optional coverage.
+- `run`: Runs tests in-place via `cargo nextest` (auto-scaffolding harness if missing) and outputs formatted results and optional coverage.
 - `setup`: Scaffolds harnesses, dev-dependencies, and starter test vectors (`--overwrite` to force-reset).
 - `generate`: Runs the autonomous synthesis loop with an external coding agent.
 - `teardown`: Restores `Cargo.toml` and cleans up scaffolded test files.
@@ -106,7 +107,7 @@ uv run testinfra teardown --project-dir path/to/project
 #### Key Flags:
 - `--coverage`: Enables LLVM source code coverage collection.
 - `--min-coverage <float>`: Minimum line coverage percentage required for convergence (e.g. `80.0`).
-- `--artifacts-dir <path>`: Directory to persist attempt logs, prompts, diffs, and summaries.
+- `--run-dir <path>`: (`generate` only) Base run directory mapping to the canonical Proctor stage layout (`out/rust`, `out/artifacts`, `work`).
 - `--bin-override <path>`: Path to a custom binary executable to test against.
 - `--lib-override <path>`: Path to a custom `.rlib` library artifact to link against.
 - `--vectors <path>`: Path to initial test vector directory.
@@ -123,7 +124,7 @@ Emits `stage_output.json` conforming to the Proctor stage envelope contract with
 
 ## Evidence & Artifacts Hierarchy
 
-Structured evidence is automatically persisted across iteration attempts (defaulting to `<project_dir>/.testinfra/` or the directory specified via `--artifacts-dir` / `outputs.artifacts_dir`):
+Structured evidence is automatically persisted in the specified artifacts directory (`<run_dir>/out/artifacts/` or `outputs.artifacts_dir`):
 
 ```text
 artifacts_dir/

@@ -171,7 +171,7 @@ def build_rstest_prompt(
         "## Test Execution & Verification:\n"
         "To execute tests and view live code coverage at any time, run:\n"
         "```bash\n"
-        ".testinfra/run_tests.sh --coverage\n"
+        ".scripts/run_tests.sh --coverage\n"
         "```\n"
         "Iterate on your test vectors and harness until all tests pass and coverage "
         "reaches the required target before completing your turn.\n"
