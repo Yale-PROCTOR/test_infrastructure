@@ -96,3 +96,21 @@ def test_git_checkpoint_and_revert(tmp_path: Path) -> None:
     WorkspaceManager.revert_to_checkpoint(proj, "HEAD")
     assert file1.read_text(encoding="utf-8") == "hello v1\n"
     assert not file2.exists()
+
+
+def test_redirect_streams(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    from test_infrastructure.core.workspace import redirect_streams
+
+    log_file = tmp_path / "test.log"
+    with redirect_streams(log_file):
+        print("Hello stdout")
+        sys.stderr.write("Hello stderr\n")
+        subprocess.run(["echo", "Hello subprocess"], check=True)
+
+    content = log_file.read_text(encoding="utf-8")
+    assert "Hello stdout" in content
+    assert "Hello stderr" in content
+    assert "Hello subprocess" in content

@@ -5,9 +5,12 @@ import logging
 from pathlib import Path
 
 from test_infrastructure.core.agent import AgentBinary
-from test_infrastructure.core.models import TestGenConfig, TestGenRunResult
+from test_infrastructure.core.models import (
+    TestGenConfig,
+    TestGenRunResult,
+)
 from test_infrastructure.core.protocols import TestGenStrategy
-from test_infrastructure.core.workspace import WorkspaceManager
+from test_infrastructure.core.workspace import WorkspaceManager, redirect_streams
 
 logger = logging.getLogger("test_infrastructure.core.loop")
 
@@ -92,6 +95,18 @@ class ConvergenceLoop:
         target_art_dir = artifacts_dir or self.artifacts_dir
         art_dir = target_art_dir.resolve() if target_art_dir is not None else None
 
+        if art_dir is not None:
+            with redirect_streams(art_dir / "testinfra.log"):
+                return self._run_loop(workspace_dir, initial_assets, art_dir)
+        else:
+            return self._run_loop(workspace_dir, initial_assets, None)
+
+    def _run_loop(
+        self,
+        workspace_dir: Path,
+        initial_assets: Path | None,
+        art_dir: Path | None,
+    ) -> TestGenRunResult:
         logger.info(
             "Starting test generation loop on %s with strategy '%s' (attempts=%d)",
             workspace_dir,

@@ -11,7 +11,7 @@ from test_infrastructure.core.agent import get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import TestGenConfig
 from test_infrastructure.core.registry import get_strategy
-from test_infrastructure.core.workspace import WorkspaceManager
+from test_infrastructure.core.workspace import WorkspaceManager, redirect_streams
 from test_infrastructure.stage import run_stage
 
 logger = logging.getLogger("test_infrastructure")
@@ -206,6 +206,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(
         level=log_level,
         format="[%(levelname)s] %(name)s: %(message)s",
+        stream=sys.stdout,
     )
 
     if args.command == "stage":
@@ -330,48 +331,56 @@ def main(argv: Sequence[str] | None = None) -> int:
             target_workspace = project_dir
             target_artifacts = None
 
-        logger.info(
-            "Running test generation loop on %s with strategy '%s' and agent '%s'",
-            target_workspace,
-            config.strategy,
-            config.agent,
-        )
-        try:
-            agent = get_agent(config.agent)
-        except Exception as e:
-            logger.error(
-                "Failed to initialize agent '%s': %s",
-                config.agent,
-                e,
-                exc_info=args.debug,
-            )
-            return 1
-
-        try:
-            strategy = get_strategy(
+        def _do_generate() -> int:
+            logger.info(
+                "Running test generation loop on %s with strategy '%s' and agent '%s'",
+                target_workspace,
                 config.strategy,
-                bin_override=config.bin_override,
-                lib_override=config.lib_override,
+                config.agent,
             )
-        except Exception as e:
-            logger.error("Failed to initialize strategy: %s", e, exc_info=args.debug)
-            return 1
+            try:
+                agent = get_agent(config.agent)
+            except Exception as e:
+                logger.error(
+                    "Failed to initialize agent '%s': %s",
+                    config.agent,
+                    e,
+                    exc_info=args.debug,
+                )
+                return 1
 
-        loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
-        res = loop.run(
-            workspace_dir=target_workspace,
-            initial_assets=config.vectors,
-            artifacts_dir=target_artifacts,
-        )
-        print(res.final_evaluation.summary)
-        if not res.success:
-            logger.error("Test generation did not converge.")
-            return 1
-        logger.info(
-            "Test generation successfully converged in %d iteration(s)!",
-            res.iterations,
-        )
-        return 0
+            try:
+                strategy = get_strategy(
+                    config.strategy,
+                    bin_override=config.bin_override,
+                    lib_override=config.lib_override,
+                )
+            except Exception as e:
+                logger.error(
+                    "Failed to initialize strategy: %s", e, exc_info=args.debug
+                )
+                return 1
+
+            loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
+            res = loop.run(
+                workspace_dir=target_workspace,
+                initial_assets=config.vectors,
+                artifacts_dir=target_artifacts,
+            )
+            print(res.final_evaluation.summary)
+            if not res.success:
+                logger.error("Test generation did not converge.")
+                return 1
+            logger.info(
+                "Test generation successfully converged in %d iteration(s)!",
+                res.iterations,
+            )
+            return 0
+
+        if target_artifacts is not None:
+            with redirect_streams(target_artifacts / "testinfra.log"):
+                return _do_generate()
+        return _do_generate()
 
     return 0
 

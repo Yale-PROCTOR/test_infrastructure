@@ -1,11 +1,39 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 logger = logging.getLogger("test_infrastructure.core.workspace")
+
+
+@contextmanager
+def redirect_streams(path: Path) -> Iterator[None]:
+    """Point this process's stdout and stderr at `path` until the block ends."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved_fds = os.dup(1), os.dup(2)
+    saved_streams = sys.stdout, sys.stderr
+
+    with path.open("a", encoding="utf-8", buffering=1) as sink:
+        try:
+            os.dup2(sink.fileno(), 1)
+            os.dup2(sink.fileno(), 2)
+            sys.stdout = sys.stderr = sink
+            yield
+        finally:
+            sys.stdout, sys.stderr = saved_streams
+            sink.flush()
+            os.dup2(saved_fds[0], 1)
+            os.dup2(saved_fds[1], 2)
+            os.close(saved_fds[0])
+            os.close(saved_fds[1])
 
 
 class WorkspaceError(RuntimeError):

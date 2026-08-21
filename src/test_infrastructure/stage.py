@@ -210,6 +210,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(
         level=log_level,
         format="[%(levelname)s] %(name)s: %(message)s",
+        stream=sys.stdout,
     )
 
     return run_stage(args.input, args.output)
