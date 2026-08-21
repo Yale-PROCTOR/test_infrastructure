@@ -28,7 +28,7 @@ def test_fake_agent(tmp_path: Path) -> None:
     assert len(agent.invocations) == 1
 
 
-def test_opencode_agent_build_command() -> None:
+def test_opencode_agent_build_command(tmp_path: Path) -> None:
     agent = OpenCodeAgent(
         binary="opencode",
         model="claude-3-5-sonnet",
@@ -39,6 +39,18 @@ def test_opencode_agent_build_command() -> None:
         "opencode",
         "run",
         "--auto",
+        "--model",
+        "claude-3-5-sonnet",
+        "Generate test harness",
+    ]
+
+    cmd_dir = agent.build_command("Generate test harness", workspace_dir=tmp_path)
+    assert cmd_dir == [
+        "opencode",
+        "run",
+        "--auto",
+        "--dir",
+        str(tmp_path.resolve()),
         "--model",
         "claude-3-5-sonnet",
         "Generate test harness",

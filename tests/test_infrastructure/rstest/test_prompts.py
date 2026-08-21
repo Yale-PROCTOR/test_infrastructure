@@ -59,3 +59,39 @@ path = "src/lib.rs"
     assert "LibState" in prompt
     assert "error[E0425]" in prompt
     assert "compilation failed" in prompt
+    assert "READ-ONLY SOURCE" in prompt
+    assert "WRITE SCOPE" in prompt
+    assert "AUTONOMY" in prompt
+
+
+def test_build_rstest_prompt_low_coverage(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        """
+[package]
+name = "cov_demo"
+version = "0.1.0"
+
+[lib]
+name = "cov_demo"
+path = "src/lib.rs"
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    eval_pass_low_cov = EvaluationResult(
+        passed=True,
+        tests_count=5,
+        successes_count=5,
+        coverage_percent=60.0,
+        coverage_summary={
+            "lines": {"count": 100, "covered": 60, "percent": 60.0},
+            "functions": {"count": 10, "covered": 8, "percent": 80.0},
+        },
+    )
+    prompt = build_rstest_prompt(tmp_path, eval_pass_low_cov, attempt=2)
+
+    assert "All existing tests are currently PASSING" in prompt
+    assert "Line Coverage: 60/100 (60.0%)" in prompt
+    assert "author additional test vectors" in prompt

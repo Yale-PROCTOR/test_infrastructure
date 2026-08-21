@@ -115,10 +115,14 @@ class OpenCodeAgent:
         self.auto_approve = auto_approve
         self.extra_args = extra_args or []
 
-    def build_command(self, prompt: str) -> list[str]:
+    def build_command(
+        self, prompt: str, workspace_dir: Path | None = None
+    ) -> list[str]:
         cmd = [self.binary, "run"]
         if self.auto_approve:
             cmd.append("--auto")
+        if workspace_dir is not None:
+            cmd.extend(["--dir", str(workspace_dir.resolve())])
         if self.model:
             cmd.extend(["--model", self.model])
         cmd.extend(self.extra_args)
@@ -131,7 +135,7 @@ class OpenCodeAgent:
         prompt: str,
         timeout_s: float,
     ) -> AgentExecutionResult:
-        cmd = self.build_command(prompt)
+        cmd = self.build_command(prompt, workspace_dir=workspace_dir)
         return _run_agent_command(cmd, workspace_dir, "OpenCode", timeout_s)
 
 

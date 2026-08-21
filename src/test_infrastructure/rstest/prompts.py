@@ -5,7 +5,10 @@ from importlib import resources
 from pathlib import Path
 
 from test_infrastructure.core.models import EvaluationResult
-from test_infrastructure.rstest.preparer import detect_project_kind
+from test_infrastructure.rstest.preparer import (
+    detect_project_kind,
+    get_crate_name,
+)
 
 logger = logging.getLogger("test_infrastructure.rstest.prompts")
 
@@ -29,14 +32,31 @@ def build_rstest_prompt(
     """Renders prompt for coding agent to synthesize or fix rstest harness."""
     cargo_toml = project_dir / "Cargo.toml"
     kind = detect_project_kind(cargo_toml, project_dir)
+    crate_name = get_crate_name(cargo_toml)
+    resolved_dir = project_dir.resolve()
 
     sections: list[str] = []
 
     sections.append(f"# Task: Author and Validate Rust Tests (Attempt {attempt})\n")
     sections.append(
-        "You are an expert Rust software testing engineer. Your goal is to make "
-        f"the automated test suite pass completely for this Rust {kind} project "
-        "by authoring test vectors and completing any necessary harness code.\n"
+        "You are an expert Rust software testing engineer operating in an automated, "
+        "headless test generation pipeline. Your goal is to make the automated "
+        f"test suite pass completely for the Rust {kind} project `{crate_name}`.\n"
+    )
+    sections.append(
+        "## Target Project & Boundaries:\n"
+        f"- Project Root: `{resolved_dir}`\n"
+        f"- Crate Name: `{crate_name}`\n"
+        f"- Project Kind: `{kind}`\n"
+        "- **READ-ONLY SOURCE**: Source code in `src/` and `Cargo.toml` is "
+        "strictly read-only. Do NOT modify any files in `src/` or edit `Cargo.toml`.\n"
+        "- **WRITE SCOPE**: You are ONLY permitted to create and edit files "
+        "inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, "
+        "or test helper files).\n"
+        "- **AUTONOMY**: You are running non-interactively. DO NOT ask questions, "
+        "DO NOT request user confirmation, and DO NOT ask 'Shall I proceed?'. "
+        "Directly implement all changes by writing the files before finishing "
+        "your turn.\n"
     )
 
     if kind == "lib":
@@ -79,8 +99,7 @@ def build_rstest_prompt(
             sections.append("\n".join(evaluation.compiler_errors))
             sections.append("\n```\n")
             sections.append(
-                "Please fix the compilation errors in `tests/int_tests.rs` or "
-                "other files.\n"
+                "Please fix the compilation errors in `tests/int_tests.rs`.\n"
             )
 
         if evaluation.summary:
@@ -106,10 +125,19 @@ def build_rstest_prompt(
         if evaluation.execution_error:
             sections.append(f"### Execution Error:\n{evaluation.execution_error}\n")
 
-        sections.append(
-            "Review the failures above, edit `tests/int_tests.rs` and "
-            "`tests/test_vectors/*.json` as needed, and ensure all tests pass.\n"
-        )
+        if evaluation.passed and evaluation.tests_count > 0:
+            sections.append(
+                "All existing tests are currently PASSING, but code coverage is below "
+                "the required target.\n"
+                "Inspect `src/` to identify uncovered functions, branches, error "
+                "conditions, and input formats. You must author additional test "
+                "vectors in `tests/test_vectors/*.json` to increase coverage.\n"
+            )
+        else:
+            sections.append(
+                "Review the test feedback above, edit `tests/int_tests.rs` and "
+                "`tests/test_vectors/*.json` as needed, and ensure all tests pass.\n"
+            )
     else:
         sections.append(
             "Please create the test vectors and complete `tests/int_tests.rs` so that "
