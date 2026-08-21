@@ -90,8 +90,15 @@ path = "src/lib.rs"
             "functions": {"count": 10, "covered": 8, "percent": 80.0},
         },
     )
-    prompt = build_rstest_prompt(tmp_path, eval_pass_low_cov, attempt=2)
+    prompt = build_rstest_prompt(
+        tmp_path,
+        eval_pass_low_cov,
+        attempt=2,
+        min_coverage=80.0,
+    )
 
+    assert "Target Line Coverage: 80.0%" in prompt
     assert "All existing tests are currently PASSING" in prompt
     assert "Line Coverage: 60/100 (60.0%)" in prompt
+    assert "below the required target (80.0%)" in prompt
     assert "author additional test vectors" in prompt

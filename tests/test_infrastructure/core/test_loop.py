@@ -48,6 +48,7 @@ class MockStrategy(TestGenStrategy):
         project_dir: Path,
         evaluation: EvaluationResult,
         attempt: int,
+        min_coverage: float | None = None,
     ) -> str:
         return f"Fix errors in attempt {attempt}"
 

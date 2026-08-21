@@ -145,7 +145,12 @@ class ConvergenceLoop:
                 attempt,
                 self.config.attempts,
             )
-            prompt = self.strategy.build_prompt(workspace_dir, eval_result, attempt)
+            prompt = self.strategy.build_prompt(
+                workspace_dir,
+                eval_result,
+                attempt,
+                min_coverage=self.config.min_coverage,
+            )
 
             agent_result = self.agent.run(
                 workspace_dir=workspace_dir,

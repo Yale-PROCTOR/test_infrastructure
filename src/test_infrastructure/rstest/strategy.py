@@ -82,8 +82,14 @@ class RstestStrategy(TestGenStrategy):
         project_dir: Path,
         evaluation: EvaluationResult,
         attempt: int,
+        min_coverage: float | None = None,
     ) -> str:
-        return build_rstest_prompt(project_dir, evaluation, attempt)
+        return build_rstest_prompt(
+            project_dir,
+            evaluation,
+            attempt,
+            min_coverage=min_coverage,
+        )
 
     @override
     def is_converged(

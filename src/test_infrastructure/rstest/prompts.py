@@ -28,6 +28,7 @@ def build_rstest_prompt(
     project_dir: Path,
     evaluation: EvaluationResult,
     attempt: int,
+    min_coverage: float | None = None,
 ) -> str:
     """Renders prompt for coding agent to synthesize or fix rstest harness."""
     cargo_toml = project_dir / "Cargo.toml"
@@ -43,21 +44,36 @@ def build_rstest_prompt(
         "headless test generation pipeline. Your goal is to make the automated "
         f"test suite pass completely for the Rust {kind} project `{crate_name}`.\n"
     )
-    sections.append(
-        "## Target Project & Boundaries:\n"
-        f"- Project Root: `{resolved_dir}`\n"
-        f"- Crate Name: `{crate_name}`\n"
-        f"- Project Kind: `{kind}`\n"
-        "- **READ-ONLY SOURCE**: Source code in `src/` and `Cargo.toml` is "
-        "strictly read-only. Do NOT modify any files in `src/` or edit `Cargo.toml`.\n"
-        "- **WRITE SCOPE**: You are ONLY permitted to create and edit files "
-        "inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, "
-        "or test helper files).\n"
-        "- **AUTONOMY**: You are running non-interactively. DO NOT ask questions, "
-        "DO NOT request user confirmation, and DO NOT ask 'Shall I proceed?'. "
-        "Directly implement all changes by writing the files before finishing "
-        "your turn.\n"
+
+    boundaries = [
+        "## Target Project & Boundaries:\n",
+        f"- Project Root: `{resolved_dir}`\n",
+        f"- Crate Name: `{crate_name}`\n",
+        f"- Project Kind: `{kind}`\n",
+    ]
+    if min_coverage is not None:
+        boundaries.append(f"- Target Line Coverage: {min_coverage:.1f}%\n")
+    boundaries.extend(
+        [
+            (
+                "- **READ-ONLY SOURCE**: Source code in `src/` and `Cargo.toml` is "
+                "strictly read-only. Do NOT modify any files in `src/` or edit "
+                "`Cargo.toml`.\n"
+            ),
+            (
+                "- **WRITE SCOPE**: You are ONLY permitted to create and edit files "
+                "inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, "
+                "or test helper files).\n"
+            ),
+            (
+                "- **AUTONOMY**: You are running non-interactively. DO NOT ask "
+                "questions, DO NOT request user confirmation, and DO NOT ask "
+                "'Shall I proceed?'. Directly implement all changes by writing the "
+                "files before finishing your turn.\n"
+            ),
+        ]
     )
+    sections.append("".join(boundaries))
 
     if kind == "lib":
         schema_doc = _read_resource_text("test_vector_lib.md")
@@ -126,12 +142,19 @@ def build_rstest_prompt(
             sections.append(f"### Execution Error:\n{evaluation.execution_error}\n")
 
         if evaluation.passed and evaluation.tests_count > 0:
+            target_str = (
+                f"{min_coverage:.1f}%"
+                if min_coverage is not None
+                else "the required target"
+            )
+            cov_pct = evaluation.coverage_percent or 0.0
             sections.append(
-                "All existing tests are currently PASSING, but code coverage is below "
-                "the required target.\n"
+                f"All existing tests are currently PASSING, but line coverage "
+                f"({cov_pct:.1f}%) is below the required target ({target_str}).\n"
                 "Inspect `src/` to identify uncovered functions, branches, error "
                 "conditions, and input formats. You must author additional test "
-                "vectors in `tests/test_vectors/*.json` to increase coverage.\n"
+                f"vectors in `tests/test_vectors/*.json` to increase line coverage "
+                f"to at least {target_str}.\n"
             )
         else:
             sections.append(
@@ -141,7 +164,17 @@ def build_rstest_prompt(
     else:
         sections.append(
             "Please create the test vectors and complete `tests/int_tests.rs` so that "
-            "`cargo nextest run` succeeds."
+            "the test suite passes.\n"
         )
+
+    sections.append(
+        "## Test Execution & Verification:\n"
+        "To execute tests and view live code coverage at any time, run:\n"
+        "```bash\n"
+        ".testinfra/run_tests.sh --coverage\n"
+        "```\n"
+        "Iterate on your test vectors and harness until all tests pass and coverage "
+        "reaches the required target before completing your turn.\n"
+    )
 
     return "\n".join(sections)

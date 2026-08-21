@@ -46,6 +46,7 @@ class DummyStrategy(TestGenStrategy):
         project_dir: Path,
         evaluation: EvaluationResult,
         attempt: int,
+        min_coverage: float | None = None,
     ) -> str:
         return "prompt"
 

@@ -40,6 +40,7 @@ class TestGenStrategy(Protocol):
         project_dir: Path,
         evaluation: EvaluationResult,
         attempt: int,
+        min_coverage: float | None = None,
     ) -> str:
         """Render the prompt for the coding agent."""
         ...
