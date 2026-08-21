@@ -94,6 +94,7 @@ name = "my_lib"
     assert "{{crate_name}}" not in int_tests.read_text(encoding="utf-8")
     assert (tmp_path / "tests" / "test_vectors" / "test1.json").exists()
     assert (tmp_path / ".config" / "nextest.toml").exists()
+    assert (tmp_path / ".testinfra" / "run_tests.sh").exists()
 
 
 def test_teardown_test_assets_and_deps(tmp_path: Path) -> None:
@@ -124,6 +125,7 @@ gag = "1.0.0"
 
     assert (tmp_path / "tests" / "int_tests.rs").exists()
     assert (tmp_path / ".config" / "nextest.toml").exists()
+    assert (tmp_path / ".testinfra" / "run_tests.sh").exists()
     assert (tmp_path / "target" / "nextest").exists()
     assert (tmp_path / "target" / "llvm-cov-target").exists()
     assert (tmp_path / "stray.profraw").exists()
@@ -133,6 +135,7 @@ gag = "1.0.0"
 
     assert not (tmp_path / "tests").exists()
     assert not (tmp_path / ".config").exists()
+    assert not (tmp_path / ".testinfra").exists()
     assert not (tmp_path / "target" / "nextest").exists()
     assert not (tmp_path / "target" / "llvm-cov-target").exists()
     assert not (tmp_path / "stray.profraw").exists()

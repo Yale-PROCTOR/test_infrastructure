@@ -51,6 +51,14 @@ class RstestLayout:
     def nextest_target_dir(self) -> Path:
         return self.project_dir / "target" / "nextest"
 
+    @property
+    def testinfra_dir(self) -> Path:
+        return self.project_dir / ".testinfra"
+
+    @property
+    def runner_script(self) -> Path:
+        return self.testinfra_dir / "run_tests.sh"
+
 
 def get_crate_name(cargo_toml: Path) -> str:
     """Extract crate name from Cargo.toml (preferring lib.name if present)."""
@@ -248,6 +256,27 @@ def prepare_test_assets(
         )
 
     ensure_nextest_config(project_dir)
+    write_testinfra_runner_script(project_dir)
+
+
+def write_testinfra_runner_script(project_dir: Path) -> Path:
+    """Generate an executable .testinfra/run_tests.sh script for the workspace."""
+    layout = RstestLayout(project_dir)
+    layout.testinfra_dir.mkdir(parents=True, exist_ok=True)
+    repo_root = Path(__file__).resolve().parents[3]
+    content = f"""#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+TESTINFRA_REPO="{repo_root}"
+
+exec uv run --directory "$TESTINFRA_REPO" \\
+    testinfra run --project-dir "$PROJECT_DIR" "$@"
+"""
+    layout.runner_script.write_text(content, encoding="utf-8")
+    layout.runner_script.chmod(0o755)
+    logger.info("Scaffolded %s", layout.runner_script)
+    return layout.runner_script
 
 
 def teardown_test_assets(project_dir: Path) -> None:
@@ -276,6 +305,14 @@ def teardown_test_assets(project_dir: Path) -> None:
     if layout.nextest_target_dir.exists():
         shutil.rmtree(layout.nextest_target_dir)
         logger.info("Removed %s", layout.nextest_target_dir)
+
+    if layout.runner_script.exists():
+        layout.runner_script.unlink()
+        logger.info("Removed %s", layout.runner_script)
+
+    if layout.testinfra_dir.exists():
+        with contextlib.suppress(OSError):
+            layout.testinfra_dir.rmdir()
 
     for p in project_dir.glob("*.profraw"):
         with contextlib.suppress(OSError):
