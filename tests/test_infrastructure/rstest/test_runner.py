@@ -188,3 +188,50 @@ def test_collect_coverage_env_and_cleanup(tmp_path: Path, monkeypatch) -> None:
 
     # Verify stray profraw was cleaned up from project root
     assert not (tmp_path / "default_123_0_456.profraw").exists()
+
+
+def test_runner_missing_cargo_nextest_defensive_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import shutil
+
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda cmd: None if cmd == "cargo-nextest" else "/usr/bin/mock",
+    )
+
+    runner = TestRunner()
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert not res.ok
+    assert "cargo-nextest is required" in res.execution_error
+
+
+def test_runner_missing_cargo_llvm_cov_warning(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda cmd: None if cmd == "cargo-llvm-cov" else "/usr/bin/mock",
+    )
+
+    runner = TestRunner()
+    cov = runner.collect_coverage(tmp_path, timeout_s=10.0)
+    assert cov is None
+
+
+def test_runner_collect_coverage_missing_cargo_nextest_warning(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import shutil
+
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda cmd: None if cmd == "cargo-nextest" else "/usr/bin/mock",
+    )
+
+    runner = TestRunner()
+    cov = runner.collect_coverage(tmp_path, timeout_s=10.0)
+    assert cov is None

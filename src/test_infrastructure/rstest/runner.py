@@ -266,6 +266,21 @@ class TestRunner:
             extra_env=extra_env,
         )
 
+        if shutil.which("cargo-llvm-cov") is None:
+            logger.warning(
+                "cargo-llvm-cov is required for code coverage collection but was "
+                "not found in PATH. Install it via: cargo install cargo-llvm-cov"
+            )
+            return None
+
+        if shutil.which("cargo-nextest") is None:
+            logger.warning(
+                "cargo-nextest is required for code coverage collection in the "
+                "'rstest' strategy but was not found in PATH. "
+                "Install it via: cargo install cargo-nextest"
+            )
+            return None
+
         profdata_dir = cwd / "target" / "llvm-cov-target" / "profdata"
         profdata_dir.mkdir(parents=True, exist_ok=True)
         env["LLVM_PROFILE_FILE"] = str(profdata_dir / "%m_%p.profraw")
@@ -323,12 +338,10 @@ class TestRunner:
             args = [
                 "cargo",
                 "llvm-cov",
+                "nextest",
                 "--json",
                 "--summary-only",
-                "--test",
-                "int_tests",
-                "--",
-                "--test-threads=1",
+                "--no-fail-fast",
             ]
             proc = subprocess.run(
                 args,
@@ -367,6 +380,15 @@ class TestRunner:
     ) -> TestRunResult:
         cwd = project_dir.resolve()
         timeout = timeout_s
+
+        if shutil.which("cargo-nextest") is None:
+            return TestRunResult(
+                execution_error=(
+                    "cargo-nextest is required by the 'rstest' strategy but was "
+                    "not found in PATH. Install it via: cargo install cargo-nextest"
+                )
+            )
+
         ensure_nextest_config(cwd)
         xml_path = cwd / "target" / "nextest" / "default" / "junit.xml"
         test_vectors_dir = cwd / "tests" / "test_vectors"
