@@ -143,7 +143,7 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
     assert res.success is True
 
     attempt1_dir = artifacts_dir / "attempts" / "attempt_1"
-    assert (attempt1_dir / "prompt.txt").exists()
+    assert (attempt1_dir / "prompt.md").exists()
     assert (attempt1_dir / "agent.log").exists()
     assert (attempt1_dir / "evaluation.txt").exists()
     assert (attempt1_dir / "patch.diff").exists()
@@ -183,5 +183,5 @@ def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
     res2 = loop2.run(workspace_dir, artifacts_dir=artifacts_dir)
     assert res2.success is True
     assert (artifacts_dir / "summary.json").exists()
-    assert (artifacts_dir / "attempts" / "attempt_1" / "prompt.txt").exists()
+    assert (artifacts_dir / "attempts" / "attempt_1" / "prompt.md").exists()
     assert (artifacts_dir / "attempts" / "attempt_1" / "agent.log").exists()

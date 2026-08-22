@@ -132,7 +132,7 @@ artifacts_dir/
 ├── coverage.json                   # LLVM code coverage breakdown (if enabled)
 └── attempts/
     ├── attempt_1/
-    │   ├── prompt.txt              # Prompt provided to the agent
+    │   ├── prompt.md               # Prompt provided to the agent
     │   ├── agent.log               # Agent execution log and tool trace
     │   ├── evaluation.txt          # Test suite feedback for the attempt
     │   └── patch.diff              # Git unified diff of modifications

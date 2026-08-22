@@ -12,7 +12,7 @@ from test_infrastructure.core.models import (
 from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.core.workspace import WorkspaceManager, redirect_streams
 
-logger = logging.getLogger("test_infrastructure.core.loop")
+logger = logging.getLogger(__name__)
 
 
 class ConvergenceLoop:
@@ -42,7 +42,7 @@ class ConvergenceLoop:
     ) -> None:
         try:
             attempt_dir.mkdir(parents=True, exist_ok=True)
-            (attempt_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+            (attempt_dir / "prompt.md").write_text(prompt, encoding="utf-8")
             (attempt_dir / "agent.log").write_text(log, encoding="utf-8")
             (attempt_dir / "evaluation.txt").write_text(feedback, encoding="utf-8")
             (attempt_dir / "patch.diff").write_text(diff, encoding="utf-8")
@@ -199,9 +199,26 @@ class ConvergenceLoop:
                     diff=diff_text,
                 )
 
-            if self.strategy.is_converged(
+            cov_str = (
+                f"{eval_result.coverage_summary['lines']['percent']:.1f}%"
+                if eval_result.coverage_summary
+                else "N/A"
+            )
+            is_conv = self.strategy.is_converged(
                 eval_result, min_coverage=self.config.min_coverage
-            ):
+            )
+            logger.info(
+                "Attempt %d completed in %.1fs: %d/%d tests passed, "
+                "line coverage %s (converged: %s)",
+                attempt,
+                agent_result.duration_s,
+                eval_result.successes_count,
+                eval_result.tests_count,
+                cov_str,
+                is_conv,
+            )
+
+            if is_conv:
                 logger.info("Test suite converged on attempt %d!", attempt)
                 WorkspaceManager.create_checkpoint(
                     workspace_dir, f"testgen: attempt {attempt} converged"

@@ -114,3 +114,20 @@ def test_redirect_streams(tmp_path: Path) -> None:
     assert "Hello stdout" in content
     assert "Hello stderr" in content
     assert "Hello subprocess" in content
+
+
+def test_setup_logging(tmp_path: Path) -> None:
+    import io
+    import logging
+
+    from test_infrastructure.core.workspace import DEFAULT_LOG_FORMAT, setup_logging
+
+    stream = io.StringIO()
+    setup_logging(level=logging.INFO, stream=stream)
+    logger = logging.getLogger("test_mod")
+    logger.info("Test message")
+    out = stream.getvalue()
+    assert "INFO" in out
+    assert "test_mod" in out
+    assert "Test message" in out
+    assert DEFAULT_LOG_FORMAT is not None

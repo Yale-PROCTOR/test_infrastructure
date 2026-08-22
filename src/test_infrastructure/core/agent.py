@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-logger = logging.getLogger("test_infrastructure.core.agent")
+logger = logging.getLogger(__name__)
 
 
 class AgentExecutionResult(BaseModel):
@@ -43,11 +43,12 @@ def _run_agent_command(
 ) -> AgentExecutionResult:
     """Execute an agent subprocess command with timeout and error handling."""
     workspace_dir = workspace_dir.resolve()
+    cmd_preview = cmd[:-1] if len(cmd) > 1 else cmd
     logger.info(
         "Executing %s agent in %s: %s",
         agent_name,
         workspace_dir,
-        " ".join(cmd),
+        " ".join(cmd_preview),
     )
     start_time = time.monotonic()
     try:

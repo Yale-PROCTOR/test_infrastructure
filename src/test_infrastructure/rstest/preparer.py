@@ -201,7 +201,7 @@ def add_dev_dependencies(
             continue
 
         args = ["cargo", "add", "--dev", *shlex.split(line)]
-        logger.info("Running: %s in %s", " ".join(args), project_dir)
+        logger.debug("Running: %s in %s", " ".join(args), project_dir)
         subprocess.run(
             args,
             timeout=timeout_s,
@@ -224,7 +224,7 @@ def prepare_test_assets(
 
     if initial_test_vectors and initial_test_vectors.exists():
         if initial_test_vectors.is_dir():
-            logger.info(
+            logger.debug(
                 "Copying initial test vectors from %s to %s",
                 initial_test_vectors,
                 layout.test_vectors_dir,
@@ -249,7 +249,7 @@ def prepare_test_assets(
             template_content = template_content.replace("{{crate_name}}", crate_name)
 
         layout.int_tests_rs.write_text(template_content, encoding="utf-8")
-        logger.info("Scaffolded %s", layout.int_tests_rs)
+        logger.debug("Scaffolded %s", layout.int_tests_rs)
     else:
         logger.debug(
             "Test harness %s already exists, keeping existing", layout.int_tests_rs
@@ -275,7 +275,7 @@ exec uv run --directory "$TESTINFRA_REPO" \\
 """
     layout.runner_script.write_text(content, encoding="utf-8")
     layout.runner_script.chmod(0o755)
-    logger.info("Scaffolded %s", layout.runner_script)
+    logger.debug("Scaffolded %s", layout.runner_script)
     return layout.runner_script
 
 

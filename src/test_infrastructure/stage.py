@@ -11,14 +11,14 @@ from test_infrastructure.core.agent import AgentBinary, get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import TestGenConfig
 from test_infrastructure.core.registry import get_strategy
-from test_infrastructure.core.workspace import WorkspaceManager
+from test_infrastructure.core.workspace import WorkspaceManager, setup_logging
 from test_infrastructure.envelope import (
     OutputDestinations,
     StageInput,
     StageOutput,
 )
 
-logger = logging.getLogger("test_infrastructure.stage")
+logger = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -207,11 +207,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     log_level = logging.DEBUG if args.debug else logging.INFO
-    logging.basicConfig(
-        level=log_level,
-        format="[%(levelname)s] %(name)s: %(message)s",
-        stream=sys.stdout,
-    )
+    setup_logging(level=log_level)
 
     return run_stage(args.input, args.output)
 

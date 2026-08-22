@@ -11,10 +11,14 @@ from test_infrastructure.core.agent import get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import TestGenConfig
 from test_infrastructure.core.registry import get_strategy
-from test_infrastructure.core.workspace import WorkspaceManager, redirect_streams
+from test_infrastructure.core.workspace import (
+    WorkspaceManager,
+    redirect_streams,
+    setup_logging,
+)
 from test_infrastructure.stage import run_stage
 
-logger = logging.getLogger("test_infrastructure")
+logger = logging.getLogger(__name__)
 
 
 def resolve_cli_path(p: Path | str | None) -> Path | None:
@@ -203,11 +207,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     log_level = logging.DEBUG if args.debug else logging.INFO
-    logging.basicConfig(
-        level=log_level,
-        format="[%(levelname)s] %(name)s: %(message)s",
-        stream=sys.stdout,
-    )
+    setup_logging(level=log_level)
 
     if args.command == "stage":
         input_path = resolve_cli_path(args.input)
