@@ -339,6 +339,8 @@ class TestRunner:
                 "cargo",
                 "llvm-cov",
                 "nextest",
+                "--test",
+                "int_tests",
                 "--json",
                 "--summary-only",
                 "--no-fail-fast",

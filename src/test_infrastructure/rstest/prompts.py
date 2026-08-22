@@ -10,7 +10,7 @@ from test_infrastructure.rstest.preparer import (
     get_crate_name,
 )
 
-logger = logging.getLogger("test_infrastructure.rstest.prompts")
+logger = logging.getLogger(__name__)
 
 
 def _read_resource_text(filename: str) -> str:
@@ -79,8 +79,12 @@ def build_rstest_prompt(
         schema_doc = _read_resource_text("test_vector_lib.md")
         sections.append("## Project Type: Library (`lib`)\n")
         sections.append(
-            "1. Inspect the source code in `src/` (such as `src/lib.rs`) to "
-            "understand the exported functions and types.\n"
+            "1. Inspect the source code in `src/` (such as `src/lib.rs` or "
+            "`lib.rs`) to understand the exported functions and types.\n"
+            "   - **NOTE ON MODULE HIERARCHY**: In C-to-Rust translated crates, "
+            "functions and structs are often located under "
+            f"`{crate_name}::src::lib::...` or `{crate_name}::src::...` "
+            f"rather than at `{crate_name}::...` directly.\n"
             "2. Complete `tests/int_tests.rs`:\n"
             "   - Update the `LibState` struct with appropriate fields (or types) "
             "needed for inputs/outputs.\n"

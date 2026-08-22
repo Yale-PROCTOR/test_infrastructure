@@ -74,6 +74,8 @@ fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
     // 3. Execute the library function directly via rlib
     unsafe {
         // Example: let _ret = {{crate_name}}::some_function(...);
+        // Note: In C2Rust-translated crates, functions may be located in
+        // `{{crate_name}}::src::lib::some_function(...)` or `{{crate_name}}::src::...`
         todo!("Implement library function call in tests/int_tests.rs");
     }
 
