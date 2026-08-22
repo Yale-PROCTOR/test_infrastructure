@@ -161,6 +161,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Agent binary to use",
     )
     gen_p.add_argument(
+        "--model",
+        type=str,
+        default=TestGenConfig.model_fields["model"].default,
+        help="Model identifier for agent binary",
+    )
+    gen_p.add_argument(
         "--attempts",
         type=int,
         default=TestGenConfig.model_fields["attempts"].default,
@@ -230,6 +236,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = TestGenConfig(
         strategy=args.strategy,
         agent=getattr(args, "agent", TestGenConfig.model_fields["agent"].default),
+        model=getattr(args, "model", None),
         attempts=getattr(
             args,
             "attempts",
@@ -339,7 +346,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 config.agent,
             )
             try:
-                agent = get_agent(config.agent)
+                agent = get_agent(config.agent, model=config.model)
             except Exception as e:
                 logger.error(
                     "Failed to initialize agent '%s': %s",

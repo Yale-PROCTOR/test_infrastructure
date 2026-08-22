@@ -31,29 +31,31 @@ def test_fake_agent(tmp_path: Path) -> None:
 def test_opencode_agent_build_command(tmp_path: Path) -> None:
     agent = OpenCodeAgent(
         binary="opencode",
-        model="claude-3-5-sonnet",
+        model="model",
         auto_approve=True,
     )
     cmd = agent.build_command("Generate test harness")
     assert cmd == [
         "opencode",
         "run",
-        "--auto",
-        "--model",
-        "claude-3-5-sonnet",
         "Generate test harness",
+        "--format",
+        "json",
+        "--model",
+        "model",
     ]
 
     cmd_dir = agent.build_command("Generate test harness", workspace_dir=tmp_path)
     assert cmd_dir == [
         "opencode",
         "run",
-        "--auto",
+        "Generate test harness",
+        "--format",
+        "json",
         "--dir",
         str(tmp_path.resolve()),
         "--model",
-        "claude-3-5-sonnet",
-        "Generate test harness",
+        "model",
     ]
 
 

@@ -133,9 +133,9 @@ artifacts_dir/
 └── attempts/
     ├── attempt_1/
     │   ├── prompt.md               # Prompt provided to the agent
-    │   ├── agent.log               # Agent execution log and tool trace
-    │   ├── evaluation.txt          # Test suite feedback for the attempt
-    │   └── patch.diff              # Git unified diff of modifications
+    │   ├── agent.jsonl             # Agent JSON event stream and tool trajectory
+    │   ├── evaluation.txt          # Test suite runner feedback
+    │   └── patch.diff              # Git patch of agent edits
     └── attempt_2/
         └── ...
 ```

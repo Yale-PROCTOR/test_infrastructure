@@ -1,15 +1,66 @@
 from __future__ import annotations
 
+import json
 import logging
+import re
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
 logger = logging.getLogger(__name__)
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_MAX_NOTES = 3
+_NOTE_LENGTH = 200
+
+
+def summarise_events(output: str) -> str:
+    """Condense an agent's JSON event stream into one line for the log."""
+    tools: list[str] = []
+    notes: list[str] = []
+    events = 0
+
+    for line in output.splitlines():
+        stripped = _ANSI.sub("", line).strip()
+        if not stripped:
+            continue
+        if not stripped.startswith("{"):
+            notes.append(stripped[:_NOTE_LENGTH])
+            continue
+        try:
+            event = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        events += 1
+        part = event.get("part")
+        if isinstance(part, dict) and part.get("tool"):
+            tools.append(str(part["tool"]))
+
+    if not events:
+        return ""
+
+    named = ", ".join(dict.fromkeys(tools))
+    return "; ".join(
+        [
+            f"{len(tools)} tool call(s){f': {named}' if named else ''}",
+            *notes[:_MAX_NOTES],
+        ]
+    )
+
+
+def _describe_command(cmd: Sequence[str], max_len: int = 80) -> str:
+    """Render argv eliding long prompt arguments for concise logging."""
+    parts = []
+    for arg in cmd:
+        if "\n" in arg or len(arg) > max_len:
+            parts.append(f"<{len(arg)} chars>")
+        else:
+            parts.append(arg)
+    return " ".join(parts)
 
 
 class AgentExecutionResult(BaseModel):
@@ -43,12 +94,11 @@ def _run_agent_command(
 ) -> AgentExecutionResult:
     """Execute an agent subprocess command with timeout and error handling."""
     workspace_dir = workspace_dir.resolve()
-    cmd_preview = cmd[:-1] if len(cmd) > 1 else cmd
     logger.info(
         "Executing %s agent in %s: %s",
         agent_name,
         workspace_dir,
-        " ".join(cmd_preview),
+        _describe_command(cmd),
     )
     start_time = time.monotonic()
     try:
@@ -63,6 +113,9 @@ def _run_agent_command(
         )
         duration = time.monotonic() - start_time
         success = res.returncode == 0
+        summary = summarise_events(res.stdout)
+        if summary:
+            logger.info("%s summary: %s", agent_name, summary)
         return AgentExecutionResult(
             success=success,
             exit_code=res.returncode,
@@ -119,15 +172,12 @@ class OpenCodeAgent:
     def build_command(
         self, prompt: str, workspace_dir: Path | None = None
     ) -> list[str]:
-        cmd = [self.binary, "run"]
-        if self.auto_approve:
-            cmd.append("--auto")
+        cmd = [self.binary, "run", prompt, "--format", "json"]
         if workspace_dir is not None:
             cmd.extend(["--dir", str(workspace_dir.resolve())])
         if self.model:
             cmd.extend(["--model", self.model])
         cmd.extend(self.extra_args)
-        cmd.append(prompt)
         return cmd
 
     def run(
@@ -209,21 +259,34 @@ class FakeAgentBinary:
         )
 
 
-AGENT_REGISTRY: dict[str, type[AgentBinary]] = {
-    "opencode": OpenCodeAgent,
-    "claude-code": ClaudeCodeAgent,
-    "fake": FakeAgentBinary,
+def _claude_code(model: str | None = None, **kwargs: Any) -> ClaudeCodeAgent:
+    return ClaudeCodeAgent(model=model, **kwargs)
+
+
+def _opencode(model: str | None = None, **kwargs: Any) -> OpenCodeAgent:
+    return OpenCodeAgent(model=model, **kwargs)
+
+
+def _fake(model: str | None = None, **kwargs: Any) -> FakeAgentBinary:
+    del model
+    return FakeAgentBinary(**kwargs)
+
+
+AGENT_REGISTRY: dict[str, Callable[..., AgentBinary]] = {
+    "opencode": _opencode,
+    "claude-code": _claude_code,
+    "fake": _fake,
 }
 
 
-def get_agent(name: str, **kwargs: Any) -> AgentBinary:
+def get_agent(name: str, model: str | None = None, **kwargs: Any) -> AgentBinary:
     """Retrieve and instantiate an agent driver by name."""
     key = name.lower()
-    cls = AGENT_REGISTRY.get(key)
-    if cls is None:
+    factory = AGENT_REGISTRY.get(key)
+    if factory is None:
         available = list_agents()
         raise ValueError(f"Unknown coding agent '{name}'. Available: {available}")
-    return cls(**kwargs)
+    return factory(model=model, **kwargs)
 
 
 def list_agents() -> list[str]:

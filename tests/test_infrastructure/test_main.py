@@ -171,7 +171,7 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(
         "test_infrastructure.main.get_agent",
-        lambda name: FakeAgentBinary(),
+        lambda name, **kwargs: FakeAgentBinary(),
     )
     monkeypatch.setattr(
         RstestStrategy,
@@ -225,7 +225,7 @@ def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(
         "test_infrastructure.main.get_agent",
-        lambda name: FakeAgentBinary(),
+        lambda name, **kwargs: FakeAgentBinary(),
     )
     monkeypatch.setattr(
         RstestStrategy,

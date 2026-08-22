@@ -43,7 +43,7 @@ class ConvergenceLoop:
         try:
             attempt_dir.mkdir(parents=True, exist_ok=True)
             (attempt_dir / "prompt.md").write_text(prompt, encoding="utf-8")
-            (attempt_dir / "agent.log").write_text(log, encoding="utf-8")
+            (attempt_dir / "agent.jsonl").write_text(log, encoding="utf-8")
             (attempt_dir / "evaluation.txt").write_text(feedback, encoding="utf-8")
             (attempt_dir / "patch.diff").write_text(diff, encoding="utf-8")
         except Exception as e:

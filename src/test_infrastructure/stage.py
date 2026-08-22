@@ -119,7 +119,7 @@ def run_stage(
         agent = agent_override
     else:
         try:
-            agent = get_agent(config.agent)
+            agent = get_agent(config.agent, model=config.model)
         except Exception as e:
             logger.error("Failed to initialize agent '%s': %s", config.agent, e)
             error_output = StageOutput(

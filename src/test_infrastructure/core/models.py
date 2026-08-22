@@ -30,6 +30,7 @@ class TestGenConfig(BaseModel):
 
     strategy: str = "rstest"
     agent: str = "opencode"
+    model: str | None = None
     attempts: int = Field(default=3, ge=1)
     timeout_s: float = Field(default=900.0, gt=0.0)
     bin_override: Path | None = None
