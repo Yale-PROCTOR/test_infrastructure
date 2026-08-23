@@ -13,9 +13,11 @@ from test_infrastructure.core.models import TestGenConfig
 from test_infrastructure.core.registry import get_strategy
 from test_infrastructure.core.workspace import WorkspaceManager, setup_logging
 from test_infrastructure.envelope import (
+    ModelInfo,
     OutputDestinations,
     StageInput,
     StageOutput,
+    UsageSummary,
 )
 
 logger = logging.getLogger(__name__)
@@ -170,6 +172,7 @@ def run_stage(
         "failures_count": run_result.final_evaluation.failures_count,
         "errors_count": run_result.final_evaluation.errors_count,
         "passed": run_result.final_evaluation.passed,
+        **run_result.metrics,
     }
     if run_result.final_evaluation.coverage_percent is not None:
         metrics["coverage_percent"] = run_result.final_evaluation.coverage_percent
@@ -192,6 +195,18 @@ def run_stage(
             f"{len(run_result.final_evaluation.compiler_errors)} compiler error(s)"
         )
 
+    usage_summary = UsageSummary(
+        calls=run_result.metrics.get("tool_calls_count", 0),
+        input_tokens=run_result.metrics.get("input_tokens", 0),
+        output_tokens=run_result.metrics.get("output_tokens", 0),
+        cost_usd=run_result.metrics.get("cost_usd"),
+    )
+    models_info = (
+        (ModelInfo(provider=config.agent, model=config.model or config.agent),)
+        if config.agent != "fake"
+        else ()
+    )
+
     stage_out = StageOutput(
         status=status,
         stage_id=stage_input.stage_id,
@@ -200,6 +215,8 @@ def run_stage(
             artifacts_dir=stage_input.outputs.artifacts_dir,
         ),
         config_used=stage_input.config,
+        models=models_info,
+        usage=usage_summary,
         metrics=metrics,
         error=err_msg,
     )

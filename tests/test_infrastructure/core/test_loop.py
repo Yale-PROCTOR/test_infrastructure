@@ -151,6 +151,7 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
     attempt1_dir = artifacts_dir / "attempts" / "attempt_1"
     assert (attempt1_dir / "prompt.md").exists()
     assert (attempt1_dir / "agent.jsonl").exists()
+    assert (attempt1_dir / "agent.log").exists()
     assert (attempt1_dir / "evaluation.txt").exists()
     assert (attempt1_dir / "patch.diff").exists()
 
@@ -191,6 +192,7 @@ def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
     assert (artifacts_dir / "summary.json").exists()
     assert (artifacts_dir / "attempts" / "attempt_1" / "prompt.md").exists()
     assert (artifacts_dir / "attempts" / "attempt_1" / "agent.jsonl").exists()
+    assert (artifacts_dir / "attempts" / "attempt_1" / "agent.log").exists()
 
 
 def test_convergence_loop_soft_coverage_success(tmp_path: Path) -> None:

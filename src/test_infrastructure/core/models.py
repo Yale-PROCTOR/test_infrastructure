@@ -49,3 +49,4 @@ class TestGenRunResult(BaseModel):
     iterations: int
     final_evaluation: EvaluationResult
     artifacts_dir: Path | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)

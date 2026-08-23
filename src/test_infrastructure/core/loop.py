@@ -24,7 +24,8 @@ class ConvergenceLoop:
         strategy: TestGenStrategy,
         agent: AgentBinary,
         config: TestGenConfig,
-        revert_on_failure: bool = False,
+        *,
+        revert_on_failure: bool = True,
         artifacts_dir: Path | None = None,
     ) -> None:
         self.strategy = strategy
@@ -40,11 +41,13 @@ class ConvergenceLoop:
         log: str,
         feedback: str,
         diff: str,
+        rendered_log: str,
     ) -> None:
         try:
             attempt_dir.mkdir(parents=True, exist_ok=True)
             (attempt_dir / "prompt.md").write_text(prompt, encoding="utf-8")
             (attempt_dir / "agent.jsonl").write_text(log, encoding="utf-8")
+            (attempt_dir / "agent.log").write_text(rendered_log, encoding="utf-8")
             (attempt_dir / "evaluation.txt").write_text(feedback, encoding="utf-8")
             (attempt_dir / "patch.diff").write_text(diff, encoding="utf-8")
         except Exception as e:
@@ -79,6 +82,7 @@ class ConvergenceLoop:
                 "failures_count": final_result.final_evaluation.failures_count,
                 "errors_count": final_result.final_evaluation.errors_count,
                 "coverage_percent": final_result.final_evaluation.coverage_percent,
+                **final_result.metrics,
             }
             (artifacts_dir / "summary.json").write_text(
                 json.dumps(summary, indent=2), encoding="utf-8"
@@ -156,6 +160,15 @@ class ConvergenceLoop:
         last_checkpoint = checkpoint_before_attempts
         last_passed_eval: EvaluationResult | None = None
 
+        # Cumulative metrics across attempts
+        total_input_tokens = 0
+        total_output_tokens = 0
+        total_tokens = 0
+        total_cost_usd = 0.0
+        total_tool_calls_count = 0
+        tool_calls_breakdown: dict[str, int] = {}
+        total_duration_s = 0.0
+
         # 4. Iterative refinement loop
         for attempt in range(1, self.config.attempts + 1):
             logger.info(
@@ -175,6 +188,21 @@ class ConvergenceLoop:
                 prompt=prompt,
                 timeout_s=self.config.timeout_s,
             )
+
+            # Accumulate attempt metrics
+            rendered_log, attempt_metrics = self.agent.parse_trajectory(
+                agent_result.stdout
+            )
+            total_input_tokens += attempt_metrics.input_tokens
+            total_output_tokens += attempt_metrics.output_tokens
+            total_tokens += attempt_metrics.total_tokens
+            total_cost_usd += attempt_metrics.cost_usd
+            total_tool_calls_count += attempt_metrics.tool_calls_count
+            for t_name, t_cnt in attempt_metrics.tool_calls_breakdown.items():
+                tool_calls_breakdown[t_name] = (
+                    tool_calls_breakdown.get(t_name, 0) + t_cnt
+                )
+            total_duration_s += agent_result.duration_s
 
             if not agent_result.success:
                 logger.warning(
@@ -201,6 +229,7 @@ class ConvergenceLoop:
                     log=agent_result.stdout,
                     feedback=eval_result.summary,
                     diff=diff_text,
+                    rendered_log=rendered_log,
                 )
 
             cov_str = (
@@ -222,6 +251,16 @@ class ConvergenceLoop:
                 is_conv,
             )
 
+            cumulative_metrics = {
+                "total_tokens": total_tokens,
+                "input_tokens": total_input_tokens,
+                "output_tokens": total_output_tokens,
+                "cost_usd": total_cost_usd,
+                "tool_calls_count": total_tool_calls_count,
+                "tool_calls_breakdown": tool_calls_breakdown,
+                "duration_s": total_duration_s,
+            }
+
             if is_conv:
                 logger.info("Test suite converged on attempt %d!", attempt)
                 WorkspaceManager.create_checkpoint(
@@ -233,6 +272,7 @@ class ConvergenceLoop:
                     iterations=attempt,
                     final_evaluation=eval_result,
                     artifacts_dir=art_dir or workspace_dir,
+                    metrics=cumulative_metrics,
                 )
                 if art_dir:
                     self._record_final_summary(art_dir, True, attempt, run_res)
@@ -282,6 +322,15 @@ class ConvergenceLoop:
             if effective_eval.coverage_summary
             else "N/A"
         )
+        cumulative_metrics = {
+            "total_tokens": total_tokens,
+            "input_tokens": total_input_tokens,
+            "output_tokens": total_output_tokens,
+            "cost_usd": total_cost_usd,
+            "tool_calls_count": total_tool_calls_count,
+            "tool_calls_breakdown": tool_calls_breakdown,
+            "duration_s": total_duration_s,
+        }
         # Check if test suite is passing even if min_coverage threshold was not reached
         all_passed = effective_eval.passed and effective_eval.tests_count > 0
         if all_passed:
@@ -298,6 +347,7 @@ class ConvergenceLoop:
                 iterations=self.config.attempts,
                 final_evaluation=effective_eval,
                 artifacts_dir=art_dir or workspace_dir,
+                metrics=cumulative_metrics,
             )
             if art_dir:
                 self._record_final_summary(art_dir, True, self.config.attempts, run_res)
@@ -317,6 +367,7 @@ class ConvergenceLoop:
             iterations=self.config.attempts,
             final_evaluation=effective_eval,
             artifacts_dir=art_dir or workspace_dir,
+            metrics=cumulative_metrics,
         )
         if art_dir:
             self._record_final_summary(art_dir, False, self.config.attempts, run_res)

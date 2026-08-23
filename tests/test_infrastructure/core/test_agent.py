@@ -116,3 +116,33 @@ def test_get_agent_factory() -> None:
 
     with pytest.raises(ValueError, match="Unknown coding agent 'unknown'"):
         get_agent("unknown")
+
+
+def test_render_and_extract_trajectory() -> None:
+    from test_infrastructure.core.agent import render_and_extract_trajectory
+
+    sample_jsonl = (
+        '{"type": "step_start", "part": {"type": "step-start"}}\n'
+        '{"type": "text", "part": {"type": "text", '
+        '"text": "I will run cargo test."}}\n'
+        '{"type": "tool_use", "part": {"type": "tool", "tool": "bash", '
+        '"state": {"status": "completed", "input": {"command": "cargo test"}, '
+        '"output": "test result: ok"}}}\n'
+        '{"type": "step_finish", "part": {"type": "step-finish", '
+        '"tokens": {"total": 500, "input": 450, "output": 50}, "cost": 0.005}}\n'
+    )
+
+    rendered, metrics = render_and_extract_trajectory(sample_jsonl)
+    assert "[Tool Call: bash]" in rendered
+    assert "command: cargo test" in rendered
+    assert "test result: ok" in rendered
+    assert "[Assistant]:" in rendered
+    assert "I will run cargo test." in rendered
+    assert "Agent Trajectory Summary:" in rendered
+
+    assert metrics.total_tokens == 500
+    assert metrics.input_tokens == 450
+    assert metrics.output_tokens == 50
+    assert metrics.cost_usd == 0.005
+    assert metrics.tool_calls_count == 1
+    assert metrics.tool_calls_breakdown == {"bash": 1}
