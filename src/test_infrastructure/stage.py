@@ -175,11 +175,21 @@ def run_stage(
         metrics["coverage_percent"] = run_result.final_evaluation.coverage_percent
     if run_result.final_evaluation.coverage_summary is not None:
         metrics["coverage_summary"] = run_result.final_evaluation.coverage_summary
+    if (
+        config.min_coverage is not None
+        and run_result.final_evaluation.coverage_percent is not None
+    ):
+        metrics["coverage_threshold_met"] = (
+            run_result.final_evaluation.coverage_percent >= config.min_coverage
+        )
 
     err_msg = None
     if not run_result.success:
         err_msg = run_result.final_evaluation.execution_error or (
-            f"Test generation failed to converge after {run_result.iterations} attempts"
+            f"Test generation failed: "
+            f"{run_result.final_evaluation.failures_count} failure(s), "
+            f"{run_result.final_evaluation.errors_count} error(s), "
+            f"{len(run_result.final_evaluation.compiler_errors)} compiler error(s)"
         )
 
     stage_out = StageOutput(

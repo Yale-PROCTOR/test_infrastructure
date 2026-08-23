@@ -58,7 +58,13 @@ class MockStrategy(TestGenStrategy):
         evaluation: EvaluationResult,
         min_coverage: float | None = None,
     ) -> bool:
-        return evaluation.passed and evaluation.tests_count > 0
+        if not evaluation.passed or evaluation.tests_count == 0:
+            return False
+        if min_coverage is not None:
+            if evaluation.coverage_percent is None:
+                return False
+            return evaluation.coverage_percent >= min_coverage
+        return True
 
 
 def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
@@ -185,3 +191,83 @@ def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
     assert (artifacts_dir / "summary.json").exists()
     assert (artifacts_dir / "attempts" / "attempt_1" / "prompt.md").exists()
     assert (artifacts_dir / "attempts" / "attempt_1" / "agent.jsonl").exists()
+
+
+def test_convergence_loop_soft_coverage_success(tmp_path: Path) -> None:
+    """When all tests pass but min_coverage is not reached, loop returns success."""
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+
+    eval_pass_low_cov = EvaluationResult(
+        passed=True,
+        tests_count=5,
+        successes_count=5,
+        coverage_percent=55.0,
+        coverage_summary={"lines": {"count": 100, "covered": 55, "percent": 55.0}},
+    )
+    strategy = MockStrategy([eval_pass_low_cov, eval_pass_low_cov])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, min_coverage=80.0, collect_coverage=True),
+    )
+
+    res = loop.run(workspace_dir)
+    assert res.success is True
+    assert res.iterations == 2
+    assert res.final_evaluation.coverage_percent == 55.0
+
+
+def test_convergence_loop_zero_tests_is_failure(tmp_path: Path) -> None:
+    """Zero tests executed is treated as failure even if passed is True."""
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+
+    eval_zero_tests = EvaluationResult(passed=True, tests_count=0, successes_count=0)
+    strategy = MockStrategy([eval_zero_tests, eval_zero_tests])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=2))
+
+    res = loop.run(workspace_dir)
+    assert res.success is False
+    assert res.iterations == 2
+
+
+def test_convergence_loop_preserves_passed_attempt_on_subsequent_failure(
+    tmp_path: Path,
+) -> None:
+    """If attempt 1 passes (low cov) and attempt 2 breaks, rollback keeps attempt 1."""
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    (workspace_dir / "Cargo.toml").write_text('[package]\nname="t"\n', encoding="utf-8")
+
+    eval_pass_low = EvaluationResult(
+        passed=True,
+        tests_count=2,
+        successes_count=2,
+        coverage_percent=50.0,
+    )
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+
+    # Initial eval: fail -> Attempt 1: pass low -> Attempt 2: fail
+    strategy = MockStrategy([eval_fail, eval_pass_low, eval_fail])
+
+    def action(ws: Path, prompt: str) -> None:
+        if "attempt 1" in prompt.lower():
+            (ws / "attempt1_passed.txt").write_text("ok", encoding="utf-8")
+        else:
+            (ws / "attempt2_broken.txt").write_text("broken", encoding="utf-8")
+
+    agent = FakeAgentBinary(action=action)
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, min_coverage=90.0, collect_coverage=True),
+        revert_on_failure=True,
+    )
+
+    res = loop.run(workspace_dir)
+    assert res.success is True
+    assert (workspace_dir / "attempt1_passed.txt").exists()
+    assert not (workspace_dir / "attempt2_broken.txt").exists()

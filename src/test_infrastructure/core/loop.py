@@ -6,6 +6,7 @@ from pathlib import Path
 
 from test_infrastructure.core.agent import AgentBinary
 from test_infrastructure.core.models import (
+    EvaluationResult,
     TestGenConfig,
     TestGenRunResult,
 )
@@ -152,6 +153,9 @@ class ConvergenceLoop:
                 self._record_final_summary(art_dir, True, 0, run_res)
             return run_res
 
+        last_checkpoint = checkpoint_before_attempts
+        last_passed_eval: EvaluationResult | None = None
+
         # 4. Iterative refinement loop
         for attempt in range(1, self.config.attempts + 1):
             logger.info(
@@ -243,28 +247,75 @@ class ConvergenceLoop:
                 len(eval_result.compiler_errors),
             )
 
-            if self.revert_on_failure:
-                logger.info(
-                    "Rolling back workspace to checkpoint before attempt %d",
-                    attempt,
-                )
-                WorkspaceManager.revert_to_checkpoint(
-                    workspace_dir, checkpoint_before_attempts
-                )
+            if not eval_result.passed:
+                if self.revert_on_failure:
+                    logger.info(
+                        "Rolling back workspace to checkpoint before attempt %d",
+                        attempt,
+                    )
+                    WorkspaceManager.revert_to_checkpoint(
+                        workspace_dir, last_checkpoint
+                    )
+                else:
+                    last_checkpoint = WorkspaceManager.create_checkpoint(
+                        workspace_dir, f"testgen: attempt {attempt} failed"
+                    )
             else:
-                WorkspaceManager.create_checkpoint(
-                    workspace_dir, f"testgen: attempt {attempt} failed"
+                last_passed_eval = eval_result
+                last_checkpoint = WorkspaceManager.create_checkpoint(
+                    workspace_dir,
+                    f"testgen: attempt {attempt} passed (coverage {cov_str})",
                 )
 
+        effective_eval = (
+            last_passed_eval
+            if (
+                self.revert_on_failure
+                and last_passed_eval is not None
+                and not eval_result.passed
+            )
+            else eval_result
+        )
+
+        final_cov_str = (
+            f"{effective_eval.coverage_summary['lines']['percent']:.1f}%"
+            if effective_eval.coverage_summary
+            else "N/A"
+        )
+        # Check if test suite is passing even if min_coverage threshold was not reached
+        all_passed = effective_eval.passed and effective_eval.tests_count > 0
+        if all_passed:
+            logger.info(
+                "All %d test(s) passed across %d attempts (line coverage: %s). "
+                "Completed with success.",
+                effective_eval.tests_count,
+                self.config.attempts,
+                final_cov_str,
+            )
+            run_res = TestGenRunResult(
+                success=True,
+                strategy_name=self.strategy.name,
+                iterations=self.config.attempts,
+                final_evaluation=effective_eval,
+                artifacts_dir=art_dir or workspace_dir,
+            )
+            if art_dir:
+                self._record_final_summary(art_dir, True, self.config.attempts, run_res)
+            return run_res
+
         logger.error(
-            "Exhausted all %d attempts without convergence.",
+            "Exhausted all %d attempts without a valid passing test suite. "
+            "Failures: %d, Errors: %d, Compiler Errors: %d",
             self.config.attempts,
+            effective_eval.failures_count,
+            effective_eval.errors_count,
+            len(effective_eval.compiler_errors),
         )
         run_res = TestGenRunResult(
             success=False,
             strategy_name=self.strategy.name,
             iterations=self.config.attempts,
-            final_evaluation=eval_result,
+            final_evaluation=effective_eval,
             artifacts_dir=art_dir or workspace_dir,
         )
         if art_dir:

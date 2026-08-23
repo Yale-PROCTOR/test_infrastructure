@@ -115,3 +115,99 @@ def test_run_stage_unknown_strategy(tmp_path: Path) -> None:
     assert stage_out.status == "failure"
     assert stage_out.error is not None
     assert "Invalid strategy 'non_existent_strategy'" in stage_out.error
+
+
+def test_run_stage_coverage_threshold_metrics(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-cov",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"min_coverage": 80.0, "collect_coverage": True},
+    )
+    stage_in.write(input_file)
+
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, p, timeout_s, initial_assets=None: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True,
+            tests_count=2,
+            successes_count=2,
+            coverage_percent=60.0,
+        ),
+    )
+
+    fake_agent = FakeAgentBinary()
+    code = run_stage(input_file, output_file, agent_override=fake_agent)
+
+    assert code == 0
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.metrics["coverage_percent"] == 60.0
+    assert stage_out.metrics["coverage_threshold_met"] is False
+
+
+def test_run_stage_failure_error_summary(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-fail",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"attempts": 1},
+    )
+    stage_in.write(input_file)
+
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, p, timeout_s, initial_assets=None: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=False,
+            tests_count=3,
+            failures_count=2,
+            errors_count=1,
+            compiler_errors=["error[E0425]: cannot find value `foo`"],
+        ),
+    )
+
+    fake_agent = FakeAgentBinary()
+    code = run_stage(input_file, output_file, agent_override=fake_agent)
+
+    assert code == 1
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert stage_out.error is not None
+    assert "2 failure(s)" in stage_out.error
+    assert "1 compiler error(s)" in stage_out.error
