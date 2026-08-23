@@ -103,6 +103,10 @@ def build_rstest_prompt(
             "(either by adding `#[test]` functions directly in `tests/int_tests.rs` "
             "or in auxiliary test files such as `tests/api_tests.rs`) to directly "
             "test internal submodules.\n"
+            "   - **Fast & Focused Unit Tests**: Keep unit tests focused on specific "
+            "internal functions, branches, edge cases, and helper routines. "
+            "Avoid excessively long-running or computationally heavy loops that "
+            "might exceed test execution timeouts in debug mode.\n"
         )
         if schema_doc:
             sections.append(f"### Test Vector Schema & Reference:\n{schema_doc}\n")
@@ -123,6 +127,15 @@ def build_rstest_prompt(
     # Feedback / Errors from previous evaluation
     if attempt > 1 or not evaluation.passed:
         sections.append("## Current Test Evaluation & Errors to Fix:\n")
+
+        if attempt > 1 and not evaluation.passed:
+            sections.append(
+                "> **Note on Rollback**: Any failing or broken edits from Attempt "
+                f"{attempt - 1} were rolled back to the last passing/clean checkpoint. "
+                "You are working in the clean workspace. The feedback below describes "
+                "the errors that occurred during the previous attempt so you can "
+                "avoid them.\n\n"
+            )
 
         if evaluation.compiler_errors:
             sections.append("### Compiler Errors:\n```text\n")
