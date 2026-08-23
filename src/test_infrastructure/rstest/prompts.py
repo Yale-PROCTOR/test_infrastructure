@@ -93,6 +93,16 @@ def build_rstest_prompt(
             "and assert that `vector.lib_state_out` matches.\n"
             "3. Create JSON test vectors in `tests/test_vectors/*.json` covering "
             "valid inputs, edge cases, and expected outputs.\n"
+            "4. **Primary vs. Supplementary Testing**:\n"
+            "   - **Primary Goal**: First and foremost, implement `tests/int_tests.rs` "
+            "driven by JSON test vectors in `tests/test_vectors/*.json` to "
+            "exhaustively test the main interface.\n"
+            "   - **Supplementary Depth (If Needed)**: If and only if the primary "
+            "JSON test vectors cannot reach internal helper modules to meet the "
+            "coverage threshold, you may author supplementary direct Rust tests "
+            "(either by adding `#[test]` functions directly in `tests/int_tests.rs` "
+            "or in auxiliary test files such as `tests/api_tests.rs`) to directly "
+            "test internal submodules.\n"
         )
         if schema_doc:
             sections.append(f"### Test Vector Schema & Reference:\n{schema_doc}\n")

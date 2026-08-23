@@ -335,16 +335,25 @@ class TestRunner:
                     return parse_llvm_cov_json(proc.stdout)
                 return None
 
+            test_files = sorted(
+                p.stem for p in (cwd / "tests").glob("*.rs") if p.is_file()
+            )
             args = [
                 "cargo",
                 "llvm-cov",
                 "nextest",
-                "--test",
-                "int_tests",
-                "--json",
-                "--summary-only",
-                "--no-fail-fast",
             ]
+            for test_stem in test_files:
+                args.extend(["--test", test_stem])
+            if not test_files:
+                args.extend(["--test", "int_tests"])
+            args.extend(
+                [
+                    "--json",
+                    "--summary-only",
+                    "--no-fail-fast",
+                ]
+            )
             proc = subprocess.run(
                 args,
                 cwd=cwd,

@@ -235,3 +235,31 @@ def test_runner_collect_coverage_missing_cargo_nextest_warning(
     runner = TestRunner()
     cov = runner.collect_coverage(tmp_path, timeout_s=10.0)
     assert cov is None
+
+
+def test_runner_collect_coverage_discovers_all_integration_test_files(
+    tmp_path: Path, monkeypatch
+) -> None:
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "int_tests.rs").write_text("// int tests", encoding="utf-8")
+    (tests_dir / "api_tests.rs").write_text("// api tests", encoding="utf-8")
+    (tests_dir / "extra_tests.rs").write_text("// extra tests", encoding="utf-8")
+
+    captured_args: list[str] = []
+
+    def mock_run(args, cwd, env, timeout, capture_output, text, check):
+        captured_args.extend(args)
+        return subprocess.CompletedProcess(
+            args=args, returncode=0, stdout='{"type": "llvm.coverage.json.export"}'
+        )
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    runner = TestRunner()
+    runner.collect_coverage(tmp_path, timeout_s=10.0)
+
+    assert "--test" in captured_args
+    assert "api_tests" in captured_args
+    assert "extra_tests" in captured_args
+    assert "int_tests" in captured_args
