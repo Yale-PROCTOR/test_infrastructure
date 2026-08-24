@@ -24,9 +24,12 @@ struct TestVector {
     has_ub: Option<serde_json::Value>,
 }
 
-#[derive(Deserialize, Debug, PartialEq)]
+#[derive(Deserialize, Debug, PartialEq, Default)]
+#[serde(default)]
 struct LibState {
-    //TODO: Define fields according to your library's state (e.g., returns: i32)
+    // Define only the specific fields you need for your library's inputs/outputs.
+    // Unlisted fields in the JSON vector will be automatically ignored by serde.
+    // Tip: Use `serde_json::Value` for generic or dynamic fields (e.g., returns: serde_json::Value).
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
