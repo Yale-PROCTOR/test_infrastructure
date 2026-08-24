@@ -38,7 +38,7 @@ struct OutputConfig {
 }
 
 #[rstest]
-fn test_lib_interface(#[files("tests/test_vectors/*.json")] path: PathBuf) {
+fn test_lib_interface(#[files("tests/test_vectors/**/*.json")] path: PathBuf) {
     let json_content =
         fs::read_to_string(&path).unwrap_or_else(|_| panic!("Could not read file {:?}", path));
     let vector: TestVector = serde_json::from_str(&json_content)

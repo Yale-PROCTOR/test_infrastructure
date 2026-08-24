@@ -28,7 +28,7 @@ struct OutputConfig {
 }
 
 #[rstest]
-fn test_from_json(#[files("tests/test_vectors/*.json")] path: PathBuf) {
+fn test_from_json(#[files("tests/test_vectors/**/*.json")] path: PathBuf) {
     let json_content = std::fs::read_to_string(&path).expect("Failed to read file");
     let test_case: TestVector = serde_json::from_str(&json_content).expect("Invalid JSON format");
 
@@ -58,6 +58,33 @@ fn test_from_json(#[files("tests/test_vectors/*.json")] path: PathBuf) {
         cmd.env("LLVM_PROFILE_FILE", prof);
     }
     eprintln!("Running test {:?} with binary: {}", path, target_desc);
+
+    let vector_dir = path.parent().unwrap();
+    let setup_script = vector_dir.join("setup");
+    let working_dir = if setup_script.exists() {
+        let temp_dir = std::env::temp_dir();
+        let unique_name = format!(
+            "wdf_{}_{}",
+            std::process::id(),
+            path.file_stem().unwrap().to_string_lossy()
+        );
+        let wdf_path = temp_dir.join(unique_name);
+        let status = std::process::Command::new("sh")
+            .arg(&setup_script)
+            .env("WORKING_DIR_FILE", &wdf_path)
+            .status()
+            .expect("Failed to execute setup script");
+        assert!(status.success(), "Setup script failed for {:?}", path);
+        let target_dir = std::fs::read_to_string(&wdf_path)
+            .expect("Failed to read WORKING_DIR_FILE")
+            .trim()
+            .to_string();
+        let _ = std::fs::remove_file(&wdf_path);
+        std::path::PathBuf::from(target_dir)
+    } else {
+        vector_dir.to_path_buf()
+    };
+    cmd.current_dir(&working_dir);
 
     cmd.args(&test_case.argv).write_stdin(test_case.stdin);
 
