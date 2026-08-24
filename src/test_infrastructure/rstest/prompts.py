@@ -130,11 +130,10 @@ def build_rstest_prompt(
 
         if attempt > 1 and not evaluation.passed:
             sections.append(
-                "> **Note on Rollback**: Any failing or broken edits from Attempt "
-                f"{attempt - 1} were rolled back to the last passing/clean checkpoint. "
-                "You are working in the clean workspace. The feedback below describes "
-                "the errors that occurred during the previous attempt so you can "
-                "avoid them.\n\n"
+                "> **Iterative Refinement**: Your changes from Attempt "
+                f"{attempt - 1} remain in place. Inspect the test failure feedback "
+                "and compiler errors below to directly fix failing assertions, "
+                "syntax errors, or uncovered branches.\n\n"
             )
 
         if evaluation.compiler_errors:

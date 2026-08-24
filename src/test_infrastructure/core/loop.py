@@ -25,7 +25,7 @@ class ConvergenceLoop:
         agent: AgentBinary,
         config: TestGenConfig,
         *,
-        revert_on_failure: bool = True,
+        revert_on_failure: bool = False,
         artifacts_dir: Path | None = None,
     ) -> None:
         self.strategy = strategy
@@ -158,6 +158,7 @@ class ConvergenceLoop:
             return run_res
 
         last_checkpoint = checkpoint_before_attempts
+        last_passing_checkpoint = checkpoint_before_attempts
         last_passed_eval: EvaluationResult | None = None
 
         # Cumulative metrics across attempts
@@ -302,20 +303,23 @@ class ConvergenceLoop:
                     )
             else:
                 last_passed_eval = eval_result
-                last_checkpoint = WorkspaceManager.create_checkpoint(
+                last_passing_checkpoint = WorkspaceManager.create_checkpoint(
                     workspace_dir,
                     f"testgen: attempt {attempt} passed (coverage {cov_str})",
                 )
+                last_checkpoint = last_passing_checkpoint
 
         effective_eval = (
             last_passed_eval
-            if (
-                self.revert_on_failure
-                and last_passed_eval is not None
-                and not eval_result.passed
-            )
+            if (last_passed_eval is not None and not eval_result.passed)
             else eval_result
         )
+
+        if last_passed_eval is not None and not eval_result.passed:
+            logger.info("Restoring workspace to last passing checkpoint")
+            WorkspaceManager.revert_to_checkpoint(
+                workspace_dir, last_passing_checkpoint
+            )
 
         final_cov_str = (
             f"{effective_eval.coverage_summary['lines']['percent']:.1f}%"
