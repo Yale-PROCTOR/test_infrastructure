@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import override
 
@@ -273,3 +274,40 @@ def test_convergence_loop_preserves_passed_attempt_on_subsequent_failure(
     assert res.success is True
     assert (workspace_dir / "attempt1_passed.txt").exists()
     assert not (workspace_dir / "attempt2_broken.txt").exists()
+
+
+def test_convergence_loop_telemetry_and_efficiency_summary(
+    tmp_path: Path,
+) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass = EvaluationResult(
+        passed=True,
+        tests_count=10,
+        successes_count=10,
+        coverage_percent=95.0,
+    )
+    strategy = MockStrategy([eval_fail, eval_pass])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+
+    res = loop.run(workspace_dir)
+    assert res.success is True
+    assert "efficiency" in res.metrics
+    assert res.metrics["efficiency"]["first_attempt_converged"] is True
+    assert (artifacts_dir / "summary.json").exists()
+
+    summary_bytes = (artifacts_dir / "summary.json").read_text(encoding="utf-8")
+    summary_data = json.loads(summary_bytes)
+    assert "efficiency" in summary_data
+    assert summary_data["efficiency"]["first_attempt_converged"] is True
+    assert summary_data["tests_count"] == 10
+    assert summary_data["coverage_percent"] == 95.0

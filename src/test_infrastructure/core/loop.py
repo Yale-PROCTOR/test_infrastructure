@@ -11,6 +11,7 @@ from test_infrastructure.core.models import (
     TestGenRunResult,
 )
 from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.core.telemetry import TelemetryCollector
 from test_infrastructure.core.workspace import WorkspaceManager, redirect_streams
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,354 @@ class ConvergenceLoop:
         self.config = config
         self.revert_on_failure = revert_on_failure
         self.artifacts_dir = artifacts_dir
+
+    def run(
+        self,
+        workspace_dir: Path,
+        initial_assets: Path | None = None,
+        artifacts_dir: Path | None = None,
+    ) -> TestGenRunResult:
+        """Run the loop, redirecting logs to file if artifacts_dir is set."""
+        workspace_dir = workspace_dir.resolve()
+        target_art_dir = artifacts_dir or self.artifacts_dir
+        art_dir = target_art_dir.resolve() if target_art_dir is not None else None
+
+        if art_dir is not None:
+            with redirect_streams(art_dir / "testinfra.log"):
+                return self._run_loop(workspace_dir, initial_assets, art_dir)
+        else:
+            return self._run_loop(workspace_dir, initial_assets, None)
+
+    def _run_loop(
+        self,
+        workspace_dir: Path,
+        initial_assets: Path | None,
+        art_dir: Path | None,
+    ) -> TestGenRunResult:
+        logger.info(
+            "Starting test generation loop on %s with strategy '%s' (attempts=%d)",
+            workspace_dir,
+            self.strategy.name,
+            self.config.attempts,
+        )
+
+        telemetry = TelemetryCollector()
+
+        # 1. Initialize git baseline & harness setup
+        WorkspaceManager.init_git(workspace_dir)
+        WorkspaceManager.create_checkpoint(workspace_dir, "testgen: baseline")
+
+        self.strategy.setup_workspace(
+            workspace_dir,
+            initial_assets=initial_assets,
+            timeout_s=self.config.timeout_s,
+        )
+        checkpoint_before_attempts = WorkspaceManager.create_checkpoint(
+            workspace_dir, "testgen: harness setup"
+        )
+
+        # 2. Initial evaluation
+        collect_cov = (
+            self.config.collect_coverage or self.config.min_coverage is not None
+        )
+        eval_result = self.strategy.evaluate(
+            workspace_dir,
+            timeout_s=self.config.timeout_s,
+            collect_coverage=collect_cov,
+        )
+
+        if self.strategy.is_converged(
+            eval_result, min_coverage=self.config.min_coverage
+        ):
+            logger.info("Tests already converged after initial setup.")
+            return self._finalize_run(
+                success=True,
+                iterations=0,
+                eval_result=eval_result,
+                telemetry=telemetry,
+                art_dir=art_dir,
+                workspace_dir=workspace_dir,
+            )
+
+        last_checkpoint = checkpoint_before_attempts
+        last_passing_checkpoint = checkpoint_before_attempts
+        last_passed_eval: EvaluationResult | None = None
+
+        # 3. Iterative refinement loop
+        for attempt in range(1, self.config.attempts + 1):
+            eval_result, is_conv = self._execute_attempt(
+                workspace_dir=workspace_dir,
+                eval_result=eval_result,
+                attempt=attempt,
+                checkpoint_before_attempts=checkpoint_before_attempts,
+                collect_cov=collect_cov,
+                telemetry=telemetry,
+                art_dir=art_dir,
+            )
+
+            if is_conv:
+                logger.info("Test suite converged on attempt %d!", attempt)
+                WorkspaceManager.create_checkpoint(
+                    workspace_dir, f"testgen: attempt {attempt} converged"
+                )
+                return self._finalize_run(
+                    success=True,
+                    iterations=attempt,
+                    eval_result=eval_result,
+                    telemetry=telemetry,
+                    art_dir=art_dir,
+                    workspace_dir=workspace_dir,
+                )
+
+            logger.warning(
+                "Attempt %d did not converge. Failures: %d, Errors: %d, "
+                "Compiler Errors: %d",
+                attempt,
+                eval_result.failures_count,
+                eval_result.errors_count,
+                len(eval_result.compiler_errors),
+            )
+
+            last_checkpoint, last_passing_checkpoint, last_passed_eval = (
+                self._update_checkpoint(
+                    workspace_dir=workspace_dir,
+                    eval_result=eval_result,
+                    attempt=attempt,
+                    last_checkpoint=last_checkpoint,
+                    last_passing_checkpoint=last_passing_checkpoint,
+                    last_passed_eval=last_passed_eval,
+                )
+            )
+
+        # 4. Handle exhaustion
+        return self._handle_exhaustion(
+            workspace_dir=workspace_dir,
+            eval_result=eval_result,
+            last_passed_eval=last_passed_eval,
+            last_passing_checkpoint=last_passing_checkpoint,
+            telemetry=telemetry,
+            art_dir=art_dir,
+        )
+
+    def _execute_attempt(
+        self,
+        workspace_dir: Path,
+        eval_result: EvaluationResult,
+        attempt: int,
+        checkpoint_before_attempts: str,
+        collect_cov: bool,
+        telemetry: TelemetryCollector,
+        art_dir: Path | None,
+    ) -> tuple[EvaluationResult, bool]:
+        """Execute a single coding agent attempt and evaluate the resulting code."""
+        logger.info(
+            "Beginning test generation attempt %d/%d",
+            attempt,
+            self.config.attempts,
+        )
+        prompt = self.strategy.build_prompt(
+            workspace_dir,
+            eval_result,
+            attempt,
+            min_coverage=self.config.min_coverage,
+        )
+
+        agent_result = self.agent.run(
+            workspace_dir=workspace_dir,
+            prompt=prompt,
+            timeout_s=self.config.timeout_s,
+        )
+
+        rendered_log, attempt_metrics = self.agent.parse_trajectory(agent_result.stdout)
+        # Update attempt telemetry with actual subprocess duration & success
+        attempt_telemetry = attempt_metrics.model_copy(
+            update={
+                "duration_s": agent_result.duration_s,
+                "llm_time_s": max(
+                    0.0, agent_result.duration_s - attempt_metrics.tool_time_s
+                ),
+                "success": agent_result.success,
+                "error_message": agent_result.error_message,
+            }
+        )
+        telemetry.record_attempt(attempt_telemetry)
+
+        if not agent_result.success:
+            logger.warning(
+                "Agent execution failed on attempt %d: %s",
+                attempt,
+                agent_result.error_message,
+            )
+
+        new_eval = self.strategy.evaluate(
+            workspace_dir,
+            timeout_s=self.config.timeout_s,
+            collect_coverage=collect_cov,
+        )
+
+        diff_text = WorkspaceManager.get_diff(workspace_dir, checkpoint_before_attempts)
+
+        if art_dir:
+            attempt_dir = art_dir / "attempts" / f"attempt_{attempt}"
+            self._record_attempt_artifacts(
+                attempt_dir=attempt_dir,
+                prompt=prompt,
+                log=agent_result.stdout,
+                feedback=new_eval.summary,
+                diff=diff_text,
+                rendered_log=rendered_log,
+            )
+
+        cov_str = (
+            f"{new_eval.coverage_summary['lines']['percent']:.1f}%"
+            if new_eval.coverage_summary
+            else "N/A"
+        )
+        is_conv = self.strategy.is_converged(
+            new_eval, min_coverage=self.config.min_coverage
+        )
+        logger.info(
+            "Attempt %d completed in %.1fs: %d/%d tests passed, "
+            "line coverage %s (converged: %s)",
+            attempt,
+            agent_result.duration_s,
+            new_eval.successes_count,
+            new_eval.tests_count,
+            cov_str,
+            is_conv,
+        )
+        return new_eval, is_conv
+
+    def _update_checkpoint(
+        self,
+        workspace_dir: Path,
+        eval_result: EvaluationResult,
+        attempt: int,
+        last_checkpoint: str,
+        last_passing_checkpoint: str,
+        last_passed_eval: EvaluationResult | None,
+    ) -> tuple[str, str, EvaluationResult | None]:
+        """Update git checkpoints based on whether current attempt passed or failed."""
+        cov_str = (
+            f"{eval_result.coverage_summary['lines']['percent']:.1f}%"
+            if eval_result.coverage_summary
+            else "N/A"
+        )
+
+        if not eval_result.passed:
+            if self.revert_on_failure:
+                logger.info(
+                    "Rolling back workspace to checkpoint before attempt %d",
+                    attempt,
+                )
+                WorkspaceManager.revert_to_checkpoint(workspace_dir, last_checkpoint)
+                return last_checkpoint, last_passing_checkpoint, last_passed_eval
+
+            new_checkpoint = WorkspaceManager.create_checkpoint(
+                workspace_dir, f"testgen: attempt {attempt} failed"
+            )
+            return new_checkpoint, last_passing_checkpoint, last_passed_eval
+
+        new_passing_checkpoint = WorkspaceManager.create_checkpoint(
+            workspace_dir,
+            f"testgen: attempt {attempt} passed (coverage {cov_str})",
+        )
+        return (
+            new_passing_checkpoint,
+            new_passing_checkpoint,
+            eval_result,
+        )
+
+    def _handle_exhaustion(
+        self,
+        workspace_dir: Path,
+        eval_result: EvaluationResult,
+        last_passed_eval: EvaluationResult | None,
+        last_passing_checkpoint: str,
+        telemetry: TelemetryCollector,
+        art_dir: Path | None,
+    ) -> TestGenRunResult:
+        """Handle run completion when attempt budget has been exhausted."""
+        effective_eval = (
+            last_passed_eval
+            if (last_passed_eval is not None and not eval_result.passed)
+            else eval_result
+        )
+
+        if last_passed_eval is not None and not eval_result.passed:
+            logger.info("Restoring workspace to last passing checkpoint")
+            WorkspaceManager.revert_to_checkpoint(
+                workspace_dir, last_passing_checkpoint
+            )
+
+        final_cov_str = (
+            f"{effective_eval.coverage_summary['lines']['percent']:.1f}%"
+            if effective_eval.coverage_summary
+            else "N/A"
+        )
+        all_passed = effective_eval.passed and effective_eval.tests_count > 0
+
+        if all_passed:
+            logger.info(
+                "All %d test(s) passed across %d attempts (line coverage: %s). "
+                "Completed with success.",
+                effective_eval.tests_count,
+                self.config.attempts,
+                final_cov_str,
+            )
+        else:
+            logger.error(
+                "Exhausted all %d attempts without a valid passing test suite. "
+                "Failures: %d, Errors: %d, Compiler Errors: %d",
+                self.config.attempts,
+                effective_eval.failures_count,
+                effective_eval.errors_count,
+                len(effective_eval.compiler_errors),
+            )
+
+        return self._finalize_run(
+            success=all_passed,
+            iterations=self.config.attempts,
+            eval_result=effective_eval,
+            telemetry=telemetry,
+            art_dir=art_dir,
+            workspace_dir=workspace_dir,
+        )
+
+    def _finalize_run(
+        self,
+        success: bool,
+        iterations: int,
+        eval_result: EvaluationResult,
+        telemetry: TelemetryCollector,
+        art_dir: Path | None,
+        workspace_dir: Path,
+    ) -> TestGenRunResult:
+        """Finalize run result, serialize summary.json and coverage.json."""
+        session_telemetry = telemetry.finalize(
+            final_eval=eval_result,
+            success=success,
+            iterations=iterations,
+        )
+        metrics_dict = session_telemetry.to_dict()
+
+        run_res = TestGenRunResult(
+            success=success,
+            strategy_name=self.strategy.name,
+            iterations=iterations,
+            final_evaluation=eval_result,
+            artifacts_dir=art_dir or workspace_dir,
+            metrics=metrics_dict,
+        )
+
+        if art_dir:
+            self._record_final_summary(
+                artifacts_dir=art_dir,
+                success=success,
+                iterations=iterations,
+                final_result=run_res,
+            )
+        return run_res
 
     def _record_attempt_artifacts(
         self,
@@ -89,317 +438,3 @@ class ConvergenceLoop:
             )
         except Exception as e:
             logger.warning("Failed to write final summary to %s: %s", artifacts_dir, e)
-
-    def run(
-        self,
-        workspace_dir: Path,
-        initial_assets: Path | None = None,
-        artifacts_dir: Path | None = None,
-    ) -> TestGenRunResult:
-        workspace_dir = workspace_dir.resolve()
-        target_art_dir = artifacts_dir or self.artifacts_dir
-        art_dir = target_art_dir.resolve() if target_art_dir is not None else None
-
-        if art_dir is not None:
-            with redirect_streams(art_dir / "testinfra.log"):
-                return self._run_loop(workspace_dir, initial_assets, art_dir)
-        else:
-            return self._run_loop(workspace_dir, initial_assets, None)
-
-    def _run_loop(
-        self,
-        workspace_dir: Path,
-        initial_assets: Path | None,
-        art_dir: Path | None,
-    ) -> TestGenRunResult:
-        logger.info(
-            "Starting test generation loop on %s with strategy '%s' (attempts=%d)",
-            workspace_dir,
-            self.strategy.name,
-            self.config.attempts,
-        )
-
-        # 1. Initialize git baseline
-        WorkspaceManager.init_git(workspace_dir)
-        WorkspaceManager.create_checkpoint(workspace_dir, "testgen: baseline")
-
-        # 2. Setup test harness and scaffold assets
-        self.strategy.setup_workspace(
-            workspace_dir,
-            initial_assets=initial_assets,
-            timeout_s=self.config.timeout_s,
-        )
-        checkpoint_before_attempts = WorkspaceManager.create_checkpoint(
-            workspace_dir, "testgen: harness setup"
-        )
-
-        # 3. Initial evaluation
-        collect_cov = (
-            self.config.collect_coverage or self.config.min_coverage is not None
-        )
-        eval_result = self.strategy.evaluate(
-            workspace_dir,
-            timeout_s=self.config.timeout_s,
-            collect_coverage=collect_cov,
-        )
-        if self.strategy.is_converged(
-            eval_result, min_coverage=self.config.min_coverage
-        ):
-            logger.info("Tests already converged after initial setup.")
-            run_res = TestGenRunResult(
-                success=True,
-                strategy_name=self.strategy.name,
-                iterations=0,
-                final_evaluation=eval_result,
-                artifacts_dir=art_dir or workspace_dir,
-            )
-            if art_dir:
-                self._record_final_summary(art_dir, True, 0, run_res)
-            return run_res
-
-        last_checkpoint = checkpoint_before_attempts
-        last_passing_checkpoint = checkpoint_before_attempts
-        last_passed_eval: EvaluationResult | None = None
-
-        # Cumulative metrics across attempts
-        total_input_tokens = 0
-        total_output_tokens = 0
-        total_tokens = 0
-        peak_context_tokens = 0
-        total_cached_read_tokens = 0
-        total_cached_write_tokens = 0
-        total_reasoning_tokens = 0
-        total_agent_steps = 0
-        any_compaction_invoked = False
-        total_cost_usd = 0.0
-        total_tool_calls_count = 0
-        tool_calls_breakdown: dict[str, int] = {}
-        total_duration_s = 0.0
-
-        # 4. Iterative refinement loop
-        for attempt in range(1, self.config.attempts + 1):
-            logger.info(
-                "Beginning test generation attempt %d/%d",
-                attempt,
-                self.config.attempts,
-            )
-            prompt = self.strategy.build_prompt(
-                workspace_dir,
-                eval_result,
-                attempt,
-                min_coverage=self.config.min_coverage,
-            )
-
-            agent_result = self.agent.run(
-                workspace_dir=workspace_dir,
-                prompt=prompt,
-                timeout_s=self.config.timeout_s,
-            )
-
-            # Accumulate attempt metrics
-            rendered_log, attempt_metrics = self.agent.parse_trajectory(
-                agent_result.stdout
-            )
-            total_input_tokens += attempt_metrics.input_tokens
-            total_output_tokens += attempt_metrics.output_tokens
-            total_tokens += attempt_metrics.total_tokens
-            peak_context_tokens = max(
-                peak_context_tokens, attempt_metrics.peak_context_tokens
-            )
-            total_cached_read_tokens += attempt_metrics.cached_read_tokens
-            total_cached_write_tokens += attempt_metrics.cached_write_tokens
-            total_reasoning_tokens += attempt_metrics.reasoning_tokens
-            total_agent_steps += attempt_metrics.agent_steps_count
-            if attempt_metrics.compaction_invoked:
-                any_compaction_invoked = True
-            total_cost_usd += attempt_metrics.cost_usd
-            total_tool_calls_count += attempt_metrics.tool_calls_count
-            for t_name, t_cnt in attempt_metrics.tool_calls_breakdown.items():
-                tool_calls_breakdown[t_name] = (
-                    tool_calls_breakdown.get(t_name, 0) + t_cnt
-                )
-            total_duration_s += agent_result.duration_s
-
-            if not agent_result.success:
-                logger.warning(
-                    "Agent execution failed on attempt %d: %s",
-                    attempt,
-                    agent_result.error_message,
-                )
-
-            eval_result = self.strategy.evaluate(
-                workspace_dir,
-                timeout_s=self.config.timeout_s,
-                collect_coverage=collect_cov,
-            )
-
-            diff_text = WorkspaceManager.get_diff(
-                workspace_dir, checkpoint_before_attempts
-            )
-
-            if art_dir:
-                attempt_dir = art_dir / "attempts" / f"attempt_{attempt}"
-                self._record_attempt_artifacts(
-                    attempt_dir=attempt_dir,
-                    prompt=prompt,
-                    log=agent_result.stdout,
-                    feedback=eval_result.summary,
-                    diff=diff_text,
-                    rendered_log=rendered_log,
-                )
-
-            cov_str = (
-                f"{eval_result.coverage_summary['lines']['percent']:.1f}%"
-                if eval_result.coverage_summary
-                else "N/A"
-            )
-            is_conv = self.strategy.is_converged(
-                eval_result, min_coverage=self.config.min_coverage
-            )
-            logger.info(
-                "Attempt %d completed in %.1fs: %d/%d tests passed, "
-                "line coverage %s (converged: %s)",
-                attempt,
-                agent_result.duration_s,
-                eval_result.successes_count,
-                eval_result.tests_count,
-                cov_str,
-                is_conv,
-            )
-
-            cumulative_metrics = {
-                "total_tokens": total_tokens,
-                "input_tokens": total_input_tokens,
-                "output_tokens": total_output_tokens,
-                "peak_context_tokens": peak_context_tokens,
-                "cached_read_tokens": total_cached_read_tokens,
-                "cached_write_tokens": total_cached_write_tokens,
-                "reasoning_tokens": total_reasoning_tokens,
-                "agent_steps_count": total_agent_steps,
-                "compaction_invoked": any_compaction_invoked,
-                "cost_usd": total_cost_usd,
-                "tool_calls_count": total_tool_calls_count,
-                "tool_calls_breakdown": tool_calls_breakdown,
-                "duration_s": total_duration_s,
-            }
-
-            if is_conv:
-                logger.info("Test suite converged on attempt %d!", attempt)
-                WorkspaceManager.create_checkpoint(
-                    workspace_dir, f"testgen: attempt {attempt} converged"
-                )
-                run_res = TestGenRunResult(
-                    success=True,
-                    strategy_name=self.strategy.name,
-                    iterations=attempt,
-                    final_evaluation=eval_result,
-                    artifacts_dir=art_dir or workspace_dir,
-                    metrics=cumulative_metrics,
-                )
-                if art_dir:
-                    self._record_final_summary(art_dir, True, attempt, run_res)
-                return run_res
-
-            logger.warning(
-                "Attempt %d did not converge. Failures: %d, Errors: %d, "
-                "Compiler Errors: %d",
-                attempt,
-                eval_result.failures_count,
-                eval_result.errors_count,
-                len(eval_result.compiler_errors),
-            )
-
-            if not eval_result.passed:
-                if self.revert_on_failure:
-                    logger.info(
-                        "Rolling back workspace to checkpoint before attempt %d",
-                        attempt,
-                    )
-                    WorkspaceManager.revert_to_checkpoint(
-                        workspace_dir, last_checkpoint
-                    )
-                else:
-                    last_checkpoint = WorkspaceManager.create_checkpoint(
-                        workspace_dir, f"testgen: attempt {attempt} failed"
-                    )
-            else:
-                last_passed_eval = eval_result
-                last_passing_checkpoint = WorkspaceManager.create_checkpoint(
-                    workspace_dir,
-                    f"testgen: attempt {attempt} passed (coverage {cov_str})",
-                )
-                last_checkpoint = last_passing_checkpoint
-
-        effective_eval = (
-            last_passed_eval
-            if (last_passed_eval is not None and not eval_result.passed)
-            else eval_result
-        )
-
-        if last_passed_eval is not None and not eval_result.passed:
-            logger.info("Restoring workspace to last passing checkpoint")
-            WorkspaceManager.revert_to_checkpoint(
-                workspace_dir, last_passing_checkpoint
-            )
-
-        final_cov_str = (
-            f"{effective_eval.coverage_summary['lines']['percent']:.1f}%"
-            if effective_eval.coverage_summary
-            else "N/A"
-        )
-        cumulative_metrics = {
-            "total_tokens": total_tokens,
-            "input_tokens": total_input_tokens,
-            "output_tokens": total_output_tokens,
-            "peak_context_tokens": peak_context_tokens,
-            "cached_read_tokens": total_cached_read_tokens,
-            "cached_write_tokens": total_cached_write_tokens,
-            "reasoning_tokens": total_reasoning_tokens,
-            "agent_steps_count": total_agent_steps,
-            "compaction_invoked": any_compaction_invoked,
-            "cost_usd": total_cost_usd,
-            "tool_calls_count": total_tool_calls_count,
-            "tool_calls_breakdown": tool_calls_breakdown,
-            "duration_s": total_duration_s,
-        }
-        # Check if test suite is passing even if min_coverage threshold was not reached
-        all_passed = effective_eval.passed and effective_eval.tests_count > 0
-        if all_passed:
-            logger.info(
-                "All %d test(s) passed across %d attempts (line coverage: %s). "
-                "Completed with success.",
-                effective_eval.tests_count,
-                self.config.attempts,
-                final_cov_str,
-            )
-            run_res = TestGenRunResult(
-                success=True,
-                strategy_name=self.strategy.name,
-                iterations=self.config.attempts,
-                final_evaluation=effective_eval,
-                artifacts_dir=art_dir or workspace_dir,
-                metrics=cumulative_metrics,
-            )
-            if art_dir:
-                self._record_final_summary(art_dir, True, self.config.attempts, run_res)
-            return run_res
-
-        logger.error(
-            "Exhausted all %d attempts without a valid passing test suite. "
-            "Failures: %d, Errors: %d, Compiler Errors: %d",
-            self.config.attempts,
-            effective_eval.failures_count,
-            effective_eval.errors_count,
-            len(effective_eval.compiler_errors),
-        )
-        run_res = TestGenRunResult(
-            success=False,
-            strategy_name=self.strategy.name,
-            iterations=self.config.attempts,
-            final_evaluation=effective_eval,
-            artifacts_dir=art_dir or workspace_dir,
-            metrics=cumulative_metrics,
-        )
-        if art_dir:
-            self._record_final_summary(art_dir, False, self.config.attempts, run_res)
-        return run_res
