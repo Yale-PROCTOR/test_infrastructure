@@ -311,3 +311,31 @@ def test_convergence_loop_telemetry_and_efficiency_summary(
     assert summary_data["efficiency"]["first_attempt_converged"] is True
     assert summary_data["tests_count"] == 10
     assert summary_data["coverage_percent"] == 95.0
+
+
+def test_convergence_loop_zero_attempts_baseline(tmp_path: Path) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    eval_pass = EvaluationResult(
+        passed=True,
+        tests_count=5,
+        successes_count=5,
+        coverage_percent=90.0,
+    )
+    strategy = MockStrategy([eval_pass])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=0, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+
+    res = loop.run(workspace_dir)
+    assert res.success is True
+    assert res.iterations == 0
+    assert len(agent.invocations) == 0
+    assert strategy.setup_called is True
+    assert (artifacts_dir / "summary.json").exists()
