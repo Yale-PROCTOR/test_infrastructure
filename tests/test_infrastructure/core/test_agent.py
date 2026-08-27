@@ -32,7 +32,6 @@ def test_opencode_agent_build_command(tmp_path: Path) -> None:
     agent = OpenCodeAgent(
         binary="opencode",
         model="model",
-        auto_approve=True,
     )
     cmd = agent.build_command("Generate test harness")
     assert cmd == [
@@ -59,18 +58,27 @@ def test_opencode_agent_build_command(tmp_path: Path) -> None:
     ]
 
 
+def test_ensure_opencode_config(tmp_path: Path) -> None:
+    from test_infrastructure.core.agent import _ensure_opencode_config
+
+    _ensure_opencode_config(tmp_path)
+    config_file = tmp_path / "opencode.json"
+    assert config_file.exists()
+    content = config_file.read_text(encoding="utf-8")
+    assert '"/tmp/**": "allow"' in content
+    assert '"*": "deny"' in content
+
+
 def test_claude_code_agent_build_command() -> None:
     agent = ClaudeCodeAgent(
         binary="claude",
         model="claude-3-7-sonnet",
-        danger_skip_permissions=True,
     )
     cmd = agent.build_command("Generate test harness")
     assert cmd == [
         "claude",
         "-p",
         "Generate test harness",
-        "--dangerously-skip-permissions",
         "--model",
         "claude-3-7-sonnet",
     ]

@@ -318,6 +318,26 @@ def _run_agent_command(
         )
 
 
+_OPENCODE_SANDBOX_CONFIG = """{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "*": "allow",
+    "external_directory": {
+      "*": "deny",
+      "/tmp/**": "allow"
+    }
+  }
+}
+"""
+
+
+def _ensure_opencode_config(workspace_dir: Path) -> None:
+    config_file = workspace_dir / "opencode.json"
+    dot_config = workspace_dir / ".opencode.json"
+    if not config_file.exists() and not dot_config.exists():
+        config_file.write_text(_OPENCODE_SANDBOX_CONFIG, encoding="utf-8")
+
+
 class OpenCodeAgent:
     """Coding agent driver for OpenCode CLI."""
 
@@ -325,12 +345,10 @@ class OpenCodeAgent:
         self,
         binary: str = "opencode",
         model: str | None = None,
-        auto_approve: bool = True,
         extra_args: list[str] | None = None,
     ) -> None:
         self.binary = binary
         self.model = model
-        self.auto_approve = auto_approve
         self.extra_args = extra_args or []
 
     def build_command(
@@ -350,6 +368,7 @@ class OpenCodeAgent:
         prompt: str,
         timeout_s: float,
     ) -> AgentExecutionResult:
+        _ensure_opencode_config(workspace_dir)
         cmd = self.build_command(prompt, workspace_dir=workspace_dir)
         return _run_agent_command(cmd, workspace_dir, "OpenCode", timeout_s)
 
@@ -365,18 +384,14 @@ class ClaudeCodeAgent:
         self,
         binary: str = "claude",
         model: str | None = None,
-        danger_skip_permissions: bool = True,
         extra_args: list[str] | None = None,
     ) -> None:
         self.binary = binary
         self.model = model
-        self.danger_skip_permissions = danger_skip_permissions
         self.extra_args = extra_args or []
 
     def build_command(self, prompt: str) -> list[str]:
         cmd = [self.binary, "-p", prompt]
-        if self.danger_skip_permissions:
-            cmd.append("--dangerously-skip-permissions")
         if self.model:
             cmd.extend(["--model", self.model])
         cmd.extend(self.extra_args)

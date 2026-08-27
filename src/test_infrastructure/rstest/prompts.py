@@ -50,7 +50,10 @@ def _build_boundaries(
 {coverage_line}
 - **READ-ONLY SOURCE**: Source code in `src/` and `Cargo.toml` is strictly read-only. Do NOT modify any files in `src/` or edit `Cargo.toml`.
 - **WRITE SCOPE**: You are ONLY permitted to create and edit files inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, or test helper files).
-- **ISOLATION**: Work strictly within this project directory. Do NOT search, grep, or create files outside the project root (such as in `/tmp`). All test, debug, and helper code must stay in `./tests/`.
+- **ISOLATION & SANDBOX**: Work strictly within this project directory.
+  - You may use `/tmp` for temporary scratch files or bash output redirection.
+  - All other external directories are strictly forbidden and blocked by sandbox policies.
+  - All permanent test suites, JSON test vectors, and harnesses must be created in `./tests/`.
 - **AUTONOMY**: You are running non-interactively. DO NOT ask questions, DO NOT request user confirmation, and DO NOT ask 'Shall I proceed?'. Directly implement all changes by writing the files before finishing your turn.
 """
 
@@ -85,9 +88,11 @@ def _build_bin_instructions(crate_name: str) -> str:
     return f"""## Project Type: Executable (`bin`)
 
 1. Inspect the CLI behavior and source code in `src/` (such as `src/main.rs`).
-2. Author JSON test vectors in `tests/test_vectors/*.json` specifying `argv`, `stdin`, `stdout`, `stderr`, and `rc`.
-3. Ensure `tests/int_tests.rs` runs correctly with `cargo nextest run`.
-4. **In-Tree Debugging**: If you need to inspect binary behavior, run the binary directly (e.g. `cargo run --bin {crate_name} -- ...`) or run `cargo nextest run --test int_tests <test_name> --nocapture`.
+2. **Initial Test Vectors Setup**: The proc macro `#[files("tests/test_vectors/**/*.json")]` requires at least one `.json` vector file in `tests/test_vectors/` to compile. Start by creating initial JSON test vectors in `tests/test_vectors/*.json` (e.g. `01_help.json`, `02_no_args.json`) or author direct `#[test]` functions in `tests/int_tests.rs`.
+3. Author JSON test vectors in `tests/test_vectors/*.json` specifying `argv`, `stdin`, `stdout`, `stderr`, and `rc`.
+4. Ensure `tests/int_tests.rs` runs correctly with `cargo nextest run`.
+5. **In-Tree Debugging**: If you need to inspect binary behavior, run the binary directly (e.g. `cargo run --bin {crate_name} -- ...`) or run `cargo nextest run --test int_tests <test_name> --nocapture`.
+6. **Direct Unit Tests (`#[test]`)**: You can also author direct Rust `#[test]` functions inside `tests/int_tests.rs` calling exported crate functions to reach target coverage quickly.
 
 {schema_section}"""
 
