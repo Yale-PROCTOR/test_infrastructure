@@ -152,3 +152,29 @@ def test_render_and_extract_trajectory() -> None:
     assert metrics.cost_usd == 0.005
     assert metrics.tool_calls_count == 1
     assert metrics.tool_calls_breakdown == {"bash": 1}
+
+
+def test_render_and_extract_trajectory_with_errors_and_edits() -> None:
+    from test_infrastructure.core.agent import render_and_extract_trajectory
+
+    sample_jsonl = (
+        '{"type": "tool_use", "part": {"type": "tool", "tool": "edit", '
+        '"state": {"status": "completed", "input": {"filePath": "tests/int_tests.rs"}, '
+        '"time": {"start": 1000, "end": 2500}}}}\n'
+        '{"type": "tool_use", "part": {"type": "tool", "tool": "bash", '
+        '"state": {"status": "error", "error": "command failed", '
+        '"input": {"command": "bad_cmd"}, '
+        '"time": {"start": 3000, "end": 3500}}}}\n'
+        '{"type": "compact", "part": {"type": "compact"}}\n'
+        '{"type": "step_finish", "part": {"type": "step-finish", '
+        '"tokens": {"total": 1200, "input": 1000, "output": 200}}}\n'
+    )
+
+    rendered, metrics = render_and_extract_trajectory(sample_jsonl)
+    assert metrics.tool_calls_count == 2
+    assert metrics.tool_calls_breakdown == {"edit": 1, "bash": 1}
+    assert metrics.tool_errors_count == 1
+    assert metrics.tool_time_s == 2.0  # (1500ms + 500ms) = 2.0s
+    assert metrics.files_modified == ["tests/int_tests.rs"]
+    assert metrics.compaction_invoked is True
+    assert metrics.peak_context_tokens == 1200

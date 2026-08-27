@@ -9,7 +9,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
+
+from test_infrastructure.core.telemetry import AttemptTelemetry
 
 logger = logging.getLogger(__name__)
 
@@ -17,27 +19,11 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _MAX_NOTES = 3
 _NOTE_LENGTH = 200
 
-
-class AgentMetrics(BaseModel):
-    model_config = ConfigDict(frozen=True)
-    __test__ = False
-
-    total_tokens: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    peak_context_tokens: int = 0
-    cached_read_tokens: int = 0
-    cached_write_tokens: int = 0
-    reasoning_tokens: int = 0
-    agent_steps_count: int = 0
-    compaction_invoked: bool = False
-    cost_usd: float = 0.0
-    tool_calls_count: int = 0
-    tool_calls_breakdown: dict[str, int] = Field(default_factory=dict)
+AgentMetrics = AttemptTelemetry
 
 
-def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
-    """Parse raw agent output (JSONL or plain text) into a rendered log and metrics."""
+def render_and_extract_trajectory(output: str) -> tuple[str, AttemptTelemetry]:
+    """Parse raw agent output into a rendered log and telemetry."""
     rendered_parts: list[str] = []
     total_input_tokens = 0
     total_output_tokens = 0
@@ -50,6 +36,9 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
     compaction_invoked = False
     total_cost = 0.0
     tool_counts: dict[str, int] = {}
+    tool_errors_count = 0
+    tool_time_s = 0.0
+    files_modified: set[str] = set()
     is_jsonl = False
 
     for line in output.splitlines():
@@ -83,6 +72,30 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
             state = part.get("state", {})
             tool_input = state.get("input", {}) if isinstance(state, dict) else {}
             tool_output = state.get("output", "") if isinstance(state, dict) else ""
+
+            if isinstance(state, dict):
+                if state.get("status") == "error" or state.get("error"):
+                    tool_errors_count += 1
+                time_info = state.get("time", {})
+                if isinstance(time_info, dict):
+                    t_start = time_info.get("start")
+                    t_end = time_info.get("end")
+                    if isinstance(t_start, (int, float)) and isinstance(
+                        t_end, (int, float)
+                    ):
+                        tool_time_s += max(0.0, (t_end - t_start) / 1000.0)
+
+            if tool_name in ("write", "edit", "create", "replace") and isinstance(
+                tool_input, dict
+            ):
+                fpath = (
+                    tool_input.get("filePath")
+                    or tool_input.get("path")
+                    or tool_input.get("file")
+                    or tool_input.get("TargetFile")
+                )
+                if fpath:
+                    files_modified.add(str(fpath))
 
             rendered_parts.append(f"\n[Tool Call: {tool_name}]")
             if isinstance(tool_input, dict) and tool_input:
@@ -145,7 +158,7 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
     else:
         rendered_text = output
 
-    metrics = AgentMetrics(
+    metrics = AttemptTelemetry(
         total_tokens=total_tokens,
         input_tokens=total_input_tokens,
         output_tokens=total_output_tokens,
@@ -158,6 +171,9 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
         cost_usd=total_cost,
         tool_calls_count=sum(tool_counts.values()),
         tool_calls_breakdown=tool_counts,
+        tool_errors_count=tool_errors_count,
+        tool_time_s=round(tool_time_s, 3),
+        files_modified=sorted(files_modified),
     )
     return rendered_text, metrics
 
