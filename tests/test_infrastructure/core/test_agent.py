@@ -129,7 +129,8 @@ def test_render_and_extract_trajectory() -> None:
         '"state": {"status": "completed", "input": {"command": "cargo test"}, '
         '"output": "test result: ok"}}}\n'
         '{"type": "step_finish", "part": {"type": "step-finish", '
-        '"tokens": {"total": 500, "input": 450, "output": 50}, "cost": 0.005}}\n'
+        '"tokens": {"total": 500, "input": 450, "output": 50, "reasoning": 10, '
+        '"cache": {"read": 200, "write": 0}}, "cost": 0.005}}\n'
     )
 
     rendered, metrics = render_and_extract_trajectory(sample_jsonl)
@@ -143,6 +144,11 @@ def test_render_and_extract_trajectory() -> None:
     assert metrics.total_tokens == 500
     assert metrics.input_tokens == 450
     assert metrics.output_tokens == 50
+    assert metrics.peak_context_tokens == 500
+    assert metrics.cached_read_tokens == 200
+    assert metrics.reasoning_tokens == 10
+    assert metrics.agent_steps_count == 1
+    assert metrics.compaction_invoked is False
     assert metrics.cost_usd == 0.005
     assert metrics.tool_calls_count == 1
     assert metrics.tool_calls_breakdown == {"bash": 1}

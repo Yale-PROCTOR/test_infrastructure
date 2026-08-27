@@ -196,9 +196,12 @@ def run_stage(
         )
 
     usage_summary = UsageSummary(
-        calls=run_result.metrics.get("tool_calls_count", 0),
+        calls=run_result.metrics.get("agent_steps_count")
+        or run_result.metrics.get("tool_calls_count", 0),
         input_tokens=run_result.metrics.get("input_tokens", 0),
+        cached_input_tokens=run_result.metrics.get("cached_read_tokens", 0),
         output_tokens=run_result.metrics.get("output_tokens", 0),
+        reasoning_tokens=run_result.metrics.get("reasoning_tokens"),
         cost_usd=run_result.metrics.get("cost_usd"),
     )
     models_info = (

@@ -165,6 +165,12 @@ class ConvergenceLoop:
         total_input_tokens = 0
         total_output_tokens = 0
         total_tokens = 0
+        peak_context_tokens = 0
+        total_cached_read_tokens = 0
+        total_cached_write_tokens = 0
+        total_reasoning_tokens = 0
+        total_agent_steps = 0
+        any_compaction_invoked = False
         total_cost_usd = 0.0
         total_tool_calls_count = 0
         tool_calls_breakdown: dict[str, int] = {}
@@ -197,6 +203,15 @@ class ConvergenceLoop:
             total_input_tokens += attempt_metrics.input_tokens
             total_output_tokens += attempt_metrics.output_tokens
             total_tokens += attempt_metrics.total_tokens
+            peak_context_tokens = max(
+                peak_context_tokens, attempt_metrics.peak_context_tokens
+            )
+            total_cached_read_tokens += attempt_metrics.cached_read_tokens
+            total_cached_write_tokens += attempt_metrics.cached_write_tokens
+            total_reasoning_tokens += attempt_metrics.reasoning_tokens
+            total_agent_steps += attempt_metrics.agent_steps_count
+            if attempt_metrics.compaction_invoked:
+                any_compaction_invoked = True
             total_cost_usd += attempt_metrics.cost_usd
             total_tool_calls_count += attempt_metrics.tool_calls_count
             for t_name, t_cnt in attempt_metrics.tool_calls_breakdown.items():
@@ -256,6 +271,12 @@ class ConvergenceLoop:
                 "total_tokens": total_tokens,
                 "input_tokens": total_input_tokens,
                 "output_tokens": total_output_tokens,
+                "peak_context_tokens": peak_context_tokens,
+                "cached_read_tokens": total_cached_read_tokens,
+                "cached_write_tokens": total_cached_write_tokens,
+                "reasoning_tokens": total_reasoning_tokens,
+                "agent_steps_count": total_agent_steps,
+                "compaction_invoked": any_compaction_invoked,
                 "cost_usd": total_cost_usd,
                 "tool_calls_count": total_tool_calls_count,
                 "tool_calls_breakdown": tool_calls_breakdown,
@@ -330,6 +351,12 @@ class ConvergenceLoop:
             "total_tokens": total_tokens,
             "input_tokens": total_input_tokens,
             "output_tokens": total_output_tokens,
+            "peak_context_tokens": peak_context_tokens,
+            "cached_read_tokens": total_cached_read_tokens,
+            "cached_write_tokens": total_cached_write_tokens,
+            "reasoning_tokens": total_reasoning_tokens,
+            "agent_steps_count": total_agent_steps,
+            "compaction_invoked": any_compaction_invoked,
             "cost_usd": total_cost_usd,
             "tool_calls_count": total_tool_calls_count,
             "tool_calls_breakdown": tool_calls_breakdown,

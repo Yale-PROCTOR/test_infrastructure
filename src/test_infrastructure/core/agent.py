@@ -25,6 +25,12 @@ class AgentMetrics(BaseModel):
     total_tokens: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    peak_context_tokens: int = 0
+    cached_read_tokens: int = 0
+    cached_write_tokens: int = 0
+    reasoning_tokens: int = 0
+    agent_steps_count: int = 0
+    compaction_invoked: bool = False
     cost_usd: float = 0.0
     tool_calls_count: int = 0
     tool_calls_breakdown: dict[str, int] = Field(default_factory=dict)
@@ -36,6 +42,12 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
     total_input_tokens = 0
     total_output_tokens = 0
     total_tokens = 0
+    peak_context_tokens = 0
+    cached_read_tokens = 0
+    cached_write_tokens = 0
+    reasoning_tokens = 0
+    agent_steps_count = 0
+    compaction_invoked = False
     total_cost = 0.0
     tool_counts: dict[str, int] = {}
     is_jsonl = False
@@ -58,6 +70,12 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
         part = event.get("part", {})
         if not isinstance(part, dict):
             part = {}
+
+        if event_type in ("compact", "compaction") or part.get("type") in (
+            "compact",
+            "compaction",
+        ):
+            compaction_invoked = True
 
         if event_type == "tool_use" or part.get("type") == "tool":
             tool_name = str(part.get("tool") or "tool")
@@ -85,11 +103,19 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
                 rendered_parts.append(f"\n[Assistant]:\n{text}")
 
         elif event_type == "step_finish" or part.get("type") == "step-finish":
+            agent_steps_count += 1
             tokens = part.get("tokens", {})
             if isinstance(tokens, dict):
                 total_input_tokens += tokens.get("input", 0)
                 total_output_tokens += tokens.get("output", 0)
-                total_tokens += tokens.get("total", 0)
+                step_total = tokens.get("total", 0)
+                total_tokens += step_total
+                peak_context_tokens = max(peak_context_tokens, step_total)
+                reasoning_tokens += tokens.get("reasoning", 0)
+                cache = tokens.get("cache", {})
+                if isinstance(cache, dict):
+                    cached_read_tokens += cache.get("read", 0)
+                    cached_write_tokens += cache.get("write", 0)
             total_cost += float(part.get("cost", 0.0) or 0.0)
 
     if is_jsonl:
@@ -101,10 +127,16 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
                 f"  - Total Tool Calls: {sum(tool_counts.values())} "
                 f"({tools_summary or 'none'})"
             ),
+            f"  - Agent Steps: {agent_steps_count}",
             (
                 f"  - Tokens: total={total_tokens}, input={total_input_tokens}, "
-                f"output={total_output_tokens}"
+                f"output={total_output_tokens}, peak_context={peak_context_tokens}"
             ),
+            (
+                f"  - Cache: read={cached_read_tokens}, write={cached_write_tokens}, "
+                f"reasoning={reasoning_tokens}"
+            ),
+            f"  - Compaction: {'yes' if compaction_invoked else 'no'}",
             f"  - Cost USD: ${total_cost:.4f}",
             "=" * 80,
             "",
@@ -117,6 +149,12 @@ def render_and_extract_trajectory(output: str) -> tuple[str, AgentMetrics]:
         total_tokens=total_tokens,
         input_tokens=total_input_tokens,
         output_tokens=total_output_tokens,
+        peak_context_tokens=peak_context_tokens,
+        cached_read_tokens=cached_read_tokens,
+        cached_write_tokens=cached_write_tokens,
+        reasoning_tokens=reasoning_tokens,
+        agent_steps_count=agent_steps_count,
+        compaction_invoked=compaction_invoked,
         cost_usd=total_cost,
         tool_calls_count=sum(tool_counts.values()),
         tool_calls_breakdown=tool_counts,
