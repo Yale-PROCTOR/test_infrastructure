@@ -84,6 +84,8 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
     assert stage_out.status == "success"
     assert stage_out.metrics.get("tests_count") == 3
     assert stage_out.metrics.get("passed") is True
+    assert "efficiency" in stage_out.metrics
+    assert stage_out.usage is not None
     assert (out_proj / "Cargo.toml").exists()
 
 
