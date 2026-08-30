@@ -72,3 +72,32 @@ def test_cando2_strategy_build_prompt(tmp_path: Path) -> None:
     eval_res = EvaluationResult(passed=False, tests_count=1, failures_count=1)
     prompt = strategy.build_prompt(tmp_path, eval_res, attempt=1)
     assert "Task: Author and Validate Rust Tests via cando2" in prompt
+
+
+def test_cando2_strategy_coverage_and_convergence(tmp_path: Path, monkeypatch) -> None:
+    strategy = Cando2Strategy()
+
+    mock_run_result = Cando2RunResult(
+        tests=2,
+        successes=2,
+        coverage_percent=85.5,
+        coverage_summary={"lines": {"percent": 85.5}},
+    )
+    monkeypatch.setattr(
+        strategy._runner, "run_tests", lambda *args, **kwargs: mock_run_result
+    )
+
+    eval_res = strategy.evaluate(tmp_path, timeout_s=10.0, collect_coverage=True)
+    assert eval_res.passed is True
+    assert eval_res.coverage_percent == 85.5
+    assert eval_res.coverage_summary == {"lines": {"percent": 85.5}}
+
+    assert strategy.is_converged(eval_res, min_coverage=80.0) is True
+    assert strategy.is_converged(eval_res, min_coverage=90.0) is False
+    assert strategy.is_converged(eval_res, min_coverage=None) is True
+
+    # No coverage collected when threshold specified
+    eval_no_cov = EvaluationResult(
+        passed=True, tests_count=2, successes_count=2, coverage_percent=None
+    )
+    assert strategy.is_converged(eval_no_cov, min_coverage=80.0) is False

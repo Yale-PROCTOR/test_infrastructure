@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from test_infrastructure.core.coverage import CoverageSummary
+
 Cando2ProjectKind = Literal["bin", "lib"]
 
 
@@ -32,6 +34,8 @@ class Cando2RunResult(BaseModel):
     incorrect_testcases: list[Cando2TestCaseFailure] = Field(default_factory=list)
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
+    coverage: CoverageSummary | None = None
+    coverage_percent: float | None = None
     coverage_summary: dict[str, Any] | None = None
 
     @property
@@ -68,4 +72,6 @@ class Cando2RunResult(BaseModel):
                     lines.append(f"    Diff: {tc.diff}")
                 if tc.test_vector_path:
                     lines.append(f"    Vector file: {tc.test_vector_path}")
+        if self.coverage:
+            lines.append(f"\n{self.coverage.format_readable()}")
         return "\n".join(lines)

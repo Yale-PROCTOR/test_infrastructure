@@ -21,6 +21,7 @@ from test_infrastructure.cando2.preparer import (
     detect_project_kind,
     get_local_cando2_path,
 )
+from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
 
 logger = logging.getLogger(__name__)
 
@@ -67,11 +68,15 @@ class Cando2Runner:
         self,
         cando2_path: Path | None = None,
         runner_toolchain: str | None = "1.94.1",
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
     ) -> None:
         self.cando2_path = (
             cando2_path.resolve() if cando2_path else get_local_cando2_path()
         )
         self.runner_toolchain = runner_toolchain
+        self.bin_override = bin_override
+        self.lib_override = lib_override
         self._binrunner_exe: Path | None = None
 
     def _get_runner_env(self, runner_dir: Path | None = None) -> dict[str, str]:
@@ -83,11 +88,87 @@ class Cando2Runner:
         env["CARGO_TARGET_DIR"] = str(shared_target)
         return env
 
+    @staticmethod
+    def _get_llvm_cov_env(cwd: Path) -> dict[str, str] | None:
+        if shutil.which("cargo-llvm-cov") is None:
+            logger.debug("cargo-llvm-cov not found in PATH")
+            return None
+        try:
+            proc = subprocess.run(
+                ["cargo", "llvm-cov", "show-env", "--release", "--sh"],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30.0,
+            )
+            if proc.returncode != 0:
+                logger.debug(
+                    "cargo llvm-cov show-env returned %d: %s",
+                    proc.returncode,
+                    proc.stderr,
+                )
+                return None
+
+            env_vars: dict[str, str] = {}
+            for line in proc.stdout.splitlines():
+                line = line.strip()
+                if line.startswith("export "):
+                    line = line[len("export ") :]
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    if (v.startswith("'") and v.endswith("'")) or (
+                        v.startswith('"') and v.endswith('"')
+                    ):
+                        v = v[1:-1]
+                    env_vars[k.strip()] = v.strip()
+
+            cov_prof_dir = cwd / "target" / "llvm-cov-target"
+            cov_prof_dir.mkdir(parents=True, exist_ok=True)
+            env_vars["LLVM_PROFILE_FILE"] = str(cov_prof_dir / "%p-%16m.profraw")
+            return env_vars
+        except Exception as e:
+            logger.debug("Failed to obtain llvm-cov env: %s", e)
+            return None
+
+    @staticmethod
+    def _collect_coverage(cwd: Path, timeout_s: float) -> CoverageSummary | None:
+        if shutil.which("cargo-llvm-cov") is None:
+            return None
+        try:
+            proc = subprocess.run(
+                [
+                    "cargo",
+                    "llvm-cov",
+                    "report",
+                    "--json",
+                    "--summary-only",
+                    "--release",
+                ],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=timeout_s,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return parse_llvm_cov_json(proc.stdout)
+            logger.debug(
+                "cargo llvm-cov report returned %d: %s",
+                proc.returncode,
+                proc.stderr.strip(),
+            )
+            return None
+        except Exception as e:
+            logger.debug("Failed to collect cando2 coverage: %s", e)
+            return None
+
     def build_project(
         self,
         project_dir: Path,
         target_dir: Path,
         timeout_s: float,
+        extra_env: dict[str, str] | None = None,
     ) -> tuple[bool, list[str], str]:
         """Compiles the candidate project directly into `target_dir`."""
         cmd = [
@@ -101,10 +182,15 @@ class Cando2Runner:
         logger.debug(
             "Building project in %s (--target-dir %s)", project_dir, target_dir
         )
+        build_env = os.environ.copy()
+        if extra_env:
+            build_env.update(extra_env)
+
         try:
             proc = subprocess.run(
                 cmd,
                 cwd=project_dir,
+                env=build_env,
                 check=False,
                 capture_output=True,
                 text=True,
@@ -139,53 +225,67 @@ class Cando2Runner:
                 if not dest.exists() or so_file.stat().st_mtime > dest.stat().st_mtime:
                     shutil.copy2(so_file, dest)
 
-    def build_custom_runner(
-        self,
-        staged_runner_dir: Path,
-        timeout_s: float,
-    ) -> Path:
-        """Compiles the project-specific custom harness runner."""
-        logger.debug("Building custom runner in %s", staged_runner_dir)
+    def build_custom_runner(self, staged_runner: Path, timeout_s: float) -> Path:
+        """Builds the custom library runner from `staged_runner`."""
+        runner_env = self._get_runner_env(staged_runner)
+        cmd = [
+            "cargo",
+            "build",
+            "--release",
+        ]
+        logger.debug("Building custom runner in %s", staged_runner)
         proc = subprocess.run(
-            ["cargo", "build", "--release"],
-            cwd=staged_runner_dir,
+            cmd,
+            cwd=staged_runner,
+            env=runner_env,
             check=False,
             capture_output=True,
             text=True,
             timeout=timeout_s,
-            env=self._get_runner_env(staged_runner_dir),
         )
         if proc.returncode != 0:
-            raise RuntimeError(f"Runner build failed:\n{proc.stderr}")
-
-        cargo_toml = staged_runner_dir / "Cargo.toml"
-        doc = tomlkit.parse(cargo_toml.read_text(encoding="utf-8"))
-        runner_name = str(doc["package"]["name"])
+            raise RuntimeError(f"Custom runner build failed:\n{proc.stderr}")
 
         shared_target = self.cando2_path.resolve() / "target"
-        release_bin = shared_target / "release" / runner_name
+        package_name = self._get_package_name(staged_runner)
+        exe = shared_target / "release" / package_name
+        if not exe.exists():
+            raise FileNotFoundError(f"Custom runner executable not found at {exe}")
+        return exe
 
-        if not release_bin.exists():
-            raise FileNotFoundError(
-                f"Runner binary {release_bin} not found after build"
-            )
-
-        return release_bin
+    @staticmethod
+    def _get_package_name(cargo_dir: Path) -> str:
+        toml_path = cargo_dir / "Cargo.toml"
+        if not toml_path.exists():
+            return cargo_dir.name
+        try:
+            doc = tomlkit.parse(toml_path.read_text(encoding="utf-8"))
+            return str(doc.get("package", {}).get("name", cargo_dir.name))
+        except Exception:
+            return cargo_dir.name
 
     def build_binrunner(self, timeout_s: float) -> Path:
-        """Builds generic cando_binrunner binary from cando2."""
+        """Builds `cando_binrunner` once and returns its path."""
         if self._binrunner_exe and self._binrunner_exe.exists():
             return self._binrunner_exe
 
-        logger.debug("Building cando2 binrunner from %s", self.cando2_path)
+        runner_env = self._get_runner_env()
+        cmd = [
+            "cargo",
+            "build",
+            "--release",
+            "--bin",
+            "cando_binrunner",
+        ]
+        logger.debug("Building cando_binrunner in %s", self.cando2_path)
         proc = subprocess.run(
-            ["cargo", "build", "--release", "--bin", "cando_binrunner"],
+            cmd,
             cwd=self.cando2_path,
+            env=runner_env,
             check=False,
             capture_output=True,
             text=True,
             timeout=timeout_s,
-            env=self._get_runner_env(),
         )
         if proc.returncode != 0:
             raise RuntimeError(f"cando_binrunner build failed:\n{proc.stderr}")
@@ -204,6 +304,8 @@ class Cando2Runner:
         *,
         timeout_s: float,
         collect_coverage: bool = False,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
     ) -> Cando2RunResult:
         cwd = project_dir.resolve()
         layout = Cando2Layout(cwd)
@@ -217,14 +319,61 @@ class Cando2Runner:
 
         test_vectors = sorted(test_vectors_dir.glob("*.json"))
 
-        target_dir = cwd / "target"
-        ok, comp_errs, exec_err = self.build_project(cwd, target_dir, timeout_s)
-        if not ok:
-            return Cando2RunResult(
-                tests=len(test_vectors),
-                compiler_errors=comp_errs,
-                execution_error=exec_err,
+        bin_over = bin_override or self.bin_override
+        lib_over = lib_override or self.lib_override
+
+        cov_env = self._get_llvm_cov_env(cwd) if collect_coverage else None
+        target_dir = (
+            cwd / "target" / "llvm-cov-target" if collect_coverage else cwd / "target"
+        )
+
+        if bin_over is not None:
+            resolved_bin = bin_over.resolve()
+            if not resolved_bin.exists():
+                return Cando2RunResult(
+                    tests=len(test_vectors),
+                    execution_error=f"Override binary not found at {resolved_bin}",
+                )
+            target_release = cwd / "target" / "release"
+            target_release.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(resolved_bin, target_release / "driver")
+            if collect_coverage:
+                cov_release = target_dir / "release"
+                cov_release.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(resolved_bin, cov_release / "driver")
+        elif lib_over is not None:
+            resolved_lib = lib_over.resolve()
+            if not resolved_lib.exists():
+                return Cando2RunResult(
+                    tests=len(test_vectors),
+                    execution_error=f"Override library not found at {resolved_lib}",
+                )
+            target_release = cwd / "target" / "release"
+            target_release.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(resolved_lib, target_release / resolved_lib.name)
+            if collect_coverage:
+                cov_release = target_dir / "release"
+                cov_release.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(resolved_lib, cov_release / resolved_lib.name)
+        else:
+            ok, comp_errs, exec_err = self.build_project(
+                cwd, target_dir, timeout_s, extra_env=cov_env
             )
+            if not ok:
+                return Cando2RunResult(
+                    tests=len(test_vectors),
+                    compiler_errors=comp_errs,
+                    execution_error=exec_err,
+                )
+
+            if collect_coverage:
+                std_release = cwd / "target" / "release"
+                std_release.mkdir(parents=True, exist_ok=True)
+                src_release = target_dir / "release"
+                if src_release.exists():
+                    for item in src_release.iterdir():
+                        if item.is_file():
+                            shutil.copy2(item, std_release / item.name)
 
         try:
             if kind == "lib":
@@ -275,73 +424,101 @@ class Cando2Runner:
             subcommand,
         ]
 
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=cwd,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=overall_timeout,
-            )
-        except subprocess.TimeoutExpired:
-            return self._create_all_error(test_vectors, "Timeout running cando2")
-
-        if not report_path.exists():
-            msg = (
-                f"cando2 {subcommand} runner failed before producing a report "
-                f"(exit code {proc.returncode}).\n"
-                f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
-            )
-            return self._create_all_error(test_vectors, msg)
+        run_env = os.environ.copy()
+        if cov_env:
+            run_env.update(cov_env)
 
         try:
-            report_text = report_path.read_text(encoding="utf-8")
-            report: dict[str, Any] = json.loads(report_text)
-        except Exception as e:
-            return self._create_all_error(
-                test_vectors, f"Could not parse cando2 report: {e}"
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    cwd=cwd,
+                    env=run_env,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=overall_timeout,
+                )
+            except subprocess.TimeoutExpired:
+                return self._create_all_error(test_vectors, "Timeout running cando2")
+
+            if not report_path.exists():
+                msg = (
+                    f"cando2 {subcommand} runner failed before producing a report "
+                    f"(exit code {proc.returncode}).\n"
+                    f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+                )
+                return self._create_all_error(test_vectors, msg)
+
+            try:
+                report_text = report_path.read_text(encoding="utf-8")
+                report: dict[str, Any] = json.loads(report_text)
+            except Exception as e:
+                return self._create_all_error(
+                    test_vectors, f"Could not parse cando2 report: {e}"
+                )
+            finally:
+                if report_path.exists():
+                    report_path.unlink()
+
+            stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
+            incorrect_testcases: list[Cando2TestCaseFailure] = []
+
+            for key, result in report.items():
+                name = key[:-5] if key.endswith(".json") else key
+                bucket, msg = self._classify_outcome(result)
+                stats[bucket] += 1
+
+                if bucket in ("failure", "error"):
+                    diff_val = result.get("diff")
+                    vector_file = test_vectors_dir / f"{name}.json"
+                    vec_path = vector_file if vector_file.exists() else None
+                    vec_data = None
+                    if vec_path:
+                        with contextlib.suppress(Exception):
+                            vec_data = json.loads(vec_path.read_text(encoding="utf-8"))
+
+                    incorrect_testcases.append(
+                        Cando2TestCaseFailure(
+                            name=name,
+                            outcome=result.get("result"),
+                            message=msg,
+                            diff=str(diff_val) if diff_val else None,
+                            test_vector_path=vec_path,
+                            test_vector_data=vec_data,
+                        )
+                    )
+
+            coverage: CoverageSummary | None = None
+            if (
+                collect_coverage
+                and len(report) > 0
+                and stats["failure"] == 0
+                and stats["error"] == 0
+            ):
+                coverage = self._collect_coverage(cwd, timeout_s)
+
+            return Cando2RunResult(
+                tests=len(report),
+                successes=stats["success"],
+                failures=stats["failure"],
+                errors=stats["error"],
+                skipped=stats["skipped"],
+                incorrect_testcases=incorrect_testcases,
+                coverage=coverage,
+                coverage_percent=coverage.lines.percent if coverage else None,
+                coverage_summary=coverage.model_dump() if coverage else None,
             )
         finally:
-            if report_path.exists():
-                report_path.unlink()
-
-        stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
-        incorrect_testcases: list[Cando2TestCaseFailure] = []
-
-        for key, result in report.items():
-            name = key[:-5] if key.endswith(".json") else key
-            bucket, msg = self._classify_outcome(result)
-            stats[bucket] += 1
-
-            if bucket in ("failure", "error"):
-                diff_val = result.get("diff")
-                vector_file = test_vectors_dir / f"{name}.json"
-                vec_path = vector_file if vector_file.exists() else None
-                vec_data = None
-                if vec_path:
-                    with contextlib.suppress(Exception):
-                        vec_data = json.loads(vec_path.read_text(encoding="utf-8"))
-
-                incorrect_testcases.append(
-                    Cando2TestCaseFailure(
-                        name=name,
-                        outcome=result.get("result"),
-                        message=msg,
-                        diff=str(diff_val) if diff_val else None,
-                        test_vector_path=vec_path,
-                        test_vector_data=vec_data,
-                    )
-                )
-
-        return Cando2RunResult(
-            tests=len(report),
-            successes=stats["success"],
-            failures=stats["failure"],
-            errors=stats["error"],
-            skipped=stats["skipped"],
-            incorrect_testcases=incorrect_testcases,
-        )
+            if collect_coverage:
+                for p in cwd.glob("*.profraw"):
+                    with contextlib.suppress(OSError):
+                        p.unlink()
+                target_llvm = cwd / "target"
+                if target_llvm.exists():
+                    for p in target_llvm.rglob("*.profraw"):
+                        with contextlib.suppress(OSError):
+                            p.unlink()
 
     @staticmethod
     def _classify_outcome(result: dict[str, Any]) -> tuple[str, str | None]:

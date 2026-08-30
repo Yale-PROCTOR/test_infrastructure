@@ -24,9 +24,13 @@ class Cando2Strategy(TestGenStrategy):
         self._runner = Cando2Runner(
             cando2_path=cando2_path,
             runner_toolchain=runner_toolchain,
+            bin_override=bin_override,
+            lib_override=lib_override,
         )
         self._cando2_path = cando2_path
         self._initial_runner = runner
+        self._bin_override = bin_override
+        self._lib_override = lib_override
 
     @property
     @override
@@ -54,6 +58,18 @@ class Cando2Strategy(TestGenStrategy):
             type=Path,
             default=None,
             help="Path to custom cando2 installation/resource",
+        )
+        parser.add_argument(
+            "--bin-override",
+            type=Path,
+            default=None,
+            help="Path to pre-compiled or instrumented binary override",
+        )
+        parser.add_argument(
+            "--lib-override",
+            type=Path,
+            default=None,
+            help="Path to pre-compiled or instrumented library override (.so)",
         )
 
     @override
@@ -83,6 +99,8 @@ class Cando2Strategy(TestGenStrategy):
             project_dir,
             timeout_s=timeout_s,
             collect_coverage=collect_coverage,
+            bin_override=self._bin_override,
+            lib_override=self._lib_override,
         )
 
         return EvaluationResult(
@@ -96,7 +114,7 @@ class Cando2Strategy(TestGenStrategy):
             compiler_errors=run_res.compiler_errors,
             execution_error=run_res.execution_error,
             failing_testcases=[tc.model_dump() for tc in run_res.incorrect_testcases],
-            coverage_percent=None,
+            coverage_percent=run_res.coverage_percent,
             coverage_summary=run_res.coverage_summary,
         )
 
@@ -121,7 +139,15 @@ class Cando2Strategy(TestGenStrategy):
         evaluation: EvaluationResult,
         min_coverage: float | None = None,
     ) -> bool:
-        return evaluation.passed and evaluation.tests_count > 0
+        if not (evaluation.passed and evaluation.tests_count > 0):
+            return False
+        return not (
+            min_coverage is not None
+            and (
+                evaluation.coverage_percent is None
+                or evaluation.coverage_percent < min_coverage
+            )
+        )
 
     @override
     def teardown(self, project_dir: Path) -> None:

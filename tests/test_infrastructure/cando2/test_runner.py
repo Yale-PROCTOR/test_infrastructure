@@ -134,3 +134,133 @@ def test_runner_run_tests_success(tmp_path: Path, monkeypatch) -> None:
     assert res.incorrect_testcases[0].name == "2"
     assert res.incorrect_testcases[0].diff == "mismatch"
     assert not (tmp_path / ".cando2_lib_report.json").exists()
+
+
+def test_runner_run_tests_with_coverage(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text(
+        '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+    )
+
+    runner_dir = tmp_path / "runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *args, **kwargs: fake_exe)
+    monkeypatch.setattr(
+        runner,
+        "_get_llvm_cov_env",
+        lambda *args, **kwargs: {"LLVM_PROFILE_FILE": "test.profraw"},
+    )
+
+    from test_infrastructure.core.coverage import CoverageItem, CoverageSummary
+
+    mock_cov = CoverageSummary(lines=CoverageItem(count=10, covered=9, percent=90.0))
+    monkeypatch.setattr(runner, "_collect_coverage", lambda *args, **kwargs: mock_cov)
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        report_idx = cmd.index("--output") + 1
+        rep_path = Path(cmd[report_idx])
+        report_data = {
+            "1.json": {"result": "Pass"},
+        }
+        rep_path.write_text(json.dumps(report_data), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0, collect_coverage=True)
+    assert res.tests == 1
+    assert res.successes == 1
+    assert res.ok is True
+    assert res.coverage_percent == 90.0
+    assert res.coverage is not None
+    assert res.coverage.lines.percent == 90.0
+
+
+def test_runner_run_tests_with_bin_override(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text('{"argv": [], "rc": 0}', encoding="utf-8")
+
+    fake_bin = tmp_path / "custom_driver"
+    fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+    runner = Cando2Runner(bin_override=fake_bin)
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        report_idx = cmd.index("--output") + 1
+        rep_path = Path(cmd[report_idx])
+        report_data = {"1.json": {"result": "Pass"}}
+        rep_path.write_text(json.dumps(report_data), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.successes == 1
+    assert res.ok is True
+    assert (tmp_path / "target" / "release" / "driver").exists()
+
+
+def test_runner_run_tests_with_lib_override(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text('{"lib_state_in": {}}', encoding="utf-8")
+
+    runner_dir = tmp_path / "runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+
+    fake_lib = tmp_path / "libdemo.so"
+    fake_lib.touch()
+
+    runner = Cando2Runner(lib_override=fake_lib)
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *args, **kwargs: fake_exe)
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        report_idx = cmd.index("--output") + 1
+        rep_path = Path(cmd[report_idx])
+        report_data = {"1.json": {"result": "Pass"}}
+        rep_path.write_text(json.dumps(report_data), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.successes == 1
+    assert res.ok is True
+    assert (tmp_path / "target" / "release" / "libdemo.so").exists()
