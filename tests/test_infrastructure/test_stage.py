@@ -329,3 +329,117 @@ def test_run_stage_cando2_strategy(tmp_path: Path, monkeypatch) -> None:
     assert stage_out.status == "success"
     assert stage_out.metrics.get("tests_count") == 5
     assert stage_out.metrics.get("passed") is True
+
+
+def test_run_stage_cando2_coverage_and_metrics(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
+        encoding="utf-8",
+    )
+    (src_proj / "src").mkdir()
+    (src_proj / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-cando2-cov",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={
+            "strategy": "cando2",
+            "agent": "fake",
+            "min_coverage": 75.0,
+            "collect_coverage": True,
+        },
+    )
+    stage_in.write(input_file)
+
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.coverage import CoverageItem, CoverageSummary
+
+    cov_summary = CoverageSummary(lines=CoverageItem(count=10, covered=8, percent=80.0))
+
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, p, timeout_s, initial_assets=None: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True,
+            tests_count=2,
+            successes_count=2,
+            coverage_percent=80.0,
+            coverage_summary=cov_summary.model_dump(),
+        ),
+    )
+
+    fake_agent = FakeAgentBinary()
+    code = run_stage(input_file, output_file, agent_override=fake_agent)
+
+    assert code == 0
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.metrics["coverage_percent"] == 80.0
+    assert stage_out.metrics["coverage_threshold_met"] is True
+    assert stage_out.metrics["coverage_summary"] is not None
+
+
+def test_run_stage_cando2_failure(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
+        encoding="utf-8",
+    )
+    (src_proj / "src").mkdir()
+    (src_proj / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-cando2-fail",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"strategy": "cando2", "agent": "fake", "attempts": 1},
+    )
+    stage_in.write(input_file)
+
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, p, timeout_s, initial_assets=None: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=False,
+            tests_count=2,
+            failures_count=1,
+            errors_count=1,
+            execution_error="Custom runner panic",
+        ),
+    )
+
+    fake_agent = FakeAgentBinary()
+    code = run_stage(input_file, output_file, agent_override=fake_agent)
+
+    assert code == 1
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert stage_out.error == "Custom runner panic"
+    assert stage_out.metrics["failures_count"] == 1
+    assert stage_out.metrics["errors_count"] == 1
