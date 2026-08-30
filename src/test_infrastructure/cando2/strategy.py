@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import override
+
+from test_infrastructure.cando2.preparer import Cando2Preparer
+from test_infrastructure.cando2.prompts import build_cando2_prompt
+from test_infrastructure.cando2.runner import Cando2Runner
+from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.protocols import TestGenStrategy
+
+
+class Cando2Strategy(TestGenStrategy):
+    """Strategy implementing test execution and synthesis via cando2 harnesses."""
+
+    def __init__(
+        self,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
+        cando2_path: Path | None = None,
+        runner_toolchain: str | None = "1.94.1",
+    ) -> None:
+        self._runner = Cando2Runner(
+            cando2_path=cando2_path,
+            runner_toolchain=runner_toolchain,
+        )
+        self._cando2_path = cando2_path
+
+    @property
+    @override
+    def name(self) -> str:
+        return "cando2"
+
+    @override
+    def setup_workspace(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+        initial_assets: Path | None = None,
+        overwrite: bool = False,
+    ) -> None:
+        preparer = Cando2Preparer(project_dir, cando2_path=self._cando2_path)
+        preparer.setup(
+            timeout_s=timeout_s,
+            initial_test_vectors=initial_assets,
+            overwrite=overwrite,
+        )
+
+    @override
+    def evaluate(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+        collect_coverage: bool = False,
+    ) -> EvaluationResult:
+        run_res = self._runner.run_tests(
+            project_dir,
+            timeout_s=timeout_s,
+            collect_coverage=collect_coverage,
+        )
+
+        return EvaluationResult(
+            passed=run_res.ok,
+            tests_count=run_res.tests,
+            successes_count=run_res.successes,
+            failures_count=run_res.failures,
+            errors_count=run_res.errors,
+            skipped_count=run_res.skipped,
+            summary=run_res.format_readable(),
+            compiler_errors=run_res.compiler_errors,
+            execution_error=run_res.execution_error,
+            failing_testcases=[tc.model_dump() for tc in run_res.incorrect_testcases],
+            coverage_percent=None,
+            coverage_summary=run_res.coverage_summary,
+        )
+
+    @override
+    def build_prompt(
+        self,
+        project_dir: Path,
+        evaluation: EvaluationResult,
+        attempt: int,
+        min_coverage: float | None = None,
+    ) -> str:
+        return build_cando2_prompt(
+            project_dir,
+            evaluation,
+            attempt,
+            min_coverage=min_coverage,
+        )
+
+    @override
+    def is_converged(
+        self,
+        evaluation: EvaluationResult,
+        min_coverage: float | None = None,
+    ) -> bool:
+        return evaluation.passed and evaluation.tests_count > 0
+
+    @override
+    def teardown(self, project_dir: Path) -> None:
+        preparer = Cando2Preparer(project_dir, cando2_path=self._cando2_path)
+        preparer.teardown()

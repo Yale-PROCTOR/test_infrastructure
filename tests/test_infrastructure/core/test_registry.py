@@ -72,9 +72,23 @@ def test_builtin_rstest_registered() -> None:
     assert strat.name == "rstest"
 
 
+def test_builtin_cando2_registered() -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+
+    strategies = list_strategies()
+    assert "cando2" in strategies
+
+    strat = get_strategy("cando2")
+    assert isinstance(strat, Cando2Strategy)
+    assert strat.name == "cando2"
+
+
 def test_case_insensitive_get_strategy() -> None:
     strat = get_strategy("RSTEST")
     assert isinstance(strat, RstestStrategy)
+
+    strat2 = get_strategy("CANDO2")
+    assert strat2.name == "cando2"
 
 
 def test_unknown_strategy_raises() -> None:

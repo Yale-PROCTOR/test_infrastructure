@@ -45,3 +45,8 @@ def _ensure_builtins_registered() -> None:
         from test_infrastructure.rstest.strategy import RstestStrategy
 
         register_strategy("rstest", RstestStrategy)
+
+    if "cando2" not in _STRATEGY_FACTORIES:
+        from test_infrastructure.cando2.strategy import Cando2Strategy
+
+        register_strategy("cando2", Cando2Strategy)

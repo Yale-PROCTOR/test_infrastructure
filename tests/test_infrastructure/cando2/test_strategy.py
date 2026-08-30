@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from test_infrastructure.cando2.models import Cando2RunResult, Cando2TestCaseFailure
+from test_infrastructure.cando2.strategy import Cando2Strategy
+from test_infrastructure.core.models import EvaluationResult
+
+
+def test_cando2_strategy_metadata_and_convergence() -> None:
+    strategy = Cando2Strategy()
+    assert strategy.name == "cando2"
+
+    eval_pass = EvaluationResult(
+        passed=True,
+        tests_count=5,
+        successes_count=5,
+    )
+    assert strategy.is_converged(eval_pass) is True
+
+    eval_no_tests = EvaluationResult(
+        passed=True,
+        tests_count=0,
+    )
+    assert strategy.is_converged(eval_no_tests) is False
+
+    eval_fail = EvaluationResult(
+        passed=False,
+        tests_count=5,
+        failures_count=1,
+    )
+    assert strategy.is_converged(eval_fail) is False
+
+
+def test_cando2_strategy_evaluate(tmp_path: Path, monkeypatch) -> None:
+    strategy = Cando2Strategy()
+
+    mock_run_result = Cando2RunResult(
+        tests=3,
+        successes=2,
+        failures=1,
+        incorrect_testcases=[
+            Cando2TestCaseFailure(
+                name="test_2",
+                outcome="VectorComparisonFailed",
+                message="mismatch",
+                diff="expected 1 got 2",
+            )
+        ],
+    )
+
+    monkeypatch.setattr(
+        strategy._runner, "run_tests", lambda *args, **kwargs: mock_run_result
+    )
+
+    eval_res = strategy.evaluate(tmp_path, timeout_s=10.0)
+    assert eval_res.passed is False
+    assert eval_res.tests_count == 3
+    assert eval_res.successes_count == 2
+    assert eval_res.failures_count == 1
+    assert len(eval_res.failing_testcases) == 1
+    assert eval_res.failing_testcases[0]["name"] == "test_2"
+    assert eval_res.failing_testcases[0]["diff"] == "expected 1 got 2"
+
+
+def test_cando2_strategy_build_prompt(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "pkg"\nversion = "0.1.0"\n\n[lib]\nname = "pkg"\n',
+        encoding="utf-8",
+    )
+    strategy = Cando2Strategy()
+    eval_res = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    prompt = strategy.build_prompt(tmp_path, eval_res, attempt=1)
+    assert "Task: Author and Validate Rust Tests via cando2" in prompt
