@@ -4,6 +4,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -376,21 +377,45 @@ class Cando2Runner:
                             shutil.copy2(item, std_release / item.name)
 
         if kind == "lib":
+            requested_lib = None
+            runner_dir = (
+                layout.staged_runner_dir
+                if layout.staged_runner_dir.exists()
+                else layout.find_runner_dir()
+            )
+            if runner_dir is not None:
+                runner_main = runner_dir / "src" / "main.rs"
+                if runner_main.exists():
+                    match = re.search(
+                        r'library:\s*"([^"]+)"',
+                        runner_main.read_text(encoding="utf-8"),
+                    )
+                    if match:
+                        requested_lib = f"lib{match.group(1)}.so"
+
             std_release = cwd / "target" / "release"
             if std_release.exists():
-                for so_file in std_release.glob("*.so"):
+                for so_file in list(std_release.glob("*.so")):
                     if so_file.name != "librust.so":
                         librust = std_release / "librust.so"
                         if not librust.exists():
                             shutil.copy2(so_file, librust)
+                    if requested_lib and so_file.name != requested_lib:
+                        req_target = std_release / requested_lib
+                        if not req_target.exists():
+                            shutil.copy2(so_file, req_target)
             if collect_coverage:
                 cov_release = target_dir / "release"
                 if cov_release.exists():
-                    for so_file in cov_release.glob("*.so"):
+                    for so_file in list(cov_release.glob("*.so")):
                         if so_file.name != "librust.so":
                             cov_librust = cov_release / "librust.so"
                             if not cov_librust.exists():
                                 shutil.copy2(so_file, cov_librust)
+                        if requested_lib and so_file.name != requested_lib:
+                            cov_req_target = cov_release / requested_lib
+                            if not cov_req_target.exists():
+                                shutil.copy2(so_file, cov_req_target)
 
         try:
             if kind == "lib":
