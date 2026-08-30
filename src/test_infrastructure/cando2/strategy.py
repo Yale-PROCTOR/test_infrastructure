@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from test_infrastructure.cando2.preparer import Cando2Preparer
 from test_infrastructure.cando2.prompts import build_cando2_prompt
@@ -30,6 +30,29 @@ class Cando2Strategy(TestGenStrategy):
     @override
     def name(self) -> str:
         return "cando2"
+
+    @classmethod
+    @override
+    def add_cli_arguments(cls, parser: Any) -> None:
+        """Register cando2-specific CLI options."""
+        parser.add_argument(
+            "--vectors",
+            type=Path,
+            default=None,
+            help="Directory with initial test vector JSONs",
+        )
+        parser.add_argument(
+            "--runner",
+            type=Path,
+            default=None,
+            help="Path to initial cando2 library runner directory",
+        )
+        parser.add_argument(
+            "--cando-path",
+            type=Path,
+            default=None,
+            help="Path to custom cando2 installation/resource",
+        )
 
     @override
     def setup_workspace(

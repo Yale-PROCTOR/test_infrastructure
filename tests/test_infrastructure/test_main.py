@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from test_infrastructure.main import main, resolve_cli_path
 
@@ -68,13 +69,13 @@ def test_main_cli_relative_project_dir_with_pwd(monkeypatch, tmp_path: Path) -> 
     monkeypatch.chdir(repo_dir)
 
     # Calling teardown on relative path "./my_project" should resolve against caller_dir
-    rc = main(["teardown", "--project-dir", "./my_project"])
+    rc = main(["teardown", "rstest", "--project-dir", "./my_project"])
     assert rc == 0
 
 
 def test_main_cli_non_existent_project_dir(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
-    rc = main(["teardown", "--project-dir", "./non_existent_project"])
+    rc = main(["teardown", "rstest", "--project-dir", "./non_existent_project"])
     assert rc == 1
 
 
@@ -105,7 +106,7 @@ def test_main_cli_run_json(monkeypatch, tmp_path: Path, capsys) -> None:
         ),
     )
 
-    rc = main(["run", "--project-dir", str(project_dir), "--json"])
+    rc = main(["run", "rstest", "--project-dir", str(project_dir), "--json"])
     assert rc == 0
     captured = capsys.readouterr()
     import json
@@ -143,7 +144,7 @@ def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
         ),
     )
 
-    rc = main(["run", "--project-dir", str(project_dir), "--json"])
+    rc = main(["run", "rstest", "--project-dir", str(project_dir), "--json"])
     assert rc == 1
     captured = capsys.readouterr()
     import json
@@ -198,6 +199,7 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
     rc = main(
         [
             "generate",
+            "rstest",
             "--project-dir",
             str(project_dir),
             "--run-dir",
@@ -252,6 +254,7 @@ def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
     rc = main(
         [
             "generate",
+            "rstest",
             "--project-dir",
             str(project_dir),
             "--in-place",
@@ -267,4 +270,158 @@ def test_main_cli_generate_missing_mode_fails(tmp_path: Path) -> None:
     project_dir.mkdir()
 
     with pytest.raises(SystemExit):
-        main(["generate", "--project-dir", str(project_dir)])
+        main(["generate", "rstest", "--project-dir", str(project_dir)])
+
+
+def test_main_cli_strategy_specific_flags(monkeypatch, tmp_path: Path) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.models import EvaluationResult
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    runner_dir = tmp_path / "custom_runner"
+    runner_dir.mkdir()
+    cando_dir = tmp_path / "custom_cando"
+    cando_dir.mkdir()
+
+    captured_kwargs: dict[str, Any] = {}
+
+    def mock_init(self, **kwargs):
+        captured_kwargs.update(kwargs)
+        self._runner = None  # type: ignore[assignment]
+        self._cando2_path = kwargs.get("cando2_path")
+
+    monkeypatch.setattr(Cando2Strategy, "__init__", mock_init)
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True, tests_count=2, successes_count=2, summary="OK"
+        ),
+    )
+
+    rc = main(
+        [
+            "run",
+            "cando2",
+            "--project-dir",
+            str(project_dir),
+            "--runner",
+            str(runner_dir),
+            "--cando-path",
+            str(cando_dir),
+        ]
+    )
+    assert rc == 0
+    assert captured_kwargs.get("cando2_path") == cando_dir.resolve()
+
+
+def test_main_cli_setup_cando2(monkeypatch, tmp_path: Path) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    setup_called = False
+
+    def mock_setup(self, project_dir, timeout_s, initial_assets=None, overwrite=False):
+        nonlocal setup_called
+        setup_called = True
+
+    monkeypatch.setattr(Cando2Strategy, "setup_workspace", mock_setup)
+
+    rc = main(["setup", "cando2", "--project-dir", str(project_dir)])
+    assert rc == 0
+    assert setup_called is True
+
+
+def test_main_cli_teardown_cando2(monkeypatch, tmp_path: Path) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    teardown_called = False
+
+    def mock_teardown(self, project_dir):
+        nonlocal teardown_called
+        teardown_called = True
+
+    monkeypatch.setattr(Cando2Strategy, "teardown", mock_teardown)
+
+    rc = main(["teardown", "cando2", "--project-dir", str(project_dir)])
+    assert rc == 0
+    assert teardown_called is True
+
+
+def test_main_cli_generate_cando2(monkeypatch, tmp_path: Path) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.agent import FakeAgentBinary
+    from test_infrastructure.core.loop import ConvergenceLoop
+    from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
+
+    project_dir = tmp_path / "src_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "src_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / "run_output"
+
+    monkeypatch.setattr(
+        "test_infrastructure.main.get_agent",
+        lambda name, **kwargs: FakeAgentBinary(),
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        ConvergenceLoop,
+        "run",
+        lambda self, workspace_dir, initial_assets=None, artifacts_dir=None: (
+            TestGenRunResult(
+                success=True,
+                strategy_name="cando2",
+                iterations=1,
+                final_evaluation=EvaluationResult(
+                    passed=True,
+                    tests_count=3,
+                    summary="All cando2 passed",
+                ),
+            )
+        ),
+    )
+
+    rc = main(
+        [
+            "generate",
+            "cando2",
+            "--project-dir",
+            str(project_dir),
+            "--run-dir",
+            str(run_dir),
+        ]
+    )
+    assert rc == 0
+    assert (run_dir / "out" / "rust").exists()
+    assert (run_dir / "out" / "artifacts").exists()

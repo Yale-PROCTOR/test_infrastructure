@@ -40,6 +40,12 @@ def list_strategies() -> list[str]:
     return sorted(_STRATEGY_FACTORIES.keys())
 
 
+def get_strategy_factories() -> dict[str, Callable[..., TestGenStrategy]]:
+    """Return a copy of all registered strategy factories."""
+    _ensure_builtins_registered()
+    return dict(_STRATEGY_FACTORIES)
+
+
 def _ensure_builtins_registered() -> None:
     if "rstest" not in _STRATEGY_FACTORIES:
         from test_infrastructure.rstest.strategy import RstestStrategy
