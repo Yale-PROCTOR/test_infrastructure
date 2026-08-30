@@ -1,0 +1,49 @@
+#![cfg_attr(fuzzing, no_main)]
+
+use cando2::{utils::util, *};
+
+// ==============================================================================
+// Optional: Define custom composite struct types used in state with state_member!
+// ==============================================================================
+// state_member! {
+//     struct ContextState {
+//         field1: u32,
+//         buffer: [u8; 16],
+//     }
+// }
+
+// ==============================================================================
+// Optional: Auxiliary functions in candidate library via lib_fn!
+// ==============================================================================
+// type InitFn = unsafe extern "C" fn(*mut c_void);
+// lib_fn! {
+//     name: candidate_init_fn,
+//     library: LIBRARY,
+//     symbol: b"candidate_init",
+//     signature: InitFn,
+// }
+
+harness! {
+    // 1. State: Variables reachable before invocation (lib_state_in) and after (lib_state_out).
+    state: {
+        // Example primitive / vector fields:
+        // input_buf: Vec<u8>,
+        // len: usize,
+        // returns: i32,
+    },
+
+    // 2. Optional: library / symbol overrides (defaults to package/symbol name)
+    // library: "candidate_lib",
+    // symbol: "candidate_func",
+
+    // 3. FFI Function Signature of candidate function
+    signature: unsafe extern "C" fn() -> (),
+
+    // 4. Invocation & Result Collection
+    fn run(&mut self) {
+        // Call the candidate function via global (*SYMBOL) pointer:
+        // Examples:
+        //   self.returns = unsafe { (*SYMBOL)(util::vec_as_ptr(&self.input_buf), self.len) };
+        //   unsafe { (*SYMBOL)(util::vec_as_mut_ptr(&mut self.input_buf), self.len) };
+    }
+}

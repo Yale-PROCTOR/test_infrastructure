@@ -296,11 +296,15 @@ class Cando2Runner:
             return self._create_all_error(test_vectors, msg)
 
         try:
-            report: dict[str, Any] = json.loads(report_path.read_text(encoding="utf-8"))
+            report_text = report_path.read_text(encoding="utf-8")
+            report: dict[str, Any] = json.loads(report_text)
         except Exception as e:
             return self._create_all_error(
                 test_vectors, f"Could not parse cando2 report: {e}"
             )
+        finally:
+            if report_path.exists():
+                report_path.unlink()
 
         stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
         incorrect_testcases: list[Cando2TestCaseFailure] = []

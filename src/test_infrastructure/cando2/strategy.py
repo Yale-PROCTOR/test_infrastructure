@@ -18,6 +18,7 @@ class Cando2Strategy(TestGenStrategy):
         bin_override: Path | None = None,
         lib_override: Path | None = None,
         cando2_path: Path | None = None,
+        runner: Path | None = None,
         runner_toolchain: str | None = "1.94.1",
     ) -> None:
         self._runner = Cando2Runner(
@@ -25,6 +26,7 @@ class Cando2Strategy(TestGenStrategy):
             runner_toolchain=runner_toolchain,
         )
         self._cando2_path = cando2_path
+        self._initial_runner = runner
 
     @property
     @override
@@ -66,6 +68,7 @@ class Cando2Strategy(TestGenStrategy):
         preparer.setup(
             timeout_s=timeout_s,
             initial_test_vectors=initial_assets,
+            initial_runner=self._initial_runner,
             overwrite=overwrite,
         )
 

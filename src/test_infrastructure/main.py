@@ -240,6 +240,8 @@ def extract_strategy_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         kwargs["lib_override"] = resolve_cli_path(args.lib_override)
     if getattr(args, "cando_path", None) is not None:
         kwargs["cando2_path"] = resolve_cli_path(args.cando_path)
+    if getattr(args, "runner", None) is not None:
+        kwargs["runner"] = resolve_cli_path(args.runner)
     return kwargs
 
 

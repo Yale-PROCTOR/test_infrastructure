@@ -116,3 +116,112 @@ def test_preparer_stage_runner_and_teardown(tmp_path: Path) -> None:
     preparer.teardown()
     assert not staged.exists()
     assert not (project_dir / ".cando2_lib_report.json").exists()
+
+
+def test_preparer_greenfield_lib_scaffolding(tmp_path: Path) -> None:
+    project_dir = tmp_path / "bare_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "bare_lib"\nversion = "0.1.0"\n\n[lib]\nname = "bare_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text(
+        "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    preparer.setup(timeout_s=30)
+
+    # Verify runner was scaffolded
+    runner_dir = project_dir / "runner"
+    assert runner_dir.exists()
+    assert (runner_dir / "Cargo.toml").exists()
+    assert (runner_dir / "src" / "main.rs").exists()
+    runner_main = (runner_dir / "src" / "main.rs").read_text(encoding="utf-8")
+    assert "use cando2" in runner_main
+    assert "harness!" in runner_main
+
+    # Verify test_vectors was scaffolded
+    vectors_dir = project_dir / "test_vectors"
+    assert vectors_dir.exists()
+    assert (vectors_dir / "1.json").exists()
+    import json
+
+    vec = json.loads((vectors_dir / "1.json").read_text(encoding="utf-8"))
+    assert "lib_state_in" in vec
+    assert "lib_state_out" in vec
+
+    # Verify staged runner exists
+    staged_dir = preparer.layout.staged_runner_dir
+    assert staged_dir.exists()
+
+
+def test_preparer_greenfield_bin_scaffolding(tmp_path: Path) -> None:
+    project_dir = tmp_path / "bare_bin"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        "[package]\n"
+        'name = "bare_bin"\n'
+        'version = "0.1.0"\n\n'
+        "[[bin]]\n"
+        'name = "bare_bin"\n'
+        'path = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "main.rs").write_text(
+        'fn main() { println!("hello"); }\n',
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    preparer.setup(timeout_s=30)
+
+    # Runner should NOT be created for binary project
+    assert not (project_dir / "runner").exists()
+
+    # Binary test vector should be scaffolded
+    vectors_dir = project_dir / "test_vectors"
+    assert vectors_dir.exists()
+    assert (vectors_dir / "1.json").exists()
+    import json
+
+    vec = json.loads((vectors_dir / "1.json").read_text(encoding="utf-8"))
+    assert "argv" in vec
+    assert "stdin" in vec
+    assert "stdout" in vec
+
+
+def test_preparer_bootstrapping_with_initial_runner(tmp_path: Path) -> None:
+    project_dir = tmp_path / "boot_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "boot_lib"\nversion = "0.1.0"\n\n[lib]\nname = "boot_lib"\n',
+        encoding="utf-8",
+    )
+
+    custom_runner = tmp_path / "external_runner"
+    custom_runner.mkdir()
+    (custom_runner / "Cargo.toml").write_text(
+        "[package]\n"
+        'name = "ext"\n'
+        'version = "0.1.0"\n\n'
+        "[dependencies]\n"
+        'cando2 = { path = "p" }\n',
+        encoding="utf-8",
+    )
+    (custom_runner / "src").mkdir()
+    (custom_runner / "src" / "main.rs").write_text(
+        "// custom runner main\n",
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    preparer.setup(timeout_s=30, initial_runner=custom_runner)
+
+    runner_code = (project_dir / "runner" / "src" / "main.rs").read_text(
+        encoding="utf-8"
+    )
+    assert runner_code == "// custom runner main\n"

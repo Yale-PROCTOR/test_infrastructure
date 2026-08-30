@@ -155,6 +155,7 @@ class Cando2Preparer:
         self,
         timeout_s: float,
         initial_test_vectors: Path | None = None,
+        initial_runner: Path | None = None,
         overwrite: bool = False,
     ) -> None:
         kind = detect_project_kind(self.project_dir)
@@ -162,12 +163,73 @@ class Cando2Preparer:
         if kind == "lib":
             ensure_crate_types(self.layout.cargo_toml)
 
+        if initial_runner is not None and initial_runner.exists():
+            target_runner = self.project_dir / "runner"
+            if overwrite or not target_runner.exists():
+                if target_runner.exists():
+                    shutil.rmtree(target_runner)
+                shutil.copytree(initial_runner, target_runner)
+
         if initial_test_vectors is not None and initial_test_vectors.exists():
             self._sync_initial_assets(initial_test_vectors, overwrite=overwrite)
 
         source_runner = self.layout.find_runner_dir()
+        if source_runner is None and kind == "lib":
+            source_runner = self.scaffold_runner(overwrite=overwrite)
+
+        vectors_dir = self.layout.find_test_vectors_dir()
+        if vectors_dir is None or not any(vectors_dir.glob("*.json")):
+            self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
+
+        source_runner = self.layout.find_runner_dir()
         if source_runner is not None:
             self.stage_runner(source_runner)
+
+    def scaffold_runner(self, overwrite: bool = False) -> Path:
+        """Scaffolds a clean starter runner/ directory from templates."""
+        runner_dir = self.project_dir / "runner"
+        src_dir = runner_dir / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+
+        templates_dir = Path(__file__).resolve().parent / "resources" / "templates"
+        cargo_template = (templates_dir / "runner_Cargo.toml.txt").read_text(
+            encoding="utf-8"
+        )
+        main_template = (templates_dir / "runner_main.rs.txt").read_text(
+            encoding="utf-8"
+        )
+
+        cargo_dest = runner_dir / "Cargo.toml"
+        main_dest = src_dir / "main.rs"
+
+        if overwrite or not cargo_dest.exists():
+            cargo_dest.write_text(cargo_template, encoding="utf-8")
+
+        if overwrite or not main_dest.exists():
+            main_dest.write_text(main_template, encoding="utf-8")
+
+        return runner_dir
+
+    def scaffold_test_vectors(
+        self, kind: Cando2ProjectKind, overwrite: bool = False
+    ) -> Path:
+        """Scaffolds starter test_vectors/ directory and template 1.json."""
+        vectors_dir = self.project_dir / "test_vectors"
+        vectors_dir.mkdir(parents=True, exist_ok=True)
+
+        templates_dir = Path(__file__).resolve().parent / "resources" / "templates"
+        template_file = (
+            templates_dir / "vector_lib_template.json"
+            if kind == "lib"
+            else templates_dir / "vector_bin_template.json"
+        )
+        template_content = template_file.read_text(encoding="utf-8")
+        vector_dest = vectors_dir / "1.json"
+
+        if overwrite or not vector_dest.exists():
+            vector_dest.write_text(template_content, encoding="utf-8")
+
+        return vectors_dir
 
     def stage_runner(self, source_runner_dir: Path) -> Path:
         staged_dir = self.layout.staged_runner_dir

@@ -48,16 +48,32 @@ def _build_boundaries(
 
 def _build_instructions(kind: str) -> str:
     if kind == "lib":
-        return """## Library Testing with cando2:
-- Library tests are driven by a runner harness located in `runner/src/main.rs`.
-- The harness dynamically loads the candidate's shared library (`.so`) using `libloading` and invokes the exported symbol with the `harness!` macro.
-- Test vectors in `test_vectors/*.json` provide `lib_state_in` and expected `lib_state_out` JSON state objects.
-- Ensure the fields and types declared in `state: { ... }` in `runner/src/main.rs` accurately match the candidate function signature and memory layout.
+        return """## Library Testing with cando2 (`runner/src/main.rs` & `test_vectors/*.json`):
+1. **Harness Macro (`harness!`) in `runner/src/main.rs`**:
+   - `state: { ... }`: Declare memory state fields corresponding to `test_vectors/*.json` (`lib_state_in` and `lib_state_out`).
+     - Use standard Rust / FFI types (`Vec<u8>`, `Vec<i32>`, `c_int`, `usize`, `CString`, etc.).
+     - For buffers passed as pointers (`*const T`, `*mut T`), store them as `Vec<T>` in `state`.
+     - For return values, declare `returns: <Type>` in `state`.
+     - For composite structures, declare them with `state_member! { struct MyType { ... } }` or `#[repr(C)]`.
+   - `signature`: Specify the candidate function's exact FFI signature: `unsafe extern "C" fn(...) -> ...`.
+   - `fn run(&mut self)`:
+     - Invoke the candidate function pointer via `(*SYMBOL)(...)`.
+     - Pass slice pointers with `util::vec_as_ptr(&self.buf)` for `*const T` or `util::vec_as_mut_ptr(&mut self.buf)` for `*mut T`.
+     - Store output/return value: `self.returns = unsafe { (*SYMBOL)(...) };`.
+2. **Optional Overrides**:
+   - If the candidate library or symbol name differs from the default, specify `library: "libname"` and/or `symbol: "func_name"`.
+   - To invoke auxiliary functions (e.g. constructors/initializers), declare `lib_fn! { name: init_fn, library: LIBRARY, symbol: b"init", signature: ... }`.
+3. **Test Vectors (`test_vectors/*.json`)**:
+   - Each vector JSON must contain `lib_state_in` (inputs) and `lib_state_out` (expected final state and `returns`).
 """
-    return """## Binary Testing with cando2:
-- Binary tests are executed against the compiled binary target.
-- Test vectors in `test_vectors/*.json` specify CLI arguments (`argv`), input piped to stdin (`stdin`), expected exit codes (`rc`), and stdout/stderr assertions (`stdout`, `stderr`).
-- Ensure all test vectors reflect valid CLI arguments and expected output streams.
+    return """## Binary Testing with cando2 (`test_vectors/*.json`):
+1. **Vector Structure**:
+   - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).
+   - `stdin`: String passed to the candidate's stdin.
+   - `rc`: Expected exit status code (integer, default `0`).
+   - `stdout`: Expected stdout assertion (e.g. `{"pattern": "expected substring"}`).
+   - `stderr`: (Optional) Expected stderr assertion.
+2. Author diverse and valid test vector JSON files in `test_vectors/` (e.g. `1.json`, `2.json`, ...).
 """
 
 

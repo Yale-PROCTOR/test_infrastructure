@@ -133,3 +133,4 @@ def test_runner_run_tests_success(tmp_path: Path, monkeypatch) -> None:
     assert len(res.incorrect_testcases) == 1
     assert res.incorrect_testcases[0].name == "2"
     assert res.incorrect_testcases[0].diff == "mismatch"
+    assert not (tmp_path / ".cando2_lib_report.json").exists()
