@@ -264,3 +264,114 @@ def test_runner_run_tests_with_lib_override(tmp_path: Path, monkeypatch) -> None
     assert res.successes == 1
     assert res.ok is True
     assert (tmp_path / "target" / "release" / "libdemo.so").exists()
+
+
+def test_runner_run_tests_hierarchical_with_setup_script(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    vec_dir_a = tmp_path / "test_vectors" / "test_a"
+    vec_dir_a.mkdir(parents=True)
+    (vec_dir_a / "cando_vector.json").write_text(
+        '{"argv": ["-a"], "rc": 0}', encoding="utf-8"
+    )
+    setup_a = vec_dir_a / "setup"
+    setup_a.write_text(
+        '#!/bin/sh\necho "$DEFAULT_RUN_DIR" > "$WORKING_DIR_FILE"\n',
+        encoding="utf-8",
+    )
+
+    vec_dir_b = tmp_path / "test_vectors" / "test_b"
+    vec_dir_b.mkdir(parents=True)
+    (vec_dir_b / "cando_vector.json").write_text(
+        '{"argv": ["-b"], "rc": 0}', encoding="utf-8"
+    )
+
+    runner = Cando2Runner()
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    executed_vectors = []
+
+    def mock_run_cmd(cmd, *args, **kwargs):
+        if "-v" in cmd:
+            v_idx = cmd.index("-v") + 1
+            executed_vectors.append(cmd[v_idx])
+            report_idx = cmd.index("--output") + 1
+            rep_path = Path(cmd[report_idx])
+            rep_path.write_text(
+                json.dumps({cmd[v_idx]: {"result": "Pass"}}),
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cmd)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 2
+    assert res.successes == 2
+    assert res.ok is True
+    assert "test_a/cando_vector.json" in executed_vectors
+    assert "test_b/cando_vector.json" in executed_vectors
+
+
+def test_runner_run_tests_requested_lib_alias(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "driver"\ncrate-type = ["cdylib"]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text('{"lib_state_in": {}}', encoding="utf-8")
+
+    runner_dir = tmp_path / "runner"
+    (runner_dir / "src").mkdir(parents=True)
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "runner"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    (runner_dir / "src" / "main.rs").write_text(
+        'harness! { library: "custom_crypto", symbol: "init" }\n',
+        encoding="utf-8",
+    )
+
+    runner = Cando2Runner()
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *args, **kwargs: fake_exe)
+
+    target_rel = tmp_path / "target" / "release"
+    target_rel.mkdir(parents=True)
+    (target_rel / "libdriver.so").touch()
+
+    def mock_run_cmd(cmd, *args, **kwargs):
+        if "--output" in cmd:
+            report_idx = cmd.index("--output") + 1
+            rep_path = Path(cmd[report_idx])
+            rep_path.write_text(
+                json.dumps({"1.json": {"result": "Pass"}}),
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cmd)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.successes == 1
+    assert (target_rel / "libcustom_crypto.so").exists()
+    assert (target_rel / "librust.so").exists()

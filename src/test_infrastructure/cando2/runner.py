@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -466,56 +467,137 @@ class Cando2Runner:
             else:
                 benchmark_root = cwd
 
-        cmd = [
-            str(runner_exe.resolve()),
-            "--test-root-dir",
-            str(benchmark_root),
-            "--rust",
-            "--log-level",
-            "none",
-            "--output",
-            str(report_path.resolve()),
-            "--timeout",
-            str(per_vector_timeout),
-            subcommand,
-        ]
-
         run_env = os.environ.copy()
         if cov_env:
             run_env.update(cov_env)
 
+        has_hierarchical_or_setup = any(
+            v.parent != test_vectors_dir for v in test_vectors
+        ) or any(test_vectors_dir.rglob("setup"))
+
         try:
-            try:
-                proc = subprocess.run(
-                    cmd,
-                    cwd=cwd,
-                    env=run_env,
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=overall_timeout,
-                )
-            except subprocess.TimeoutExpired:
-                return self._create_all_error(test_vectors, "Timeout running cando2")
+            report: dict[str, Any] = {}
+            if has_hierarchical_or_setup:
+                for v in test_vectors:
+                    rel_v = v.relative_to(test_vectors_dir)
+                    setup_script = v.parent / "setup"
+                    temp_dir: Path | None = None
+                    working_dir = cwd
 
-            if not report_path.exists():
-                msg = (
-                    f"cando2 {subcommand} runner failed before producing a report "
-                    f"(exit code {proc.returncode}).\n"
-                    f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
-                )
-                return self._create_all_error(test_vectors, msg)
+                    if setup_script.exists():
+                        temp_dir = Path(tempfile.mkdtemp(prefix="cando_wdf_"))
+                        wdf_path = temp_dir / "working_dir.txt"
+                        setup_env = os.environ.copy()
+                        setup_env["DEFAULT_RUN_DIR"] = str(temp_dir)
+                        setup_env["WORKING_DIR_FILE"] = str(wdf_path)
+                        res_dir = v.parent / "resources"
+                        if res_dir.exists():
+                            setup_env["TEST_RESOURCES"] = str(res_dir)
+                        with contextlib.suppress(Exception):
+                            subprocess.run(
+                                ["sh", str(setup_script)],
+                                env=setup_env,
+                                capture_output=True,
+                                text=True,
+                                timeout=60,
+                                check=False,
+                            )
+                        if wdf_path.exists():
+                            candidate_wd = Path(
+                                wdf_path.read_text(encoding="utf-8").strip()
+                            )
+                            if candidate_wd.exists() and candidate_wd.is_dir():
+                                working_dir = candidate_wd
+                        elif temp_dir.exists():
+                            working_dir = temp_dir
+                    elif v.parent != test_vectors_dir:
+                        working_dir = v.parent
 
-            try:
-                report_text = report_path.read_text(encoding="utf-8")
-                report: dict[str, Any] = json.loads(report_text)
-            except Exception as e:
-                return self._create_all_error(
-                    test_vectors, f"Could not parse cando2 report: {e}"
-                )
-            finally:
-                if report_path.exists():
-                    report_path.unlink()
+                    v_cmd = [
+                        str(runner_exe.resolve()),
+                        "--test-root-dir",
+                        str(benchmark_root.resolve()),
+                        "--rust",
+                        "--log-level",
+                        "none",
+                        "--output",
+                        str(report_path.resolve()),
+                        "--timeout",
+                        str(per_vector_timeout),
+                        "-v",
+                        str(rel_v),
+                        subcommand,
+                    ]
+
+                    try:
+                        subprocess.run(
+                            v_cmd,
+                            cwd=working_dir,
+                            env=run_env,
+                            check=False,
+                            capture_output=True,
+                            text=True,
+                            timeout=per_vector_timeout + 15,
+                        )
+                        if report_path.exists():
+                            v_rep = json.loads(report_path.read_text(encoding="utf-8"))
+                            report.update(v_rep)
+                            report_path.unlink()
+                        else:
+                            report[str(rel_v)] = {
+                                "result": "Panic",
+                                "diff": f"Failed before report: {rel_v}",
+                            }
+                    finally:
+                        if temp_dir and temp_dir.exists():
+                            shutil.rmtree(temp_dir, ignore_errors=True)
+            else:
+                cmd = [
+                    str(runner_exe.resolve()),
+                    "--test-root-dir",
+                    str(benchmark_root.resolve()),
+                    "--rust",
+                    "--log-level",
+                    "none",
+                    "--output",
+                    str(report_path.resolve()),
+                    "--timeout",
+                    str(per_vector_timeout),
+                    subcommand,
+                ]
+                try:
+                    proc = subprocess.run(
+                        cmd,
+                        cwd=cwd,
+                        env=run_env,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                        timeout=overall_timeout,
+                    )
+                except subprocess.TimeoutExpired:
+                    return self._create_all_error(
+                        test_vectors, "Timeout running cando2"
+                    )
+
+                if not report_path.exists():
+                    msg = (
+                        f"cando2 {subcommand} runner failed before producing a report "
+                        f"(exit code {proc.returncode}).\n"
+                        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+                    )
+                    return self._create_all_error(test_vectors, msg)
+
+                try:
+                    report_text = report_path.read_text(encoding="utf-8")
+                    report = json.loads(report_text)
+                except Exception as e:
+                    return self._create_all_error(
+                        test_vectors, f"Could not parse cando2 report: {e}"
+                    )
+                finally:
+                    if report_path.exists():
+                        report_path.unlink()
 
             stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
             incorrect_testcases: list[Cando2TestCaseFailure] = []
@@ -527,10 +609,14 @@ class Cando2Runner:
 
                 if bucket in ("failure", "error"):
                     diff_val = result.get("diff")
-                    vector_file = test_vectors_dir / f"{name}.json"
+                    vector_file = (
+                        test_vectors_dir / f"{name}.json"
+                        if (test_vectors_dir / f"{name}.json").exists()
+                        else test_vectors_dir / name
+                    )
                     vec_path = vector_file if vector_file.exists() else None
                     vec_data = None
-                    if vec_path:
+                    if vec_path and vec_path.is_file():
                         with contextlib.suppress(Exception):
                             vec_data = json.loads(vec_path.read_text(encoding="utf-8"))
 
