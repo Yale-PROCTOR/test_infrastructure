@@ -133,10 +133,20 @@ def run_stage(
             return 1
 
     try:
+        strategy_kwargs: dict[str, Any] = {
+            "bin_override": config.bin_override,
+            "lib_override": config.lib_override,
+        }
+        if stage_input.inputs.test_package is not None:
+            strategy_kwargs["runner"] = stage_input.inputs.test_package
+        if "runner" in raw_config:
+            strategy_kwargs["runner"] = Path(raw_config["runner"])
+        if "cando2_path" in raw_config:
+            strategy_kwargs["cando2_path"] = Path(raw_config["cando2_path"])
+
         strategy = get_strategy(
             config.strategy,
-            bin_override=config.bin_override,
-            lib_override=config.lib_override,
+            **strategy_kwargs,
         )
     except Exception as e:
         logger.error("Failed to initialize strategy '%s': %s", config.strategy, e)

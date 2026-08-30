@@ -260,3 +260,72 @@ def test_run_stage_populates_models_and_usage(tmp_path: Path, monkeypatch) -> No
     assert stage_out.models[0].provider == "opencode"
     assert stage_out.models[0].model == "opencode/x-preview-f-free"
     assert stage_out.usage is not None
+
+
+def test_run_stage_cando2_strategy(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
+        encoding="utf-8",
+    )
+    (src_proj / "src").mkdir()
+    (src_proj / "src" / "lib.rs").write_text(
+        "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
+        encoding="utf-8",
+    )
+
+    runner_dir = tmp_path / "custom_runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "runner"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+
+    vectors_dir = tmp_path / "vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text("{}", encoding="utf-8")
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-cando2",
+        stage_id="test_generation",
+        inputs=InputArtifacts(
+            rust_project=src_proj,
+            test_package=runner_dir,
+            test_vectors=vectors_dir,
+        ),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"strategy": "cando2", "agent": "fake", "attempts": 2},
+    )
+    stage_in.write(input_file)
+
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, p, timeout_s, initial_assets=None: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True,
+            tests_count=5,
+            successes_count=5,
+        ),
+    )
+
+    fake_agent = FakeAgentBinary()
+    code = run_stage(input_file, output_file, agent_override=fake_agent)
+
+    assert code == 0
+    assert output_file.exists()
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.metrics.get("tests_count") == 5
+    assert stage_out.metrics.get("passed") is True

@@ -31,7 +31,16 @@ def get_strategy(name: str, **kwargs: Any) -> TestGenStrategy:
         raise ValueError(
             f"Unknown test generation strategy '{name}'. Available: {available}"
         )
-    return factory(**kwargs)
+    import inspect
+
+    sig = inspect.signature(factory)
+    filtered = {
+        k: v
+        for k, v in kwargs.items()
+        if k in sig.parameters
+        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    }
+    return factory(**filtered)
 
 
 def list_strategies() -> list[str]:
