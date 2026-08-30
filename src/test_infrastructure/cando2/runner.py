@@ -408,7 +408,13 @@ class Cando2Runner:
         per_vector_timeout = int(timeout_s)
         overall_timeout = per_vector_timeout * max(len(test_vectors), 1) + 60
 
-        benchmark_root = cwd.parent if (cwd.parent / "test_vectors").exists() else cwd
+        if (cwd.parent / "translated_rust").exists():
+            benchmark_root = cwd.parent
+        else:
+            if not (cwd / "translated_rust").exists():
+                with contextlib.suppress(OSError):
+                    (cwd / "translated_rust").symlink_to(".")
+            benchmark_root = cwd
 
         cmd = [
             str(runner_exe.resolve()),

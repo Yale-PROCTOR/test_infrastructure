@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import re
@@ -181,6 +182,13 @@ class Cando2Preparer:
         if vectors_dir is None or not any(vectors_dir.glob("*.json")):
             self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
 
+        if (
+            not (self.project_dir.parent / "translated_rust").exists()
+            and not (self.project_dir / "translated_rust").exists()
+        ):
+            with contextlib.suppress(OSError):
+                (self.project_dir / "translated_rust").symlink_to(".")
+
         source_runner = self.layout.find_runner_dir()
         if source_runner is not None:
             self.stage_runner(source_runner)
@@ -316,6 +324,10 @@ class Cando2Preparer:
         staged_dir = self.layout.staged_runner_dir
         if staged_dir.exists():
             shutil.rmtree(staged_dir)
+
+        sym = self.project_dir / "translated_rust"
+        if sym.is_symlink():
+            sym.unlink()
 
         for sub in ["lib", "bin"]:
             rep = self.layout.report_path(sub)
