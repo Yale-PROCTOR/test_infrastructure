@@ -375,6 +375,23 @@ class Cando2Runner:
                         if item.is_file():
                             shutil.copy2(item, std_release / item.name)
 
+        if kind == "lib":
+            std_release = cwd / "target" / "release"
+            if std_release.exists():
+                for so_file in std_release.glob("*.so"):
+                    if so_file.name != "librust.so":
+                        librust = std_release / "librust.so"
+                        if not librust.exists():
+                            shutil.copy2(so_file, librust)
+            if collect_coverage:
+                cov_release = target_dir / "release"
+                if cov_release.exists():
+                    for so_file in cov_release.glob("*.so"):
+                        if so_file.name != "librust.so":
+                            cov_librust = cov_release / "librust.so"
+                            if not cov_librust.exists():
+                                shutil.copy2(so_file, cov_librust)
+
         try:
             if kind == "lib":
                 staged_runner = layout.staged_runner_dir
@@ -414,12 +431,20 @@ class Cando2Runner:
             if not (cwd / "translated_rust").exists():
                 with contextlib.suppress(OSError):
                     (cwd / "translated_rust").symlink_to(".")
-            benchmark_root = cwd
+            proj_name = self._get_package_name(cwd)
+            if cwd.parent.exists() and proj_name != cwd.name:
+                alias_root = cwd.parent / proj_name
+                if not alias_root.exists():
+                    with contextlib.suppress(OSError):
+                        alias_root.symlink_to(cwd.name)
+                benchmark_root = alias_root if alias_root.exists() else cwd
+            else:
+                benchmark_root = cwd
 
         cmd = [
             str(runner_exe.resolve()),
             "--test-root-dir",
-            str(benchmark_root.resolve()),
+            str(benchmark_root),
             "--rust",
             "--log-level",
             "none",
