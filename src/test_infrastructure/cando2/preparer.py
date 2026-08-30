@@ -179,7 +179,7 @@ class Cando2Preparer:
             source_runner = self.scaffold_runner(overwrite=overwrite)
 
         vectors_dir = self.layout.find_test_vectors_dir()
-        if vectors_dir is None or not any(vectors_dir.glob("*.json")):
+        if vectors_dir is None or not any(vectors_dir.rglob("*.json")):
             self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
 
         if (
@@ -256,23 +256,16 @@ class Cando2Preparer:
         target_vectors = self.project_dir / "test_vectors"
 
         if assets_path.is_dir():
-            # Check if assets_path is directly a directory of JSON vectors
-            json_files = list(assets_path.glob("*.json"))
-            if json_files:
+            # Check if assets_path is directly test_vectors or contains vectors
+            if assets_path.name == "test_vectors" or any(assets_path.rglob("*.json")):
                 target_vectors.mkdir(parents=True, exist_ok=True)
-                for jf in json_files:
-                    dest = target_vectors / jf.name
-                    if overwrite or not dest.exists():
-                        shutil.copy2(jf, dest)
+                shutil.copytree(assets_path, target_vectors, dirs_exist_ok=True)
 
             # Check if assets_path contains a subfolder test_vectors
             sub_vectors = assets_path / "test_vectors"
             if sub_vectors.exists() and sub_vectors.is_dir():
                 target_vectors.mkdir(parents=True, exist_ok=True)
-                for jf in sub_vectors.glob("*.json"):
-                    dest = target_vectors / jf.name
-                    if overwrite or not dest.exists():
-                        shutil.copy2(jf, dest)
+                shutil.copytree(sub_vectors, target_vectors, dirs_exist_ok=True)
 
             # Check if assets_path contains runner/
             sub_runner = assets_path / "runner"
@@ -281,6 +274,9 @@ class Cando2Preparer:
                 if target_runner.exists():
                     shutil.rmtree(target_runner)
                 shutil.copytree(sub_runner, target_runner)
+        elif assets_path.is_file():
+            target_vectors.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(assets_path, target_vectors / assets_path.name)
 
     def _patch_runner_dependencies(self, staged_runner_dir: Path) -> None:
         for cargo_toml in staged_runner_dir.rglob("Cargo.toml"):

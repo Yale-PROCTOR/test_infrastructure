@@ -317,7 +317,7 @@ class Cando2Runner:
                 execution_error=f"test_vectors directory not found for {cwd}"
             )
 
-        test_vectors = sorted(test_vectors_dir.glob("*.json"))
+        test_vectors = sorted(test_vectors_dir.rglob("*.json"))
 
         bin_over = bin_override or self.bin_override
         lib_over = lib_override or self.lib_override
