@@ -80,8 +80,12 @@ def _build_instructions(kind: str) -> str:
 def _build_evaluation_feedback(evaluation: EvaluationResult) -> str:
     sections: list[str] = [
         "## Previous Evaluation Feedback:",
-        evaluation.summary,
     ]
+
+    summary_text = evaluation.summary
+    if len(summary_text) > 8000:
+        summary_text = summary_text[:8000] + "\n... [summary truncated]"
+    sections.append(summary_text)
 
     if evaluation.compiler_errors:
         sections.append("\n### Compiler Errors to Fix:")
@@ -89,19 +93,25 @@ def _build_evaluation_feedback(evaluation: EvaluationResult) -> str:
             sections.append(f"```text\n{err}\n```")
 
     if evaluation.execution_error:
-        sections.append(
-            f"\n### Execution Error:\n```text\n{evaluation.execution_error}\n```"
-        )
+        err_msg = evaluation.execution_error
+        if len(err_msg) > 4000:
+            err_msg = err_msg[:4000] + "\n... [error truncated]"
+        sections.append(f"\n### Execution Error:\n```text\n{err_msg}\n```")
 
     if evaluation.failing_testcases:
         sections.append("\n### Failing Test Vector Details:")
-        for tc in evaluation.failing_testcases:
+        for tc in evaluation.failing_testcases[:8]:
             name = tc.get("name", "unknown")
             msg = tc.get("message") or tc.get("outcome") or "failure"
             diff = tc.get("diff")
+            if diff and len(str(diff)) > 1500:
+                diff = str(diff)[:1500] + "\n... [diff truncated]"
             sections.append(f"- **Vector `{name}`**: {msg}")
             if diff:
                 sections.append(f"  ```diff\n{diff}\n  ```")
+        if len(evaluation.failing_testcases) > 8:
+            remaining = len(evaluation.failing_testcases) - 8
+            sections.append(f"\n... and {remaining} more failing test vector(s).")
 
     return "\n".join(sections)
 

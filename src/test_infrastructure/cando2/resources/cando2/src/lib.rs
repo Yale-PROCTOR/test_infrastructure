@@ -256,9 +256,11 @@ macro_rules! harness {
         /// Default name of the symbol/function to run. Defaults to `CANDIDATE_NAME` without the
         /// `_lib` suffix at the end
         static CANDIDATE_SYMBOL_NAME: LazyLock<String> = LazyLock::new(|| {
-            CANDIDATE_NAME.strip_suffix("_lib")
-                .unwrap_or_else(|| CandoError::str_to_err("Error stripping `_lib` sufix from candidate name").exit())
-                .to_string()
+            if let Some(stripped) = CANDIDATE_NAME.strip_suffix("_lib") {
+                stripped.to_string()
+            } else {
+                CANDIDATE_NAME.clone()
+            }
         });
 
         /// The shared library from which to load the symbol for the candidate.
