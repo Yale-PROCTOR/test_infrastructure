@@ -157,7 +157,7 @@ def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
 
 
 def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
-    from test_infrastructure.core.agent import FakeAgentBinary
+    from test_infrastructure.core.agents import FakeAgentBinary
     from test_infrastructure.core.loop import ConvergenceLoop
     from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
     from test_infrastructure.rstest.strategy import RstestStrategy
@@ -213,7 +213,7 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
-    from test_infrastructure.core.agent import FakeAgentBinary
+    from test_infrastructure.core.agents import FakeAgentBinary
     from test_infrastructure.core.loop import ConvergenceLoop
     from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
     from test_infrastructure.rstest.strategy import RstestStrategy
@@ -374,7 +374,7 @@ def test_main_cli_teardown_cando2(monkeypatch, tmp_path: Path) -> None:
 
 def test_main_cli_generate_cando2(monkeypatch, tmp_path: Path) -> None:
     from test_infrastructure.cando2.strategy import Cando2Strategy
-    from test_infrastructure.core.agent import FakeAgentBinary
+    from test_infrastructure.core.agents import FakeAgentBinary
     from test_infrastructure.core.loop import ConvergenceLoop
     from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
 

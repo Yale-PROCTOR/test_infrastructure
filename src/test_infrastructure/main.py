@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from test_infrastructure.core.agent import get_agent
+from test_infrastructure.core.agents import get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import TestGenConfig
 from test_infrastructure.core.registry import (

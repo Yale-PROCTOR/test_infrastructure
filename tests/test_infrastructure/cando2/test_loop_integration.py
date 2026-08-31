@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from test_infrastructure.cando2.strategy import Cando2Strategy
-from test_infrastructure.core.agent import FakeAgentBinary
+from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.coverage import CoverageItem, CoverageSummary
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig

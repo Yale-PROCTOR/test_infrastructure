@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import abc
+import logging
+import re
+import subprocess
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Protocol
+
+from pydantic import BaseModel, ConfigDict
+
+from test_infrastructure.core.telemetry import AttemptTelemetry
+
+logger = logging.getLogger(__name__)
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+AgentMetrics = AttemptTelemetry
+
+
+def _describe_command(cmd: Sequence[str], max_len: int = 80) -> str:
+    """Render argv eliding long prompt arguments for concise logging."""
+    parts = []
+    for arg in cmd:
+        if "\n" in arg or len(arg) > max_len:
+            parts.append(f"<{len(arg)} chars>")
+        else:
+            parts.append(arg)
+    return " ".join(parts)
+
+
+class AgentExecutionResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    __test__ = False
+
+    success: bool
+    exit_code: int
+    stdout: str
+    stderr: str
+    duration_s: float
+    error_message: str = ""
+
+
+class AgentBinary(Protocol):
+    """Protocol for coding agent binary execution."""
+
+    @property
+    def name(self) -> str: ...
+
+    def run(
+        self,
+        workspace_dir: Path,
+        prompt: str,
+        timeout_s: float,
+    ) -> AgentExecutionResult: ...
+
+    def parse_trajectory(self, stdout: str) -> tuple[str, AgentMetrics]: ...
+
+    def summarise_events(self, stdout: str) -> str: ...
+
+
+def run_agent_subprocess(
+    cmd: list[str],
+    workspace_dir: Path,
+    agent_name: str,
+    timeout_s: float,
+    summarizer: Callable[[str], str] | None = None,
+) -> AgentExecutionResult:
+    """Execute an agent subprocess command with timeout and error handling."""
+    workspace_dir = workspace_dir.resolve()
+    logger.info(
+        "Executing %s agent in %s: %s",
+        agent_name,
+        workspace_dir,
+        _describe_command(cmd),
+    )
+    start_time = time.monotonic()
+    try:
+        res = subprocess.run(
+            cmd,
+            cwd=workspace_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+        duration = time.monotonic() - start_time
+        success = res.returncode == 0
+        if summarizer is not None:
+            summary = summarizer(res.stdout)
+            if summary:
+                logger.info("%s summary: %s", agent_name, summary)
+        return AgentExecutionResult(
+            success=success,
+            exit_code=res.returncode,
+            stdout=res.stdout,
+            stderr="",
+            duration_s=duration,
+            error_message="" if success else f"Exit code {res.returncode}",
+        )
+    except subprocess.TimeoutExpired as e:
+        duration = time.monotonic() - start_time
+        logger.error(
+            "%s agent execution timed out after %.1f seconds",
+            agent_name,
+            timeout_s,
+        )
+        raw_out = e.stdout
+        stdout = raw_out.decode() if isinstance(raw_out, bytes) else (raw_out or "")
+        return AgentExecutionResult(
+            success=False,
+            exit_code=-1,
+            stdout=stdout,
+            stderr="",
+            duration_s=duration,
+            error_message=f"Timeout after {timeout_s}s",
+        )
+    except Exception as e:
+        duration = time.monotonic() - start_time
+        logger.error("Failed to spawn %s agent binary: %s", agent_name, e)
+        return AgentExecutionResult(
+            success=False,
+            exit_code=-1,
+            stdout="",
+            stderr=str(e),
+            duration_s=duration,
+            error_message=str(e),
+        )
+
+
+class BaseAgentBinary(abc.ABC):
+    """Abstract base class for coding agents managing prompt lifecycle."""
+
+    @property
+    @abc.abstractmethod
+    def name(self) -> str:
+        """Display name of the coding agent."""
+
+    def setup_workspace(self, workspace_dir: Path) -> None:
+        """Hook for agent-specific workspace configuration (e.g. sandbox configs)."""
+        del workspace_dir
+
+    @abc.abstractmethod
+    def build_command(
+        self,
+        workspace_dir: Path,
+        prompt_file: Path,
+    ) -> list[str]:
+        """Construct the CLI argument list for invocation."""
+
+    @abc.abstractmethod
+    def parse_trajectory(self, stdout: str) -> tuple[str, AgentMetrics]:
+        """Parse raw agent output into a human-readable log and telemetry."""
+
+    @abc.abstractmethod
+    def summarise_events(self, stdout: str) -> str:
+        """Condense event stream into a one-line summary."""
+
+    def run(
+        self,
+        workspace_dir: Path,
+        prompt: str,
+        timeout_s: float,
+    ) -> AgentExecutionResult:
+        """Write prompt to workspace file, configure environment, and run agent."""
+        self.setup_workspace(workspace_dir)
+        prompt_file = workspace_dir / ".agent_prompt.md"
+        try:
+            prompt_file.write_text(prompt, encoding="utf-8")
+            cmd = self.build_command(workspace_dir, prompt_file)
+            return run_agent_subprocess(
+                cmd,
+                workspace_dir,
+                self.name,
+                timeout_s,
+                summarizer=self.summarise_events,
+            )
+        finally:
+            prompt_file.unlink(missing_ok=True)

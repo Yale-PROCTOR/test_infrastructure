@@ -4,7 +4,7 @@ import json
 import logging
 from pathlib import Path
 
-from test_infrastructure.core.agent import AgentBinary
+from test_infrastructure.core.agents import AgentBinary
 from test_infrastructure.core.models import (
     EvaluationResult,
     TestGenConfig,

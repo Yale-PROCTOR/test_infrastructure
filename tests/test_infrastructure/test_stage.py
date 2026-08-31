@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from test_infrastructure.core.agent import FakeAgentBinary
+from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.envelope import (
     InputArtifacts,

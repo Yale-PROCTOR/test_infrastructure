@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import override
 
-from test_infrastructure.core.agent import FakeAgentBinary
+from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig
 from test_infrastructure.core.protocols import TestGenStrategy
