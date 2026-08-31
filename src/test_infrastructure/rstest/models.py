@@ -5,6 +5,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from test_infrastructure.core.coverage import (
+    CoverageSummary,
+)
+
 ProjectKind = Literal["bin", "lib"]
 
 
@@ -37,58 +41,6 @@ class TestCaseFailure(BaseModel):
     message: str
     test_vector_path: Path | None = None
     test_vector_data: dict[str, Any] | None = None
-
-
-class CoverageItem(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    count: int = 0
-    covered: int = 0
-    percent: float = 0.0
-
-
-class FileCoverage(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    filename: str
-    lines: CoverageItem = Field(default_factory=CoverageItem)
-    functions: CoverageItem = Field(default_factory=CoverageItem)
-    regions: CoverageItem = Field(default_factory=CoverageItem)
-
-
-class CoverageSummary(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    lines: CoverageItem = Field(default_factory=CoverageItem)
-    functions: CoverageItem = Field(default_factory=CoverageItem)
-    regions: CoverageItem = Field(default_factory=CoverageItem)
-    files: list[FileCoverage] = Field(default_factory=list)
-
-    def format_readable(self) -> str:
-        lines = [
-            "Coverage Summary:",
-            (
-                f"  Lines:     {self.lines.covered}/{self.lines.count} "
-                f"({self.lines.percent:.1f}%)"
-            ),
-            (
-                f"  Functions: {self.functions.covered}/{self.functions.count} "
-                f"({self.functions.percent:.1f}%)"
-            ),
-            (
-                f"  Regions:   {self.regions.covered}/{self.regions.count} "
-                f"({self.regions.percent:.1f}%)"
-            ),
-        ]
-        if self.files:
-            lines.append("\nFile Details:")
-            for f in self.files:
-                rel = Path(f.filename).name
-                lines.append(
-                    f"  - {rel}: lines {f.lines.percent:.1f}%, "
-                    f"funcs {f.functions.percent:.1f}%"
-                )
-        return "\n".join(lines)
 
 
 class TestRunResult(BaseModel):

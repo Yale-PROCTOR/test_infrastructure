@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from test_infrastructure.cando2.prompts import build_cando2_prompt
+from test_infrastructure.core.models import EvaluationResult
+
+
+def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_lib"\nversion = "0.1.0"\n\n[lib]\nname = "my_lib"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "runner").mkdir()
+    (tmp_path / "runner" / "Cargo.toml").write_text(
+        '[package]\nname = "r"\n', encoding="utf-8"
+    )
+
+    eval_res = EvaluationResult(
+        passed=False,
+        tests_count=2,
+        failures_count=1,
+        summary="1 passed, 1 failed",
+        failing_testcases=[
+            {
+                "name": "vec_1",
+                "message": "VectorComparisonFailed",
+                "diff": "- 10\n+ 20",
+            }
+        ],
+    )
+
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1, min_coverage=80.0)
+    assert "# Task: Author and Validate Rust Tests via cando2 (Attempt 1)" in prompt
+    assert "Project Kind: `lib`" in prompt
+    assert "runner/src/main.rs" in prompt
+    assert "1 passed, 1 failed" in prompt
+    assert "Vector `vec_1`" in prompt
+    assert "- 10" in prompt
+    assert "Target Line Coverage: 80.0%" in prompt
+
+
+def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "my_bin"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    eval_res = EvaluationResult(
+        passed=False,
+        tests_count=1,
+        failures_count=0,
+        errors_count=1,
+        summary="Compilation failed",
+        compiler_errors=["error[E0425]: cannot find value `x`"],
+    )
+
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=2)
+    assert "Project Kind: `bin`" in prompt
+    assert "Binary Testing with cando2" in prompt
+    assert "error[E0425]: cannot find value `x`" in prompt

@@ -352,9 +352,19 @@ class OpenCodeAgent:
         self.extra_args = extra_args or []
 
     def build_command(
-        self, prompt: str, workspace_dir: Path | None = None
+        self,
+        prompt_file: Path,
+        workspace_dir: Path | None = None,
     ) -> list[str]:
-        cmd = [self.binary, "run", prompt, "--format", "json"]
+        cmd = [
+            self.binary,
+            "run",
+            "Please follow all instructions in the attached prompt file.",
+            "-f",
+            str(prompt_file.resolve()),
+            "--format",
+            "json",
+        ]
         if workspace_dir is not None:
             cmd.extend(["--dir", str(workspace_dir.resolve())])
         if self.model:
@@ -369,8 +379,13 @@ class OpenCodeAgent:
         timeout_s: float,
     ) -> AgentExecutionResult:
         _ensure_opencode_config(workspace_dir)
-        cmd = self.build_command(prompt, workspace_dir=workspace_dir)
-        return _run_agent_command(cmd, workspace_dir, "OpenCode", timeout_s)
+        prompt_file = workspace_dir / ".agent_prompt.md"
+        try:
+            prompt_file.write_text(prompt, encoding="utf-8")
+            cmd = self.build_command(prompt_file, workspace_dir=workspace_dir)
+            return _run_agent_command(cmd, workspace_dir, "OpenCode", timeout_s)
+        finally:
+            prompt_file.unlink(missing_ok=True)
 
     def parse_trajectory(self, stdout: str) -> tuple[str, AgentMetrics]:
         """Parse OpenCode JSON event stream into readable log and metrics."""

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from test_infrastructure.core.models import EvaluationResult
 
@@ -14,6 +14,11 @@ class TestGenStrategy(Protocol):
     @property
     def name(self) -> str:
         """Name of the strategy."""
+        ...
+
+    @classmethod
+    def add_cli_arguments(cls, parser: Any) -> None:
+        """Register strategy-specific CLI arguments onto the given parser/group."""
         ...
 
     def setup_workspace(

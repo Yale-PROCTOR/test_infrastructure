@@ -33,22 +33,27 @@ def test_opencode_agent_build_command(tmp_path: Path) -> None:
         binary="opencode",
         model="model",
     )
-    cmd = agent.build_command("Generate test harness")
+    prompt_file = tmp_path / "prompt.md"
+    cmd = agent.build_command(prompt_file)
     assert cmd == [
         "opencode",
         "run",
-        "Generate test harness",
+        "Please follow all instructions in the attached prompt file.",
+        "-f",
+        str(prompt_file.resolve()),
         "--format",
         "json",
         "--model",
         "model",
     ]
 
-    cmd_dir = agent.build_command("Generate test harness", workspace_dir=tmp_path)
+    cmd_dir = agent.build_command(prompt_file, workspace_dir=tmp_path)
     assert cmd_dir == [
         "opencode",
         "run",
-        "Generate test harness",
+        "Please follow all instructions in the attached prompt file.",
+        "-f",
+        str(prompt_file.resolve()),
         "--format",
         "json",
         "--dir",

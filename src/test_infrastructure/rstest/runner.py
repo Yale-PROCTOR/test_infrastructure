@@ -12,10 +12,9 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
+from test_infrastructure.core.coverage import parse_llvm_cov_json
 from test_infrastructure.rstest.models import (
-    CoverageItem,
     CoverageSummary,
-    FileCoverage,
     TestCaseFailure,
     TestRunResult,
 )
@@ -126,72 +125,6 @@ def extract_compiler_errors(stdout: str) -> list[str]:
             errors.append(rendered)
 
     return errors
-
-
-def parse_llvm_cov_json(json_str: str) -> CoverageSummary:
-    """Parses cargo-llvm-cov summary JSON into CoverageSummary."""
-    try:
-        data = json.loads(json_str)
-    except json.JSONDecodeError:
-        return CoverageSummary()
-
-    export_data = data.get("data", [])
-    if not export_data:
-        return CoverageSummary()
-
-    first_export = export_data[0]
-    totals = first_export.get("totals", {})
-
-    lines = CoverageItem(
-        count=int(totals.get("lines", {}).get("count", 0)),
-        covered=int(totals.get("lines", {}).get("covered", 0)),
-        percent=float(totals.get("lines", {}).get("percent", 0.0)),
-    )
-    functions = CoverageItem(
-        count=int(totals.get("functions", {}).get("count", 0)),
-        covered=int(totals.get("functions", {}).get("covered", 0)),
-        percent=float(totals.get("functions", {}).get("percent", 0.0)),
-    )
-    regions = CoverageItem(
-        count=int(totals.get("regions", {}).get("count", 0)),
-        covered=int(totals.get("regions", {}).get("covered", 0)),
-        percent=float(totals.get("regions", {}).get("percent", 0.0)),
-    )
-
-    files: list[FileCoverage] = []
-    for f in first_export.get("files", []):
-        fn = str(f.get("filename", ""))
-        summary = f.get("summary", {})
-        f_lines = CoverageItem(
-            count=int(summary.get("lines", {}).get("count", 0)),
-            covered=int(summary.get("lines", {}).get("covered", 0)),
-            percent=float(summary.get("lines", {}).get("percent", 0.0)),
-        )
-        f_funcs = CoverageItem(
-            count=int(summary.get("functions", {}).get("count", 0)),
-            covered=int(summary.get("functions", {}).get("covered", 0)),
-            percent=float(summary.get("functions", {}).get("percent", 0.0)),
-        )
-        f_regions = CoverageItem(
-            count=int(summary.get("regions", {}).get("count", 0)),
-            covered=int(summary.get("regions", {}).get("covered", 0)),
-            percent=float(summary.get("regions", {}).get("percent", 0.0)),
-        )
-        files.append(
-            FileCoverage(
-                filename=fn,
-                lines=f_lines,
-                functions=f_funcs,
-                regions=f_regions,
-            )
-        )
-
-    return CoverageSummary(
-        lines=lines,
-        functions=functions,
-        regions=regions,
-        files=files,
-    )
 
 
 class TestRunner:

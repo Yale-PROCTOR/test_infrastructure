@@ -6,11 +6,15 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from test_infrastructure.core.agent import get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import TestGenConfig
-from test_infrastructure.core.registry import get_strategy
+from test_infrastructure.core.registry import (
+    get_strategy,
+    get_strategy_factories,
+)
 from test_infrastructure.core.workspace import (
     WorkspaceManager,
     redirect_streams,
@@ -44,7 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
-    # Common parent parser for workspace commands
+    # Common parent parser for all strategy subparsers
     base_parser = argparse.ArgumentParser(
         add_help=False,
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -59,30 +63,6 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         required=True,
         help="Path to Rust project",
-    )
-    base_parser.add_argument(
-        "--strategy",
-        type=str,
-        default=TestGenConfig.model_fields["strategy"].default,
-        help="Test generation strategy",
-    )
-    base_parser.add_argument(
-        "--vectors",
-        type=Path,
-        default=TestGenConfig.model_fields["vectors"].default,
-        help="Directory with initial test vector JSONs",
-    )
-    base_parser.add_argument(
-        "--bin-override",
-        type=Path,
-        default=TestGenConfig.model_fields["bin_override"].default,
-        help="Path to pre-compiled or instrumented binary override",
-    )
-    base_parser.add_argument(
-        "--lib-override",
-        type=Path,
-        default=TestGenConfig.model_fields["lib_override"].default,
-        help="Path to pre-compiled or instrumented library override (.rlib)",
     )
     base_parser.add_argument(
         "--timeout",
@@ -105,83 +85,127 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # setup subcommand
+    # 1. setup subcommand
     setup_p = subparsers.add_parser(
         "setup",
-        parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Scaffold test harness and dev-dependencies",
     )
-    setup_p.add_argument(
-        "--overwrite",
-        "--force",
-        dest="overwrite",
-        action="store_true",
-        help="Overwrite existing test harness files",
-    )
+    setup_strategies = setup_p.add_subparsers(dest="strategy", required=True)
+    for name, factory in get_strategy_factories().items():
+        p = setup_strategies.add_parser(
+            name,
+            parents=[base_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            help=f"Setup test harness via '{name}' strategy",
+        )
+        p.add_argument(
+            "--overwrite",
+            "--force",
+            dest="overwrite",
+            action="store_true",
+            help="Overwrite existing test harness files",
+        )
+        add_args_fn = getattr(factory, "add_cli_arguments", None)
+        if callable(add_args_fn):
+            add_args_fn(p)
 
-    # run subcommand
+    # 2. run subcommand
     run_p = subparsers.add_parser(
         "run",
-        parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run tests and parse results (auto-scaffolding harness if missing)",
     )
-    run_p.add_argument(
-        "--json",
-        action="store_true",
-        default=False,
-        help="Output test evaluation results as serialized JSON to stdout",
-    )
+    run_strategies = run_p.add_subparsers(dest="strategy", required=True)
+    for name, factory in get_strategy_factories().items():
+        p = run_strategies.add_parser(
+            name,
+            parents=[base_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            help=f"Run tests via '{name}' strategy",
+        )
+        p.add_argument(
+            "--json",
+            action="store_true",
+            default=False,
+            help="Output test evaluation results as serialized JSON to stdout",
+        )
+        add_args_fn = getattr(factory, "add_cli_arguments", None)
+        if callable(add_args_fn):
+            add_args_fn(p)
 
-    # generate subcommand (full convergence loop)
+    # 3. generate subcommand (full convergence loop)
     gen_p = subparsers.add_parser(
         "generate",
-        parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run autonomous iterative test generation loop with a coding agent",
     )
-    mode_group = gen_p.add_mutually_exclusive_group(required=True)
-    mode_group.add_argument(
-        "--run-dir",
-        type=Path,
-        default=None,
-        help="Base run directory mapping to canonical out/rust, out/artifacts, work",
-    )
-    mode_group.add_argument(
-        "--in-place",
-        action="store_true",
-        default=False,
-        help="Run test generation directly in-place on the target project directory",
-    )
-    gen_p.add_argument(
-        "--agent",
-        type=str,
-        default=TestGenConfig.model_fields["agent"].default,
-        help="Agent binary to use",
-    )
-    gen_p.add_argument(
-        "--model",
-        type=str,
-        default=TestGenConfig.model_fields["model"].default,
-        help="Model identifier for agent binary",
-    )
-    gen_p.add_argument(
-        "--attempts",
-        type=int,
-        default=TestGenConfig.model_fields["attempts"].default,
-        help="Maximum loop iteration attempts",
-    )
+    gen_strategies = gen_p.add_subparsers(dest="strategy", required=True)
+    for name, factory in get_strategy_factories().items():
+        p = gen_strategies.add_parser(
+            name,
+            parents=[base_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            help=f"Generate tests via '{name}' strategy",
+        )
+        mode_group = p.add_mutually_exclusive_group(required=True)
+        mode_group.add_argument(
+            "--run-dir",
+            type=Path,
+            default=None,
+            help=(
+                "Base run directory mapping to canonical out/rust, out/artifacts, work"
+            ),
+        )
+        mode_group.add_argument(
+            "--in-place",
+            action="store_true",
+            default=False,
+            help=(
+                "Run test generation directly in-place on the target project directory"
+            ),
+        )
+        p.add_argument(
+            "--agent",
+            type=str,
+            default=TestGenConfig.model_fields["agent"].default,
+            help="Agent binary to use",
+        )
+        p.add_argument(
+            "--model",
+            type=str,
+            default=TestGenConfig.model_fields["model"].default,
+            help="Model identifier for agent binary",
+        )
+        p.add_argument(
+            "--attempts",
+            type=int,
+            default=TestGenConfig.model_fields["attempts"].default,
+            help="Maximum loop iteration attempts",
+        )
+        add_args_fn = getattr(factory, "add_cli_arguments", None)
+        if callable(add_args_fn):
+            add_args_fn(p)
 
-    # teardown subcommand
-    subparsers.add_parser(
+    # 4. teardown subcommand
+    teardown_p = subparsers.add_parser(
         "teardown",
-        parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        help="Teardown test harness, vectors, nextest config, and dev-dependencies",
+        help="Teardown test harness, vectors, and strategy artifacts",
     )
+    teardown_strategies = teardown_p.add_subparsers(dest="strategy", required=True)
+    for name, factory in get_strategy_factories().items():
+        p = teardown_strategies.add_parser(
+            name,
+            parents=[base_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            help=f"Teardown '{name}' test artifacts",
+        )
+        add_args_fn = getattr(factory, "add_cli_arguments", None)
+        if callable(add_args_fn):
+            add_args_fn(p)
 
-    # stage subcommand (Proctor envelope)
+    # 5. stage subcommand (Proctor envelope)
     stage_p = subparsers.add_parser(
         "stage",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -206,6 +230,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     return parser
+
+
+def extract_strategy_kwargs(args: argparse.Namespace) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {}
+    if getattr(args, "bin_override", None) is not None:
+        kwargs["bin_override"] = resolve_cli_path(args.bin_override)
+    if getattr(args, "lib_override", None) is not None:
+        kwargs["lib_override"] = resolve_cli_path(args.lib_override)
+    if getattr(args, "cando_path", None) is not None:
+        kwargs["cando2_path"] = resolve_cli_path(args.cando_path)
+    if getattr(args, "runner", None) is not None:
+        kwargs["runner"] = resolve_cli_path(args.runner)
+    return kwargs
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -250,10 +287,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         min_coverage=getattr(args, "min_coverage", None),
     )
 
+    strategy_kwargs = extract_strategy_kwargs(args)
+
     if args.command == "teardown":
         logger.info("Tearing down test artifacts in %s", project_dir)
         try:
-            strategy = get_strategy(config.strategy)
+            strategy = get_strategy(config.strategy, **strategy_kwargs)
             strategy.teardown(project_dir)
             logger.info("Teardown completed successfully.")
             return 0
@@ -268,11 +307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 project_dir,
                 config.strategy,
             )
-            strategy = get_strategy(
-                config.strategy,
-                bin_override=config.bin_override,
-                lib_override=config.lib_override,
-            )
+            strategy = get_strategy(config.strategy, **strategy_kwargs)
             strategy.setup_workspace(
                 project_dir=project_dir,
                 initial_assets=config.vectors,
@@ -287,11 +322,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "run":
         try:
-            strategy = get_strategy(
-                config.strategy,
-                bin_override=config.bin_override,
-                lib_override=config.lib_override,
-            )
+            strategy = get_strategy(config.strategy, **strategy_kwargs)
             # Ensure harness and dev-dependencies are set up non-destructively
             strategy.setup_workspace(
                 project_dir=project_dir,
@@ -357,11 +388,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 1
 
             try:
-                strategy = get_strategy(
-                    config.strategy,
-                    bin_override=config.bin_override,
-                    lib_override=config.lib_override,
-                )
+                strategy = get_strategy(config.strategy, **strategy_kwargs)
             except Exception as e:
                 logger.error(
                     "Failed to initialize strategy: %s", e, exc_info=args.debug

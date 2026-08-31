@@ -28,6 +28,29 @@ class RstestStrategy(TestGenStrategy):
     def name(self) -> str:
         return "rstest"
 
+    @classmethod
+    @override
+    def add_cli_arguments(cls, parser: Any) -> None:
+        """Register rstest-specific CLI options."""
+        parser.add_argument(
+            "--vectors",
+            type=Path,
+            default=None,
+            help="Directory with initial test vector JSONs",
+        )
+        parser.add_argument(
+            "--bin-override",
+            type=Path,
+            default=None,
+            help="Path to pre-compiled or instrumented binary override",
+        )
+        parser.add_argument(
+            "--lib-override",
+            type=Path,
+            default=None,
+            help="Path to pre-compiled or instrumented library override (.rlib)",
+        )
+
     @override
     def setup_workspace(
         self,

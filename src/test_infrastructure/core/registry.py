@@ -31,7 +31,16 @@ def get_strategy(name: str, **kwargs: Any) -> TestGenStrategy:
         raise ValueError(
             f"Unknown test generation strategy '{name}'. Available: {available}"
         )
-    return factory(**kwargs)
+    import inspect
+
+    sig = inspect.signature(factory)
+    filtered = {
+        k: v
+        for k, v in kwargs.items()
+        if k in sig.parameters
+        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    }
+    return factory(**filtered)
 
 
 def list_strategies() -> list[str]:
@@ -40,8 +49,19 @@ def list_strategies() -> list[str]:
     return sorted(_STRATEGY_FACTORIES.keys())
 
 
+def get_strategy_factories() -> dict[str, Callable[..., TestGenStrategy]]:
+    """Return a copy of all registered strategy factories."""
+    _ensure_builtins_registered()
+    return dict(_STRATEGY_FACTORIES)
+
+
 def _ensure_builtins_registered() -> None:
     if "rstest" not in _STRATEGY_FACTORIES:
         from test_infrastructure.rstest.strategy import RstestStrategy
 
         register_strategy("rstest", RstestStrategy)
+
+    if "cando2" not in _STRATEGY_FACTORIES:
+        from test_infrastructure.cando2.strategy import Cando2Strategy
+
+        register_strategy("cando2", Cando2Strategy)
