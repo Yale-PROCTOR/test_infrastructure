@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from test_infrastructure.core.agents.claude import ClaudeCodeAgent
+from test_infrastructure.core.agents.claude import (
+    _CLAUDE_ALLOWED_TOOLS,
+    ClaudeCodeAgent,
+)
 
 
 def test_claude_code_agent_build_command_default_model(tmp_path: Path) -> None:
@@ -15,7 +18,10 @@ def test_claude_code_agent_build_command_default_model(tmp_path: Path) -> None:
         f"@{prompt_file.name}",
         "--output-format",
         "stream-json",
-        "--dangerously-skip-permissions",
+        "--permission-mode",
+        "dontAsk",
+        "--allowed-tools",
+        _CLAUDE_ALLOWED_TOOLS,
         "--add-dir",
         "/tmp",
         "--model",
@@ -37,7 +43,10 @@ def test_claude_code_agent_build_command_custom_model(tmp_path: Path) -> None:
         f"@{prompt_file.name}",
         "--output-format",
         "stream-json",
-        "--dangerously-skip-permissions",
+        "--permission-mode",
+        "dontAsk",
+        "--allowed-tools",
+        _CLAUDE_ALLOWED_TOOLS,
         "--add-dir",
         "/tmp",
         "--model",

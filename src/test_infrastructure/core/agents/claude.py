@@ -14,6 +14,14 @@ logger = logging.getLogger(__name__)
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
+_CLAUDE_ALLOWED_TOOLS = (
+    "Read(./**),Read(/tmp/**),"
+    "Write(./**),Write(/tmp/**),"
+    "Edit(./**),Edit(/tmp/**),"
+    "Bash,Glob,Grep"
+)
+
+
 class ClaudeCodeAgent(BaseAgentBinary):
     """Coding agent driver for Claude Code CLI."""
 
@@ -45,7 +53,10 @@ class ClaudeCodeAgent(BaseAgentBinary):
             f"@{prompt_file.name}",
             "--output-format",
             "stream-json",
-            "--dangerously-skip-permissions",
+            "--permission-mode",
+            "dontAsk",
+            "--allowed-tools",
+            _CLAUDE_ALLOWED_TOOLS,
             "--add-dir",
             "/tmp",
         ]
