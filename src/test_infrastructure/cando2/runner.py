@@ -467,6 +467,12 @@ class Cando2Runner:
             else:
                 benchmark_root = cwd
 
+        abs_benchmark_root = (
+            benchmark_root.parent.resolve() / benchmark_root.name
+            if not benchmark_root.is_absolute()
+            else benchmark_root
+        )
+
         run_env = os.environ.copy()
         if cov_env:
             run_env.update(cov_env)
@@ -516,7 +522,7 @@ class Cando2Runner:
                     v_cmd = [
                         str(runner_exe.resolve()),
                         "--test-root-dir",
-                        str(benchmark_root.resolve()),
+                        str(abs_benchmark_root),
                         "--rust",
                         "--log-level",
                         "none",
@@ -555,7 +561,7 @@ class Cando2Runner:
                 cmd = [
                     str(runner_exe.resolve()),
                     "--test-root-dir",
-                    str(benchmark_root.resolve()),
+                    str(abs_benchmark_root),
                     "--rust",
                     "--log-level",
                     "none",
