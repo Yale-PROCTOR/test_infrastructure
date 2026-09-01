@@ -379,10 +379,8 @@ class Cando2Runner:
 
         if kind == "lib":
             requested_lib = None
-            runner_dir = (
-                layout.staged_runner_dir
-                if layout.staged_runner_dir.exists()
-                else layout.find_runner_dir()
+            runner_dir = layout.find_runner_dir() or (
+                layout.staged_runner_dir if layout.staged_runner_dir.exists() else None
             )
             if runner_dir is not None:
                 runner_main = runner_dir / "src" / "main.rs"
@@ -420,18 +418,19 @@ class Cando2Runner:
 
         try:
             if kind == "lib":
-                staged_runner = layout.staged_runner_dir
-                if not staged_runner.exists():
-                    source_runner = layout.find_runner_dir()
-                    if not source_runner:
-                        return Cando2RunResult(
-                            tests=len(test_vectors),
-                            execution_error=(
-                                "No runner directory found for library project"
-                            ),
-                        )
+                source_runner = layout.find_runner_dir()
+                if source_runner is not None and source_runner.exists():
                     preparer = Cando2Preparer(cwd, self.cando2_path)
                     staged_runner = preparer.stage_runner(source_runner)
+                elif layout.staged_runner_dir.exists():
+                    staged_runner = layout.staged_runner_dir
+                else:
+                    return Cando2RunResult(
+                        tests=len(test_vectors),
+                        execution_error=(
+                            "No runner directory found for library project"
+                        ),
+                    )
 
                 runner_exe = self.build_custom_runner(staged_runner, timeout_s)
                 subcommand = "lib"
