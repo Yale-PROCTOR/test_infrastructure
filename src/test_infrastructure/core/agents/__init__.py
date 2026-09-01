@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from test_infrastructure.core.agents.antigravity import AntigravityAgent
 from test_infrastructure.core.agents.base import (
     AgentBinary,
     AgentExecutionResult,
@@ -21,6 +22,7 @@ __all__ = [
     "AgentBinary",
     "AgentExecutionResult",
     "AgentMetrics",
+    "AntigravityAgent",
     "BaseAgentBinary",
     "ClaudeCodeAgent",
     "FakeAgentBinary",

@@ -3,10 +3,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from test_infrastructure.core.agents.antigravity import AntigravityAgent
 from test_infrastructure.core.agents.base import AgentBinary
 from test_infrastructure.core.agents.claude import ClaudeCodeAgent
 from test_infrastructure.core.agents.fake import FakeAgentBinary
 from test_infrastructure.core.agents.opencode import OpenCodeAgent
+
+
+def _antigravity(model: str | None = None, **kwargs: Any) -> AntigravityAgent:
+    return AntigravityAgent(model=model, **kwargs)
 
 
 def _claude_code(model: str | None = None, **kwargs: Any) -> ClaudeCodeAgent:
@@ -25,6 +30,7 @@ def _fake(model: str | None = None, **kwargs: Any) -> FakeAgentBinary:
 AGENT_REGISTRY: dict[str, Callable[..., AgentBinary]] = {
     "opencode": _opencode,
     "claude-code": _claude_code,
+    "antigravity": _antigravity,
     "fake": _fake,
 }
 
