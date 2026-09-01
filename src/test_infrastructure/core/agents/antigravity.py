@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import override
@@ -14,6 +15,22 @@ logger = logging.getLogger(__name__)
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
+_ANTIGRAVITY_SETTINGS_CONFIG = """{
+  "allowNonWorkspaceAccess": false,
+  "permissions": {
+    "allow": [
+      "command(*)",
+      "read_file(*)",
+      "write_file(*)"
+    ]
+  }
+}
+"""
+
+
+_DEFAULT_CACHE_HOME = Path(__file__).parent / ".cache" / "antigravity"
+
+
 class AntigravityAgent(BaseAgentBinary):
     """Coding agent driver for the Google Antigravity CLI (agy)."""
 
@@ -22,15 +39,71 @@ class AntigravityAgent(BaseAgentBinary):
         binary: str = "agy",
         model: str | None = None,
         extra_args: list[str] | None = None,
+        cache_home: Path | None = None,
     ) -> None:
         self.binary = binary
         self.model = model or "gemini-3.7-flash-low"
         self.extra_args = extra_args or []
+        self.cache_home = cache_home or _DEFAULT_CACHE_HOME
 
     @property
     @override
     def name(self) -> str:
         return "Antigravity"
+
+    @classmethod
+    def ensure_config(cls, cache_home: Path | None = None) -> Path:
+        """Ensure isolated session HOME with permissions config exists."""
+        session_home = (cache_home or _DEFAULT_CACHE_HOME).resolve()
+        cli_dir = session_home / ".gemini" / "antigravity-cli"
+        cli_dir.mkdir(parents=True, exist_ok=True)
+
+        # Link host CLI credentials/auth into session HOME
+        host_cli_dir = Path.home() / ".gemini" / "antigravity-cli"
+        if host_cli_dir.exists():
+            for item in host_cli_dir.iterdir():
+                target_link = cli_dir / item.name
+                if item.name != "settings.json" and not target_link.exists():
+                    try:
+                        target_link.symlink_to(item)
+                    except Exception as e:
+                        logger.debug("Could not link %s: %s", item, e)
+
+        # Link developer toolchains and configs from real HOME to prevent side-effects
+        for shared_item in [
+            ".cargo",
+            ".rustup",
+            ".gitconfig",
+            ".ssh",
+            ".config",
+            ".local",
+        ]:
+            host_item = Path.home() / shared_item
+            link_item = session_home / shared_item
+            if host_item.exists() and not link_item.exists():
+                try:
+                    link_item.symlink_to(host_item)
+                except Exception as e:
+                    logger.debug("Could not link %s: %s", host_item, e)
+
+        # Always write/overwrite isolated settings.json with latest configuration
+        settings_file = cli_dir / "settings.json"
+        settings_file.write_text(_ANTIGRAVITY_SETTINGS_CONFIG, encoding="utf-8")
+
+        return session_home
+
+    @override
+    def get_environment(self, workspace_dir: Path) -> dict[str, str]:
+        del workspace_dir
+        session_home = self.ensure_config(self.cache_home)
+        env = os.environ.copy()
+        env["HOME"] = str(session_home)
+        # Preserve CARGO_HOME and RUSTUP_HOME if host has them
+        if "CARGO_HOME" not in env and (Path.home() / ".cargo").exists():
+            env["CARGO_HOME"] = str(Path.home() / ".cargo")
+        if "RUSTUP_HOME" not in env and (Path.home() / ".rustup").exists():
+            env["RUSTUP_HOME"] = str(Path.home() / ".rustup")
+        return env
 
     @override
     def build_command(
@@ -38,7 +111,6 @@ class AntigravityAgent(BaseAgentBinary):
         workspace_dir: Path,
         prompt_file: Path,
     ) -> list[str]:
-        del workspace_dir
         instruction = (
             "Read and execute all instructions in the prompt file located at "
             f"{prompt_file.resolve()}"
@@ -49,7 +121,8 @@ class AntigravityAgent(BaseAgentBinary):
             instruction,
             "--output-format",
             "stream-json",
-            "--dangerously-skip-permissions",
+            "--project",
+            str(workspace_dir.resolve()),
             "--add-dir",
             "/tmp",
         ]

@@ -8,3 +8,4 @@ target/
 *.profraw
 *.profdata
 .testinfra/
+.cache/

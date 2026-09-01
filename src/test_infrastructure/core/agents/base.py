@@ -66,6 +66,7 @@ def run_agent_subprocess(
     workspace_dir: Path,
     agent_name: str,
     timeout_s: float,
+    env: dict[str, str] | None = None,
     summarizer: Callable[[str], str] | None = None,
 ) -> AgentExecutionResult:
     """Execute an agent subprocess command with timeout and error handling."""
@@ -81,6 +82,7 @@ def run_agent_subprocess(
         res = subprocess.run(
             cmd,
             cwd=workspace_dir,
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -143,6 +145,11 @@ class BaseAgentBinary(abc.ABC):
         """Hook for agent-specific workspace configuration (e.g. sandbox configs)."""
         del workspace_dir
 
+    def get_environment(self, workspace_dir: Path) -> dict[str, str] | None:
+        """Hook for agent-specific process environment variables."""
+        del workspace_dir
+        return None
+
     @abc.abstractmethod
     def build_command(
         self,
@@ -167,6 +174,7 @@ class BaseAgentBinary(abc.ABC):
     ) -> AgentExecutionResult:
         """Write prompt to workspace file, configure environment, and run agent."""
         self.setup_workspace(workspace_dir)
+        env = self.get_environment(workspace_dir)
         prompt_file = workspace_dir / ".agent_prompt.md"
         try:
             prompt_file.write_text(prompt, encoding="utf-8")
@@ -176,6 +184,7 @@ class BaseAgentBinary(abc.ABC):
                 workspace_dir,
                 self.name,
                 timeout_s,
+                env=env,
                 summarizer=self.summarise_events,
             )
         finally:

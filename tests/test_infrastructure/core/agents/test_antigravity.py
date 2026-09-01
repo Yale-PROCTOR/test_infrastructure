@@ -6,6 +6,22 @@ from test_infrastructure.core.agents.antigravity import AntigravityAgent
 from test_infrastructure.core.agents.registry import get_agent, list_agents
 
 
+def test_antigravity_setup_workspace(tmp_path: Path) -> None:
+    cache_home = tmp_path / "custom_cache"
+    agent = AntigravityAgent(cache_home=cache_home)
+    session_home = agent.ensure_config(cache_home)
+    session_settings = session_home / ".gemini" / "antigravity-cli" / "settings.json"
+    assert session_settings.exists()
+    content = session_settings.read_text(encoding="utf-8")
+    assert "command(*)" in content
+    assert "read_file(*)" in content
+    assert "write_file(*)" in content
+    assert '"allowNonWorkspaceAccess": false' in content
+
+    env = agent.get_environment(tmp_path)
+    assert env["HOME"] == str(session_home)
+
+
 def test_antigravity_agent_build_command_default_model(tmp_path: Path) -> None:
     agent = AntigravityAgent(binary="agy")
     prompt_file = tmp_path / ".agent_prompt.md"
@@ -20,7 +36,8 @@ def test_antigravity_agent_build_command_default_model(tmp_path: Path) -> None:
         expected_instruction,
         "--output-format",
         "stream-json",
-        "--dangerously-skip-permissions",
+        "--project",
+        str(tmp_path.resolve()),
         "--add-dir",
         "/tmp",
         "--model",
@@ -46,7 +63,8 @@ def test_antigravity_agent_build_command_custom_model(tmp_path: Path) -> None:
         expected_instruction,
         "--output-format",
         "stream-json",
-        "--dangerously-skip-permissions",
+        "--project",
+        str(tmp_path.resolve()),
         "--add-dir",
         "/tmp",
         "--model",
