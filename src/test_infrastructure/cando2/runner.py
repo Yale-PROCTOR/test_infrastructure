@@ -227,18 +227,18 @@ class Cando2Runner:
                 if not dest.exists() or so_file.stat().st_mtime > dest.stat().st_mtime:
                     shutil.copy2(so_file, dest)
 
-    def build_custom_runner(self, staged_runner: Path, timeout_s: float) -> Path:
-        """Builds the custom library runner from `staged_runner`."""
-        runner_env = self._get_runner_env(staged_runner)
+    def build_custom_runner(self, runner_dir: Path, timeout_s: float) -> Path:
+        """Builds the custom library runner from `runner_dir`."""
+        runner_env = self._get_runner_env(runner_dir)
         cmd = [
             "cargo",
             "build",
             "--release",
         ]
-        logger.debug("Building custom runner in %s", staged_runner)
+        logger.debug("Building custom runner in %s", runner_dir)
         proc = subprocess.run(
             cmd,
-            cwd=staged_runner,
+            cwd=runner_dir,
             env=runner_env,
             check=False,
             capture_output=True,
@@ -249,7 +249,7 @@ class Cando2Runner:
             raise RuntimeError(f"Custom runner build failed:\n{proc.stderr}")
 
         shared_target = self.cando2_path.resolve() / "target"
-        package_name = self._get_package_name(staged_runner)
+        package_name = self._get_package_name(runner_dir)
         exe = shared_target / "release" / package_name
         if not exe.exists():
             raise FileNotFoundError(f"Custom runner executable not found at {exe}")
@@ -379,9 +379,7 @@ class Cando2Runner:
 
         if kind == "lib":
             requested_lib = None
-            runner_dir = layout.find_runner_dir() or (
-                layout.staged_runner_dir if layout.staged_runner_dir.exists() else None
-            )
+            runner_dir = layout.find_runner_dir()
             if runner_dir is not None:
                 runner_main = runner_dir / "src" / "main.rs"
                 if runner_main.exists():
@@ -418,13 +416,8 @@ class Cando2Runner:
 
         try:
             if kind == "lib":
-                source_runner = layout.find_runner_dir()
-                if source_runner is not None and source_runner.exists():
-                    preparer = Cando2Preparer(cwd, self.cando2_path)
-                    staged_runner = preparer.stage_runner(source_runner)
-                elif layout.staged_runner_dir.exists():
-                    staged_runner = layout.staged_runner_dir
-                else:
+                runner_dir = layout.find_runner_dir()
+                if not runner_dir or not runner_dir.exists():
                     return Cando2RunResult(
                         tests=len(test_vectors),
                         execution_error=(
@@ -432,7 +425,9 @@ class Cando2Runner:
                         ),
                     )
 
-                runner_exe = self.build_custom_runner(staged_runner, timeout_s)
+                preparer = Cando2Preparer(cwd, self.cando2_path)
+                preparer.patch_runner_dependencies(runner_dir)
+                runner_exe = self.build_custom_runner(runner_dir, timeout_s)
                 subcommand = "lib"
             else:
                 runner_exe = self.build_binrunner(timeout_s)

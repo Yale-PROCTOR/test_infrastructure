@@ -23,7 +23,6 @@ def test_get_local_cando2_path() -> None:
 def test_cando2_layout_properties(tmp_path: Path) -> None:
     layout = Cando2Layout(tmp_path)
     assert layout.cargo_toml == tmp_path / "Cargo.toml"
-    assert layout.staged_runner_dir == tmp_path / "target" / "staged_runner"
     assert layout.report_path("lib") == tmp_path / ".cando2_lib_report.json"
     assert layout.report_path("bin") == tmp_path / ".cando2_bin_report.json"
 
@@ -98,23 +97,22 @@ def test_preparer_stage_runner_and_teardown(tmp_path: Path) -> None:
     )
 
     preparer = Cando2Preparer(project_dir)
-    staged = preparer.stage_runner(runner_dir)
-    assert staged.exists()
-    assert (staged / "Cargo.toml").exists()
+    preparer.patch_runner_dependencies(runner_dir)
+    assert runner_dir.exists()
+    assert (runner_dir / "Cargo.toml").exists()
 
-    with (staged / "Cargo.toml").open("rb") as fp:
-        staged_toml = tomllib.load(fp)
+    with (runner_dir / "Cargo.toml").open("rb") as fp:
+        patched_toml = tomllib.load(fp)
 
-    assert "workspace" in staged_toml
-    assert staged_toml["package"]["name"].startswith("custom_runner_hash_")
-    assert staged_toml["dependencies"]["cando2"]["path"] == str(
+    assert "workspace" in patched_toml
+    assert patched_toml["package"]["name"].startswith("custom_runner_hash_")
+    assert patched_toml["dependencies"]["cando2"]["path"] == str(
         get_local_cando2_path().resolve()
     )
 
     # Teardown
     (project_dir / ".cando2_lib_report.json").write_text("{}", encoding="utf-8")
     preparer.teardown()
-    assert not staged.exists()
     assert not (project_dir / ".cando2_lib_report.json").exists()
 
 
@@ -152,10 +150,6 @@ def test_preparer_greenfield_lib_scaffolding(tmp_path: Path) -> None:
     vec = json.loads((vectors_dir / "1.json").read_text(encoding="utf-8"))
     assert "lib_state_in" in vec
     assert "lib_state_out" in vec
-
-    # Verify staged runner exists
-    staged_dir = preparer.layout.staged_runner_dir
-    assert staged_dir.exists()
 
 
 def test_preparer_greenfield_bin_scaffolding(tmp_path: Path) -> None:

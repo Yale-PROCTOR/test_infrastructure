@@ -30,10 +30,6 @@ class Cando2Layout:
     def cargo_toml(self) -> Path:
         return self.project_dir / "Cargo.toml"
 
-    @property
-    def staged_runner_dir(self) -> Path:
-        return self.project_dir / "target" / "staged_runner"
-
     def report_path(self, subcommand: str) -> Path:
         return self.project_dir / f".cando2_{subcommand}_report.json"
 
@@ -191,7 +187,7 @@ class Cando2Preparer:
 
         source_runner = self.layout.find_runner_dir()
         if source_runner is not None:
-            self.stage_runner(source_runner)
+            self.patch_runner_dependencies(source_runner)
 
     def scaffold_runner(self, overwrite: bool = False) -> Path:
         """Scaffolds a clean starter runner/ directory from templates."""
@@ -239,35 +235,19 @@ class Cando2Preparer:
 
         return vectors_dir
 
-    def stage_runner(self, source_runner_dir: Path) -> Path:
-        staged_dir = self.layout.staged_runner_dir
-        if not self.cando2_path.exists():
-            raise RuntimeError(f"Local cando2 not found at {self.cando2_path}")
-
-        (self.project_dir / "target").mkdir(parents=True, exist_ok=True)
-        if staged_dir.exists():
-            shutil.rmtree(staged_dir)
-        shutil.copytree(source_runner_dir, staged_dir)
-
-        self._patch_runner_dependencies(staged_dir)
-        return staged_dir
-
     def _sync_initial_assets(self, assets_path: Path, overwrite: bool = False) -> None:
         target_vectors = self.project_dir / "test_vectors"
 
         if assets_path.is_dir():
-            # Check if assets_path is directly test_vectors or contains vectors
             if assets_path.name == "test_vectors" or any(assets_path.rglob("*.json")):
                 target_vectors.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(assets_path, target_vectors, dirs_exist_ok=True)
 
-            # Check if assets_path contains a subfolder test_vectors
             sub_vectors = assets_path / "test_vectors"
             if sub_vectors.exists() and sub_vectors.is_dir():
                 target_vectors.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(sub_vectors, target_vectors, dirs_exist_ok=True)
 
-            # Check if assets_path contains runner/
             sub_runner = assets_path / "runner"
             target_runner = self.project_dir / "runner"
             if sub_runner.exists() and (overwrite or not target_runner.exists()):
@@ -278,8 +258,9 @@ class Cando2Preparer:
             target_vectors.mkdir(parents=True, exist_ok=True)
             shutil.copy2(assets_path, target_vectors / assets_path.name)
 
-    def _patch_runner_dependencies(self, staged_runner_dir: Path) -> None:
-        for cargo_toml in staged_runner_dir.rglob("Cargo.toml"):
+    def patch_runner_dependencies(self, runner_dir: Path) -> None:
+        """Patches Cargo.toml in runner_dir to ensure proper cando2 path."""
+        for cargo_toml in runner_dir.rglob("Cargo.toml"):
             original_content = cargo_toml.read_text(encoding="utf-8")
             doc = tomlkit.parse(original_content)
             changed = False
@@ -317,10 +298,6 @@ class Cando2Preparer:
                     cargo_toml.write_text(new_content, encoding="utf-8")
 
     def teardown(self) -> None:
-        staged_dir = self.layout.staged_runner_dir
-        if staged_dir.exists():
-            shutil.rmtree(staged_dir)
-
         sym = self.project_dir / "translated_rust"
         if sym.is_symlink():
             sym.unlink()
