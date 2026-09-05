@@ -119,12 +119,12 @@ Strategies implement the `TestGenStrategy` protocol to support diverse testing p
 
 ### 1. `testinfra` -- Development CLI
 
-The CLI uses **action-first strategy subparsers**: `testinfra <action> <strategy> [options]`.
+The CLI provides action commands with automatic strategy resolution: `testinfra <action> [strategy] [options]`.
 
 ```bash
-# 1. Run tests (auto-scaffolds test harness if missing)
+# 1. Run tests (auto-resolves strategy from testinfra.toml; auto-scaffolds harness if missing)
+uv run testinfra run --project-dir path/to/project --coverage
 uv run testinfra run rstest --project-dir path/to/project --coverage
-uv run testinfra run cando2 --project-dir path/to/project --coverage
 uv run testinfra run cando2 --project-dir path/to/project --runner path/to/runner
 
 # 2. Explicitly scaffold test harness in a project
@@ -146,16 +146,28 @@ uv run testinfra generate cando2 \
   --attempts 3 \
   --min-coverage 80.0
 
-# 4. Teardown test harness and purge scaffolding artifacts
-uv run testinfra teardown rstest --project-dir path/to/project
+# 4. Teardown test harness and purge scaffolding artifacts (auto-resolves strategy if omitted)
+uv run testinfra teardown --project-dir path/to/project
 uv run testinfra teardown cando2 --project-dir path/to/project
 ```
 
+#### Self-Describing Deliverables (`testinfra.toml`)
+
+Whenever `testinfra setup` or `generate` configures a project, it writes a small manifest file in the root of the project:
+
+```toml
+# testinfra.toml
+strategy = "rstest"
+version = "0.1.0"
+```
+
+Downstream consumers (such as `discipline_repair` or verification scripts) can run `testinfra run --project-dir <path>` without needing out-of-band strategy flags.
+
 #### Core Actions:
-- `run`: Runs tests using the chosen strategy (auto-scaffolding harness if missing) and outputs formatted results and optional coverage.
-- `setup`: Scaffolds harnesses, dev-dependencies, runner crates, and starter test vectors (`--overwrite` to force-reset).
+- `run`: Runs tests (auto-resolving strategy from `testinfra.toml` if omitted; auto-scaffolding harness if missing) and outputs formatted results and optional coverage.
+- `setup`: Scaffolds harnesses, dev-dependencies, runner crates, starter test vectors, and writes `testinfra.toml` (`--overwrite` to force-reset).
 - `generate`: Runs the autonomous synthesis loop with an external coding agent.
-- `teardown`: Restores `Cargo.toml` and cleans up scaffolded test files.
+- `teardown`: Restores `Cargo.toml` and cleans up scaffolded test files and `testinfra.toml` (auto-resolving strategy from `testinfra.toml` if omitted).
 - `stage`: Executes test generation under the Proctor orchestrator contract.
 
 #### Common Flags:
