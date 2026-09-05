@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import tomlkit
+from pydantic import BaseModel, ConfigDict, Field
+
+logger = logging.getLogger(__name__)
+
+MANIFEST_FILENAME = "testinfra.toml"
+
+
+class TestinfraManifest(BaseModel):
+    """Schema for testinfra.toml metadata stored in the project root."""
+
+    model_config = ConfigDict(frozen=True)
+
+    strategy: str
+    version: str = "0.1.0"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+def write_manifest(
+    project_dir: Path,
+    strategy: str,
+    version: str = "0.1.0",
+    metadata: dict[str, Any] | None = None,
+    **kwargs: Any,
+) -> Path:
+    """Writes testinfra.toml manifest into project_dir."""
+    doc = tomlkit.document()
+    doc["strategy"] = strategy
+    doc["version"] = version
+
+    meta = dict(metadata or {})
+    meta.update(kwargs)
+    for k, v in meta.items():
+        doc[k] = v
+
+    manifest_path = project_dir / MANIFEST_FILENAME
+    manifest_path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+    return manifest_path
+
+
+def read_manifest(project_dir: Path) -> TestinfraManifest | None:
+    """Reads testinfra.toml manifest from project_dir.
+
+    Returns None if not found or invalid.
+    """
+    manifest_path = project_dir / MANIFEST_FILENAME
+    if not manifest_path.is_file():
+        return None
+    try:
+        data = tomlkit.parse(manifest_path.read_text(encoding="utf-8"))
+        strategy = str(data.get("strategy", "")).strip()
+        if not strategy:
+            logger.warning("Manifest %s missing 'strategy' field", manifest_path)
+            return None
+        version = str(data.get("version", "0.1.0")).strip()
+        extra_meta = {
+            k: v.unwrap() if hasattr(v, "unwrap") else v
+            for k, v in data.items()
+            if k not in ("strategy", "version")
+        }
+        return TestinfraManifest(
+            strategy=strategy,
+            version=version,
+            metadata=extra_meta,
+        )
+    except Exception as e:
+        logger.warning("Failed to parse manifest %s: %s", manifest_path, e)
+        return None
+
+
+def read_project_strategy(project_dir: Path) -> str | None:
+    """Reads the test strategy declared in testinfra.toml.
+
+    Returns None if missing or invalid.
+    """
+    manifest = read_manifest(project_dir)
+    return manifest.strategy if manifest else None
+
+
+def remove_manifest(project_dir: Path) -> None:
+    """Removes testinfra.toml manifest from project_dir if it exists."""
+    manifest_path = project_dir / MANIFEST_FILENAME
+    manifest_path.unlink(missing_ok=True)

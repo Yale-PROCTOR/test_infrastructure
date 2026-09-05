@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from test_infrastructure.core.manifest import (
+    MANIFEST_FILENAME,
+    read_manifest,
+    read_project_strategy,
+    remove_manifest,
+    write_manifest,
+)
+
+
+def test_write_and_read_manifest_basic(tmp_path: Path) -> None:
+    manifest_path = write_manifest(tmp_path, strategy="rstest")
+    assert manifest_path == tmp_path / MANIFEST_FILENAME
+    assert manifest_path.is_file()
+
+    manifest = read_manifest(tmp_path)
+    assert manifest is not None
+    assert manifest.strategy == "rstest"
+    assert manifest.version == "0.1.0"
+    assert manifest.metadata == {}
+
+    assert read_project_strategy(tmp_path) == "rstest"
+
+
+def test_write_and_read_manifest_with_metadata(tmp_path: Path) -> None:
+    write_manifest(
+        tmp_path,
+        strategy="cando2",
+        version="0.2.0",
+        metadata={"runner": "custom_runner"},
+        extra_key="extra_val",
+    )
+
+    manifest = read_manifest(tmp_path)
+    assert manifest is not None
+    assert manifest.strategy == "cando2"
+    assert manifest.version == "0.2.0"
+    assert manifest.metadata["runner"] == "custom_runner"
+    assert manifest.metadata["extra_key"] == "extra_val"
+    assert read_project_strategy(tmp_path) == "cando2"
+
+
+def test_read_manifest_non_existent(tmp_path: Path) -> None:
+    assert read_manifest(tmp_path) is None
+    assert read_project_strategy(tmp_path) is None
+
+
+def test_read_manifest_missing_strategy(tmp_path: Path) -> None:
+    (tmp_path / MANIFEST_FILENAME).write_text(
+        'version = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    assert read_manifest(tmp_path) is None
+    assert read_project_strategy(tmp_path) is None
+
+
+def test_read_manifest_invalid_toml(tmp_path: Path) -> None:
+    (tmp_path / MANIFEST_FILENAME).write_text(
+        "invalid = [unclosed\n",
+        encoding="utf-8",
+    )
+    assert read_manifest(tmp_path) is None
+    assert read_project_strategy(tmp_path) is None
+
+
+def test_remove_manifest(tmp_path: Path) -> None:
+    write_manifest(tmp_path, strategy="rstest")
+    assert (tmp_path / MANIFEST_FILENAME).is_file()
+
+    remove_manifest(tmp_path)
+    assert not (tmp_path / MANIFEST_FILENAME).exists()
+
+    # Removing again should not raise
+    remove_manifest(tmp_path)
