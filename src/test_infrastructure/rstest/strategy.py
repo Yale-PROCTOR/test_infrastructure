@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, override
 
+from test_infrastructure.core.manifest import remove_manifest, write_manifest
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.rstest.preparer import ProjectPreparer
@@ -65,6 +66,7 @@ class RstestStrategy(TestGenStrategy):
             initial_test_vectors=initial_assets,
             overwrite=overwrite,
         )
+        write_manifest(project_dir, strategy=self.name)
 
     @override
     def evaluate(
@@ -134,3 +136,4 @@ class RstestStrategy(TestGenStrategy):
     def teardown(self, project_dir: Path) -> None:
         preparer = ProjectPreparer(project_dir)
         preparer.teardown()
+        remove_manifest(project_dir)

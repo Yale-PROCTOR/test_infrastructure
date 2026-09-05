@@ -101,3 +101,23 @@ def test_cando2_strategy_coverage_and_convergence(tmp_path: Path, monkeypatch) -
         passed=True, tests_count=2, successes_count=2, coverage_percent=None
     )
     assert strategy.is_converged(eval_no_cov, min_coverage=80.0) is False
+
+
+def test_cando2_strategy_setup_and_teardown_manifest(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from test_infrastructure.cando2.preparer import Cando2Preparer
+    from test_infrastructure.core.manifest import read_project_strategy
+
+    monkeypatch.setattr(Cando2Preparer, "setup", lambda self, *args, **kwargs: None)
+    monkeypatch.setattr(Cando2Preparer, "teardown", lambda self, *args, **kwargs: None)
+
+    strategy = Cando2Strategy()
+    assert (tmp_path / "testinfra.toml").exists() is False
+
+    strategy.setup_workspace(tmp_path, timeout_s=10.0)
+    assert (tmp_path / "testinfra.toml").is_file()
+    assert read_project_strategy(tmp_path) == "cando2"
+
+    strategy.teardown(tmp_path)
+    assert (tmp_path / "testinfra.toml").exists() is False

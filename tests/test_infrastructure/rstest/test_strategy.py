@@ -62,3 +62,23 @@ def test_rstest_strategy_evaluate_failing_testcases(
     assert len(res.failing_testcases) == 1
     assert res.failing_testcases[0]["name"] == "test_1"
     assert res.failing_testcases[0]["message"] == "mismatch"
+
+
+def test_rstest_strategy_setup_and_teardown_manifest(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from test_infrastructure.core.manifest import read_project_strategy
+    from test_infrastructure.rstest.preparer import ProjectPreparer
+
+    monkeypatch.setattr(ProjectPreparer, "setup", lambda self, *args, **kwargs: "lib")
+    monkeypatch.setattr(ProjectPreparer, "teardown", lambda self, *args, **kwargs: None)
+
+    strat = RstestStrategy()
+    assert (tmp_path / "testinfra.toml").exists() is False
+
+    strat.setup_workspace(tmp_path, timeout_s=10.0)
+    assert (tmp_path / "testinfra.toml").is_file()
+    assert read_project_strategy(tmp_path) == "rstest"
+
+    strat.teardown(tmp_path)
+    assert (tmp_path / "testinfra.toml").exists() is False
