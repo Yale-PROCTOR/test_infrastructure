@@ -10,6 +10,7 @@ from typing import Any
 
 from test_infrastructure.core.agents import get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
+from test_infrastructure.core.manifest import read_manifest, read_project_strategy
 from test_infrastructure.core.models import TestGenConfig
 from test_infrastructure.core.registry import (
     get_strategy,
@@ -38,6 +39,24 @@ def resolve_cli_path(p: Path | str | None) -> Path | None:
         if pwd_path.is_dir():
             return (pwd_path / path).resolve()
     return path.resolve()
+
+
+def _add_strategy_options(parser: argparse.ArgumentParser) -> None:
+    """Adds strategy-specific CLI arguments from all registered strategies.
+
+    Avoids colliding option strings.
+    """
+    existing_opts = set(parser._option_string_actions.keys())
+    for factory in get_strategy_factories().values():
+        add_args_fn = getattr(factory, "add_cli_arguments", None)
+        if callable(add_args_fn):
+            temp_p = argparse.ArgumentParser(add_help=False)
+            add_args_fn(temp_p)
+            for action in temp_p._actions:
+                if not any(opt in existing_opts for opt in action.option_strings):
+                    for opt in action.option_strings:
+                        existing_opts.add(opt)
+                    parser._add_action(action)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -113,26 +132,27 @@ def build_parser() -> argparse.ArgumentParser:
     # 2. run subcommand
     run_p = subparsers.add_parser(
         "run",
+        parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Run tests and parse results (auto-scaffolding harness if missing)",
     )
-    run_strategies = run_p.add_subparsers(dest="strategy", required=True)
-    for name, factory in get_strategy_factories().items():
-        p = run_strategies.add_parser(
-            name,
-            parents=[base_parser],
-            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-            help=f"Run tests via '{name}' strategy",
-        )
-        p.add_argument(
-            "--json",
-            action="store_true",
-            default=False,
-            help="Output test evaluation results as serialized JSON to stdout",
-        )
-        add_args_fn = getattr(factory, "add_cli_arguments", None)
-        if callable(add_args_fn):
-            add_args_fn(p)
+    run_p.add_argument(
+        "strategy",
+        nargs="?",
+        default=None,
+        choices=list(get_strategy_factories().keys()),
+        help=(
+            "Testing strategy (e.g. rstest, cando2). "
+            "If omitted, resolved from testinfra.toml"
+        ),
+    )
+    run_p.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Output test evaluation results as serialized JSON to stdout",
+    )
+    _add_strategy_options(run_p)
 
     # 3. generate subcommand (full convergence loop)
     gen_p = subparsers.add_parser(
@@ -190,20 +210,21 @@ def build_parser() -> argparse.ArgumentParser:
     # 4. teardown subcommand
     teardown_p = subparsers.add_parser(
         "teardown",
+        parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Teardown test harness, vectors, and strategy artifacts",
     )
-    teardown_strategies = teardown_p.add_subparsers(dest="strategy", required=True)
-    for name, factory in get_strategy_factories().items():
-        p = teardown_strategies.add_parser(
-            name,
-            parents=[base_parser],
-            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-            help=f"Teardown '{name}' test artifacts",
-        )
-        add_args_fn = getattr(factory, "add_cli_arguments", None)
-        if callable(add_args_fn):
-            add_args_fn(p)
+    teardown_p.add_argument(
+        "strategy",
+        nargs="?",
+        default=None,
+        choices=list(get_strategy_factories().keys()),
+        help=(
+            "Testing strategy (e.g. rstest, cando2). "
+            "If omitted, resolved from testinfra.toml"
+        ),
+    )
+    _add_strategy_options(teardown_p)
 
     # 5. stage subcommand (Proctor envelope)
     stage_p = subparsers.add_parser(
@@ -232,7 +253,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def extract_strategy_kwargs(args: argparse.Namespace) -> dict[str, Any]:
+def extract_strategy_kwargs(
+    args: argparse.Namespace, project_dir: Path | None = None
+) -> dict[str, Any]:
     kwargs: dict[str, Any] = {}
     if getattr(args, "bin_override", None) is not None:
         kwargs["bin_override"] = resolve_cli_path(args.bin_override)
@@ -242,6 +265,16 @@ def extract_strategy_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         kwargs["cando2_path"] = resolve_cli_path(args.cando_path)
     if getattr(args, "runner", None) is not None:
         kwargs["runner"] = resolve_cli_path(args.runner)
+    elif project_dir is not None:
+        manifest = read_manifest(project_dir)
+        if manifest:
+            runner_val = manifest.metadata.get("runner") or (
+                manifest.metadata.get("cando2", {}).get("runner")
+                if isinstance(manifest.metadata.get("cando2"), dict)
+                else None
+            )
+            if runner_val:
+                kwargs["runner"] = resolve_cli_path(project_dir / str(runner_val))
     return kwargs
 
 
@@ -265,13 +298,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.error("Project directory does not exist: %s", project_dir)
         return 1
 
+    strategy_name = getattr(args, "strategy", None)
+    if not strategy_name:
+        strategy_name = read_project_strategy(project_dir)
+        if not strategy_name:
+            logger.error(
+                "No test strategy specified and 'testinfra.toml' was not found in "
+                "project: %s. Specify strategy explicitly via "
+                "'testinfra %s <strategy>' or run 'testinfra setup <strategy>'.",
+                project_dir,
+                args.command,
+            )
+            return 1
+
     vectors_path = resolve_cli_path(getattr(args, "vectors", None))
     bin_override_path = resolve_cli_path(getattr(args, "bin_override", None))
     lib_override_path = resolve_cli_path(getattr(args, "lib_override", None))
     run_dir_path = resolve_cli_path(getattr(args, "run_dir", None))
 
     config = TestGenConfig(
-        strategy=args.strategy,
+        strategy=strategy_name,
         agent=getattr(args, "agent", TestGenConfig.model_fields["agent"].default),
         model=getattr(args, "model", None),
         attempts=getattr(
@@ -287,7 +333,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         min_coverage=getattr(args, "min_coverage", None),
     )
 
-    strategy_kwargs = extract_strategy_kwargs(args)
+    strategy_kwargs = extract_strategy_kwargs(args, project_dir=project_dir)
 
     if args.command == "teardown":
         logger.info("Tearing down test artifacts in %s", project_dir)

@@ -425,3 +425,193 @@ def test_main_cli_generate_cando2(monkeypatch, tmp_path: Path) -> None:
     assert rc == 0
     assert (run_dir / "out" / "rust").exists()
     assert (run_dir / "out" / "artifacts").exists()
+
+
+def test_main_cli_run_autodetect_from_manifest(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    import json
+
+    from test_infrastructure.core.manifest import write_manifest
+    from test_infrastructure.core.models import EvaluationResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    write_manifest(project_dir, strategy="rstest")
+
+    setup_called = False
+    eval_called = False
+
+    def mock_setup(self, project_dir, timeout_s, initial_assets=None, overwrite=False):
+        nonlocal setup_called
+        setup_called = True
+
+    def mock_eval(self, project_dir, timeout_s, collect_coverage=False):
+        nonlocal eval_called
+        eval_called = True
+        return EvaluationResult(
+            passed=True,
+            tests_count=5,
+            successes_count=5,
+            summary="All passed",
+        )
+
+    monkeypatch.setattr(RstestStrategy, "setup_workspace", mock_setup)
+    monkeypatch.setattr(RstestStrategy, "evaluate", mock_eval)
+
+    # Calling run without strategy argument should auto-detect from testinfra.toml
+    rc = main(["run", "--project-dir", str(project_dir), "--json"])
+    assert rc == 0
+    assert setup_called is True
+    assert eval_called is True
+
+    captured = capsys.readouterr()
+    data = json.loads(captured.out)
+    assert data["passed"] is True
+    assert data["tests_count"] == 5
+
+
+def test_main_cli_run_autodetect_cando2_from_manifest(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.manifest import write_manifest
+    from test_infrastructure.core.models import EvaluationResult
+
+    project_dir = tmp_path / "my_cando_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_cando_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    write_manifest(project_dir, strategy="cando2")
+
+    eval_called = False
+
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+
+    def mock_eval(self, project_dir, timeout_s, collect_coverage=False):
+        nonlocal eval_called
+        eval_called = True
+        return EvaluationResult(
+            passed=True,
+            tests_count=3,
+            successes_count=3,
+            summary="Cando2 OK",
+        )
+
+    monkeypatch.setattr(Cando2Strategy, "evaluate", mock_eval)
+
+    rc = main(["run", "--project-dir", str(project_dir)])
+    assert rc == 0
+    assert eval_called is True
+
+
+def test_main_cli_run_missing_manifest_fails(tmp_path: Path, capsys) -> None:
+    project_dir = tmp_path / "bare_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "bare_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    rc = main(["run", "--project-dir", str(project_dir)])
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert "No test strategy specified" in captured.err
+    assert "'testinfra.toml' was not found" in captured.err
+
+
+def test_main_cli_teardown_autodetect_from_manifest(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.manifest import write_manifest
+
+    project_dir = tmp_path / "teardown_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "teardown_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    write_manifest(project_dir, strategy="cando2")
+
+    teardown_called = False
+
+    def mock_teardown(self, project_dir):
+        nonlocal teardown_called
+        teardown_called = True
+
+    monkeypatch.setattr(Cando2Strategy, "teardown", mock_teardown)
+
+    # Calling teardown without strategy argument should auto-detect from testinfra.toml
+    rc = main(["teardown", "--project-dir", str(project_dir)])
+    assert rc == 0
+    assert teardown_called is True
+
+
+def test_main_cli_teardown_missing_manifest_fails(tmp_path: Path, capsys) -> None:
+    project_dir = tmp_path / "bare_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "bare_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    rc = main(["teardown", "--project-dir", str(project_dir)])
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert "No test strategy specified" in captured.err
+    assert "'testinfra.toml' was not found" in captured.err
+
+
+def test_main_cli_autodetect_reads_runner_from_manifest(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.manifest import write_manifest
+    from test_infrastructure.core.models import EvaluationResult
+
+    project_dir = tmp_path / "runner_manifest_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "runner_manifest_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    runner_dir = project_dir / "custom_runner"
+    runner_dir.mkdir()
+    write_manifest(project_dir, strategy="cando2", runner="custom_runner")
+
+    captured_runner: Path | None = None
+
+    def mock_init(self, **kwargs):
+        nonlocal captured_runner
+        captured_runner = kwargs.get("runner")
+        self._runner = None
+
+    monkeypatch.setattr(Cando2Strategy, "__init__", mock_init)
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True, tests_count=1, successes_count=1, summary="OK"
+        ),
+    )
+
+    rc = main(["run", "--project-dir", str(project_dir)])
+    assert rc == 0
+    assert captured_runner == runner_dir.resolve()
