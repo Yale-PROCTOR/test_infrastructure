@@ -615,3 +615,40 @@ def test_main_cli_autodetect_reads_runner_from_manifest(
     rc = main(["run", "--project-dir", str(project_dir)])
     assert rc == 0
     assert captured_runner == runner_dir.resolve()
+
+
+def test_main_cli_skeleton(tmp_path: Path) -> None:
+    project_dir = tmp_path / "skeleton_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "skeleton_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    src_dir = project_dir / "src"
+    src_dir.mkdir()
+    (src_dir / "lib.rs").write_text(
+        '#[no_mangle]\npub extern "C" fn greet() -> i32 { 42 }\n',
+        encoding="utf-8",
+    )
+
+    # Default is JSON
+    rc = main(["skeleton", "--project-dir", str(project_dir)])
+    assert rc == 0
+    skel_json = project_dir / "SKELETON.json"
+    assert skel_json.exists()
+    assert "greet" in skel_json.read_text(encoding="utf-8")
+
+    # Explicit markdown
+    rc = main(["skeleton", "--project-dir", str(project_dir), "--format", "markdown"])
+    assert rc == 0
+    skel_md = project_dir / "SKELETON.md"
+    assert skel_md.exists()
+    assert "greet" in skel_md.read_text(encoding="utf-8")
+
+    # Format all
+    skel_json.unlink()
+    skel_md.unlink()
+    rc = main(["skeleton", "--project-dir", str(project_dir), "--format", "all"])
+    assert rc == 0
+    assert skel_json.exists()
+    assert skel_md.exists()

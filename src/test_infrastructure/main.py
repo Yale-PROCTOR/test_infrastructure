@@ -67,21 +67,28 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
-    # Common parent parser for all strategy subparsers
-    base_parser = argparse.ArgumentParser(
+    # Common parent parser for subcommands needing project-dir and debug
+    project_parser = argparse.ArgumentParser(
         add_help=False,
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    base_parser.add_argument(
+    project_parser.add_argument(
         "--debug",
         action="store_true",
         help="Enable debug logging",
     )
-    base_parser.add_argument(
+    project_parser.add_argument(
         "--project-dir",
         type=Path,
         required=True,
         help="Path to Rust project",
+    )
+
+    # Common parent parser for subcommands executing tests with timeout & coverage
+    base_parser = argparse.ArgumentParser(
+        parents=[project_parser],
+        add_help=False,
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     base_parser.add_argument(
         "--timeout",
@@ -210,7 +217,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 4. teardown subcommand
     teardown_p = subparsers.add_parser(
         "teardown",
-        parents=[base_parser],
+        parents=[project_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         help="Teardown test harness, vectors, and strategy artifacts",
     )
@@ -248,6 +255,30 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         required=True,
         help="Path to stage_output.json",
+    )
+
+    # 6. skeleton subcommand (extract symbolic project skeleton)
+    skeleton_p = subparsers.add_parser(
+        "skeleton",
+        parents=[project_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        help="Extract symbolic project AST skeleton (JSON or Markdown)",
+    )
+    skeleton_p.add_argument(
+        "--format",
+        choices=["json", "markdown", "all"],
+        default="json",
+        help="Output format for skeleton (json, markdown, or all)",
+    )
+    skeleton_p.add_argument(
+        "--output",
+        "-o",
+        type=Path,
+        default=None,
+        help=(
+            "Output file path (for json/markdown) or directory/base path (for all). "
+            "If omitted: <project-dir>/SKELETON.<ext>"
+        ),
     )
 
     return parser
@@ -298,6 +329,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.error("Project directory does not exist: %s", project_dir)
         return 1
 
+    if args.command == "skeleton":
+        from test_infrastructure.core.skeleton import SkeletonExtractor
+
+        try:
+            extractor = SkeletonExtractor()
+            output_file = resolve_cli_path(args.output)
+            out = extractor.write_skeleton(project_dir, output_file, format=args.format)
+            out_str = (
+                ", ".join(str(p) for p in out) if isinstance(out, list) else str(out)
+            )
+            logger.info("Skeleton generated successfully: %s", out_str)
+            return 0
+        except Exception as e:
+            logger.error("Failed to generate skeleton: %s", e, exc_info=args.debug)
+            return 1
+
     strategy_name = getattr(args, "strategy", None)
     if not strategy_name:
         strategy_name = read_project_strategy(project_dir)
@@ -325,7 +372,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "attempts",
             TestGenConfig.model_fields["attempts"].default,
         ),
-        timeout_s=args.timeout,
+        timeout_s=getattr(
+            args,
+            "timeout",
+            TestGenConfig.model_fields["timeout_s"].default,
+        ),
         bin_override=bin_override_path,
         lib_override=lib_override_path,
         vectors=vectors_path,
