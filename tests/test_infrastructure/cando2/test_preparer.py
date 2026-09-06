@@ -114,6 +114,7 @@ def test_preparer_stage_runner_and_teardown(tmp_path: Path) -> None:
     (project_dir / ".cando2_lib_report.json").write_text("{}", encoding="utf-8")
     preparer.teardown()
     assert not (project_dir / ".cando2_lib_report.json").exists()
+    assert not (project_dir / ".scripts").exists()
 
 
 def test_preparer_greenfield_lib_scaffolding(tmp_path: Path) -> None:

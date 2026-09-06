@@ -12,6 +12,7 @@ from pathlib import Path
 import tomlkit
 
 from test_infrastructure.cando2.models import Cando2ProjectKind
+from test_infrastructure.core.workspace import WorkspaceManager
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +190,8 @@ class Cando2Preparer:
         if source_runner is not None:
             self.patch_runner_dependencies(source_runner)
 
+        WorkspaceManager.write_runner_script(self.project_dir)
+
     def scaffold_runner(self, overwrite: bool = False) -> Path:
         """Scaffolds a clean starter runner/ directory from templates."""
         runner_dir = self.project_dir / "runner"
@@ -306,3 +309,5 @@ class Cando2Preparer:
             rep = self.layout.report_path(sub)
             if rep.exists():
                 rep.unlink()
+
+        WorkspaceManager.remove_runner_script(self.project_dir)

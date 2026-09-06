@@ -131,3 +131,22 @@ def test_setup_logging(tmp_path: Path) -> None:
     assert "test_mod" in out
     assert "Test message" in out
     assert DEFAULT_LOG_FORMAT is not None
+
+
+def test_write_and_remove_runner_script(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+
+    script_path = WorkspaceManager.write_runner_script(project_dir)
+    assert script_path == project_dir / ".scripts" / "run_tests.sh"
+    assert script_path.is_file()
+    assert (script_path.stat().st_mode & 0o111) != 0  # Executable
+    content = script_path.read_text(encoding="utf-8")
+    assert "testinfra run --project-dir" in content
+
+    WorkspaceManager.remove_runner_script(project_dir)
+    assert not script_path.exists()
+    assert not (project_dir / ".scripts").exists()
+
+    # Removing again should not raise
+    WorkspaceManager.remove_runner_script(project_dir)
