@@ -9,6 +9,8 @@ dependencies = [
     "lxml>=5.0.0",
     "pydantic>=2.13.4",
     "tomlkit>=0.13.0",
+    "tree-sitter>=0.25.0,<0.26.0",
+    "tree-sitter-rust>=0.24.2",
 ]
 
 [project.scripts]
