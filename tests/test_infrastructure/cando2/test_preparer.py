@@ -8,6 +8,8 @@ import tomlkit
 from test_infrastructure.cando2.preparer import (
     Cando2Layout,
     Cando2Preparer,
+    _clean_fn_pointer_sig,
+    _clean_params_str,
     detect_project_kind,
     ensure_crate_types,
     get_local_cando2_path,
@@ -233,3 +235,184 @@ def test_preparer_bootstrapping_with_initial_runner(tmp_path: Path) -> None:
     )
     assert runner_code == "// custom runner main\n"
     assert (project_dir / "runner" / "README.md").exists()
+
+
+def test_clean_params_str() -> None:
+    # Basic mut removal
+    assert _clean_params_str("mut day: i32, b: u32") == "day: i32, b: u32"
+    # Preserving *mut pointer
+    assert (
+        _clean_params_str("mut cfg: *mut Config, mut ptr: *mut *mut i8")
+        == "cfg: *mut Config, ptr: *mut *mut i8"
+    )
+    # Generic types with commas and callbacks
+    assert (
+        _clean_params_str("cb: Option<fn(i32, i32) -> i32>, x: [i32; 2]")
+        == "cb: Option<fn(i32, i32) -> i32>, x: [i32; 2]"
+    )
+    # Empty string
+    assert _clean_params_str("") == ""
+
+
+def test_clean_fn_pointer_sig() -> None:
+    # Full signature with mut and visibility
+    sig = 'pub unsafe extern "C" fn add(mut a: i32, b: i32) -> i32'
+    expected = 'unsafe extern "C" fn(a: i32, b: i32) -> i32'
+    assert _clean_fn_pointer_sig(sig) == expected
+
+    # Plain fn
+    assert (
+        _clean_fn_pointer_sig("fn run(x: *mut Activity)")
+        == 'unsafe extern "C" fn(x: *mut Activity)'
+    )
+
+    # Empty / non-matching
+    assert _clean_fn_pointer_sig("invalid") == 'unsafe extern "C" fn() -> ()'
+
+
+def test_generate_runner_main_rs_with_ffi_and_types(tmp_path: Path) -> None:
+    project_dir = tmp_path / "calc_engine"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "calc_engine"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "calc_engine"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text(
+        """pub type MyInt = i32;
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    Ok = 0,
+    Error = 1,
+}
+
+pub const DEFAULT_TIMEOUT: u32 = 5000;
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct Config {
+    pub timeout: u32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn calc_engine_compute(a: i32, mut b: i32) -> i32 {
+    a + b
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn calc_engine_init(mut cfg: *mut Config) -> Status {
+    Status::Ok
+}
+""",
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    generated = preparer.generate_runner_main_rs()
+
+    # Verify crate name and primary symbol (ends with _init)
+    assert 'library: "calc_engine",' in generated
+    assert 'symbol: "calc_engine_init",' in generated
+    assert 'signature: unsafe extern "C" fn(cfg: *mut Config) -> Status,' in generated
+
+    # Verify auxiliary lib_fn! block for compute
+    assert (
+        'type CalcEngineComputeFn = unsafe extern "C" fn(a: i32, b: i32) -> i32;'
+        in generated
+    )
+    assert "lib_fn! {" in generated
+    assert "name: calc_engine_compute_fn," in generated
+    assert "library: LIBRARY," in generated
+    assert 'symbol: b"calc_engine_compute",' in generated
+    assert "signature: CalcEngineComputeFn," in generated
+
+    # Verify types populated
+    assert "pub type MyInt = i32;" in generated
+    assert "pub enum Status {" in generated
+    assert "pub const DEFAULT_TIMEOUT: u32 = 5000;" in generated
+    assert "pub struct Config {" in generated
+    assert "pub timeout: u32," in generated
+
+
+def test_generate_runner_main_rs_fallback_when_empty(tmp_path: Path) -> None:
+    project_dir = tmp_path / "empty_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "empty_lib"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "empty_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text("// no functions\n", encoding="utf-8")
+
+    preparer = Cando2Preparer(project_dir)
+    generated = preparer.generate_runner_main_rs()
+
+    # Falls back to default template
+    assert "use cando2::{utils::util, *};" in generated
+    assert "harness! {" in generated
+
+
+def test_scaffold_runner_overwrite(tmp_path: Path) -> None:
+    project_dir = tmp_path / "ov_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "ov_lib"\nversion = "0.1.0"\n\n[lib]\nname = "ov_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text(
+        "pub fn compute() -> i32 { 42 }\n",
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    preparer.scaffold_runner(overwrite=False)
+
+    main_rs = project_dir / "runner" / "src" / "main.rs"
+    assert main_rs.exists()
+    assert 'symbol: "compute"' in main_rs.read_text(encoding="utf-8")
+
+    # Manually modify main.rs
+    main_rs.write_text("// custom modified\n", encoding="utf-8")
+
+    # scaffold_runner with overwrite=False should NOT overwrite
+    preparer.scaffold_runner(overwrite=False)
+    assert main_rs.read_text(encoding="utf-8") == "// custom modified\n"
+
+    # scaffold_runner with overwrite=True SHOULD overwrite
+    preparer.scaffold_runner(overwrite=True)
+    assert 'symbol: "compute"' in main_rs.read_text(encoding="utf-8")
+
+
+def test_generate_runner_main_rs_with_provided_skeleton(tmp_path: Path) -> None:
+    from test_infrastructure.core.skeleton import (
+        CrateMetadata,
+        ExportedFunction,
+        ProjectSkeleton,
+    )
+
+    custom_skeleton = ProjectSkeleton(
+        metadata=CrateMetadata(name="in_memory_crate", version="0.1.0"),
+        functions=[
+            ExportedFunction(
+                name="custom_api",
+                signature='pub unsafe extern "C" fn custom_api(x: i32) -> i32',
+                file_path="src/lib.rs",
+                start_line=1,
+                end_line=3,
+                is_c_ffi=True,
+                is_public=True,
+            )
+        ],
+    )
+
+    preparer = Cando2Preparer(tmp_path)
+    generated = preparer.generate_runner_main_rs(skeleton=custom_skeleton)
+
+    assert 'library: "in_memory_crate",' in generated
+    assert 'symbol: "custom_api",' in generated
+    assert 'signature: unsafe extern "C" fn(x: i32) -> i32,' in generated

@@ -8,11 +8,15 @@ import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import tomlkit
 
 from test_infrastructure.cando2.models import Cando2ProjectKind
 from test_infrastructure.core.workspace import WorkspaceManager
+
+if TYPE_CHECKING:
+    from test_infrastructure.core.skeleton import ProjectSkeleton
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +165,75 @@ def ensure_crate_types(cargo_toml: Path) -> bool:
     return False
 
 
+def _clean_params_str(params_str: str) -> str:
+    """Clean parameter string, stripping parameter-level `mut`."""
+    params: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for ch in params_str:
+        if ch in "([<":
+            depth += 1
+            current.append(ch)
+        elif ch in ")]>":
+            depth -= 1
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            params.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+    if current:
+        params.append("".join(current).strip())
+
+    cleaned: list[str] = []
+    for p in params:
+        p = p.strip()
+        if p.startswith("mut "):
+            p = p[4:].strip()
+        if p:
+            cleaned.append(p)
+    return ", ".join(cleaned)
+
+
+def _clean_fn_pointer_sig(raw_sig: str) -> str:
+    """Convert an exported signature into a Rust function pointer signature."""
+    sig = re.sub(r"\s+", " ", raw_sig.strip())
+    sig = re.sub(r"^pub(\s*\([^)]*\))?\s+", "", sig)
+    match = re.search(r"\bfn\s+[a-zA-Z0-9_]+\s*\(", sig)
+    if not match:
+        return 'unsafe extern "C" fn() -> ()'
+
+    prefix = sig[: match.start()].strip()
+    if not prefix:
+        prefix = 'unsafe extern "C"'
+    elif "extern" not in prefix:
+        prefix = f'{prefix} extern "C"'
+    if "unsafe" not in prefix:
+        prefix = f"unsafe {prefix}"
+
+    rest = sig[match.end() - 1 :]
+    paren_count = 0
+    split_idx = -1
+    for i, ch in enumerate(rest):
+        if ch == "(":
+            paren_count += 1
+        elif ch == ")":
+            paren_count -= 1
+            if paren_count == 0:
+                split_idx = i
+                break
+
+    if split_idx != -1:
+        params_str = rest[1:split_idx]
+        clean_params = _clean_params_str(params_str)
+        return_part = rest[split_idx + 1 :].strip()
+        return f"{prefix} fn({clean_params}) {return_part}".strip()
+    return f"{prefix} fn() -> ()"
+
+
+_DIVIDER = "// " + "=" * 70
+
+
 class Cando2Preparer:
     """Prepares target project workspace for execution with cando2."""
 
@@ -226,7 +299,188 @@ class Cando2Preparer:
 
         WorkspaceManager.write_runner_script(self.project_dir)
 
-    def scaffold_runner(self, overwrite: bool = False) -> Path:
+    def generate_runner_main_rs(
+        self,
+        skeleton: ProjectSkeleton | None = None,
+    ) -> str:
+        """Synthesize compiling runner/src/main.rs using symbolic AST analysis."""
+        from test_infrastructure.core.skeleton import (
+            SkeletonExtractor,
+        )
+
+        if skeleton is None:
+            try:
+                skeleton = SkeletonExtractor().extract_skeleton(
+                    self.project_dir,
+                    target_kind="lib",
+                    include_callees=False,
+                )
+            except Exception as e:
+                logger.warning(
+                    "Failed to extract skeleton for runner scaffolding: %s", e
+                )
+                return RUNNER_MAIN_RS_TEMPLATE.read_text(encoding="utf-8")
+
+        crate_name = skeleton.metadata.name
+        ffi_funcs = [f for f in skeleton.functions if f.is_c_ffi]
+        if not ffi_funcs:
+            ffi_funcs = [
+                f for f in skeleton.functions if f.is_public and f.name != "main"
+            ]
+
+        if not ffi_funcs:
+            return RUNNER_MAIN_RS_TEMPLATE.read_text(encoding="utf-8")
+
+        primary_fn = next((f for f in ffi_funcs if f.name == crate_name), None)
+        if not primary_fn:
+            primary_fn = next(
+                (
+                    f
+                    for f in ffi_funcs
+                    if any(f.name.endswith(s) for s in ("_new", "_init", "_create"))
+                ),
+                ffi_funcs[0],
+            )
+
+        aux_funcs = [f for f in ffi_funcs if f.name != primary_fn.name]
+        primary_sig = _clean_fn_pointer_sig(primary_fn.signature)
+
+        lines: list[str] = [
+            "#![cfg_attr(fuzzing, no_main)]",
+            "#![allow(unused_imports, dead_code)]",
+            "",
+            "// Automatically synthesized test harness for candidate library.",
+            "// See runner/README.md for cando2 reference, macro usage, and utilities.",
+            "use cando2::{utils::util, *};",
+            "use std::ffi::c_void;",
+            "",
+        ]
+
+        # 1. Type Aliases
+        seen_aliases: set[str] = set()
+        if skeleton.type_aliases:
+            lines.append(_DIVIDER)
+            lines.append("// Type Aliases")
+            lines.append(_DIVIDER)
+            for ta in skeleton.type_aliases:
+                if ta.name not in seen_aliases:
+                    seen_aliases.add(ta.name)
+                    lines.append(f"pub type {ta.name} = {ta.alias_type};")
+            lines.append("")
+
+        # 2. Enums
+        seen_enums: set[str] = set()
+        if skeleton.enums:
+            lines.append(_DIVIDER)
+            lines.append("// Enums")
+            lines.append(_DIVIDER)
+            for en in skeleton.enums:
+                if en.name not in seen_enums:
+                    seen_enums.add(en.name)
+                    for attr in en.attributes:
+                        lines.append(attr)
+                    if not en.attributes:
+                        lines.append("#[repr(C)]")
+                        lines.append("#[derive(Copy, Clone, Debug, PartialEq, Eq)]")
+                    lines.append(f"pub enum {en.name} {{")
+                    for v in en.variants:
+                        val_str = f" = {v.value}" if v.value is not None else ""
+                        lines.append(f"    {v.name}{val_str},")
+                    lines.append("}")
+            lines.append("")
+
+        # 3. Constants
+        seen_consts: set[str] = set()
+        if skeleton.constants:
+            lines.append(_DIVIDER)
+            lines.append("// Public Constants")
+            lines.append(_DIVIDER)
+            for cn in skeleton.constants:
+                if cn.name not in seen_consts:
+                    seen_consts.add(cn.name)
+                    val_str = f" = {cn.value}" if cn.value else ""
+                    lines.append(f"pub const {cn.name}: {cn.const_type}{val_str};")
+            lines.append("")
+
+        # 4. Structs
+        seen_structs: set[str] = set()
+        if skeleton.structs:
+            lines.append(_DIVIDER)
+            lines.append("// Data Structures")
+            lines.append(_DIVIDER)
+            for st in skeleton.structs:
+                if st.name not in seen_structs:
+                    seen_structs.add(st.name)
+                    for attr in st.attributes:
+                        lines.append(attr)
+                    if not st.attributes:
+                        lines.append("#[repr(C)]")
+                        lines.append("#[derive(Copy, Clone)]")
+                    if st.fields:
+                        lines.append(f"pub struct {st.name} {{")
+                        for f in st.fields:
+                            vis = "pub " if f.is_public else ""
+                            lines.append(f"    {vis}{f.name}: {f.type_annotation},")
+                        lines.append("}")
+                    else:
+                        lines.append(f"pub struct {st.name};")
+            lines.append("")
+
+        # 5. Auxiliary lib_fn! Blocks
+        seen_aux: set[str] = set()
+        if aux_funcs:
+            lines.append(_DIVIDER)
+            lines.append("// Auxiliary Functions via lib_fn!")
+            lines.append(_DIVIDER)
+            for fn_info in aux_funcs:
+                if fn_info.name in seen_aux:
+                    continue
+                seen_aux.add(fn_info.name)
+                alias_name = (
+                    "".join(part.capitalize() for part in fn_info.name.split("_"))
+                    + "Fn"
+                )
+                clean_sig = _clean_fn_pointer_sig(fn_info.signature)
+                lines.append(f"type {alias_name} = {clean_sig};")
+                lines.append("lib_fn! {")
+                lines.append(f"    name: {fn_info.name}_fn,")
+                lines.append("    library: LIBRARY,")
+                lines.append(f'    symbol: b"{fn_info.name}",')
+                lines.append(f"    signature: {alias_name},")
+                lines.append("}")
+                lines.append("")
+
+        # 6. Primary Candidate in harness!
+        lines.append(_DIVIDER)
+        lines.append("// Primary Candidate Harness")
+        lines.append(_DIVIDER)
+        lines.append("harness! {")
+        lines.append("    state: {")
+        lines.append("        // State fields for test_vectors/*.json")
+        lines.append("    },")
+        lines.append("")
+        lines.append(f'    library: "{crate_name}",')
+        lines.append(f'    symbol: "{primary_fn.name}",')
+        lines.append("")
+        lines.append(f"    signature: {primary_sig},")
+        lines.append("")
+        lines.append("    fn run(&mut self) {")
+        lines.append("        // Execute candidate function via (*SYMBOL)(...):")
+        lines.append("        // Example: unsafe { (*SYMBOL)(...) };")
+        if aux_funcs:
+            sample_aux = aux_funcs[0].name
+            lines.append(f"        // Auxiliary call: {sample_aux}_fn()(...);")
+        lines.append("    }")
+        lines.append("}")
+        lines.append("")
+
+        return "\n".join(lines)
+
+    def scaffold_runner(
+        self,
+        overwrite: bool = False,
+        skeleton: ProjectSkeleton | None = None,
+    ) -> Path:
         """Scaffolds a clean starter runner/ directory from templates."""
         runner_dir = self.layout.runner_dir
         src_dir = runner_dir / "src"
@@ -244,7 +498,7 @@ class Cando2Preparer:
 
         if overwrite or not main_dest.exists():
             main_dest.write_text(
-                RUNNER_MAIN_RS_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
+                self.generate_runner_main_rs(skeleton=skeleton), encoding="utf-8"
             )
 
         if (overwrite or not readme_dest.exists()) and RUNNER_README_TEMPLATE.exists():
