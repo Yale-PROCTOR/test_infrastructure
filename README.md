@@ -12,7 +12,7 @@ The platform operates around a **generic, pluggable multi-strategy architecture*
 
 - **Inputs**: Input Rust project (**read-only**), optional initial test vectors / package, and stage configuration.
 - **Outputs**:
-  - **`outputs.rust_project`**: A Cargo-buildable, test-passing Rust project with scaffolded harnesses and test vectors.
+  - **`outputs.rust_project`**: A Cargo-buildable, test-passing Rust project with scaffolded harnesses, test vectors, and a symbolic AST interface summary (`SKELETON.md`).
   - **`outputs.artifacts_dir`**: Evidence hierarchy containing attempt logs, prompts, patches, and coverage reports.
   - **`stage_output.json`**: Proctor stage envelope containing execution status (`success`, `failure`, `skipped`), metrics, and error diagnostics.
 
@@ -149,11 +149,19 @@ uv run testinfra generate cando2 \
 # 4. Teardown test harness and purge scaffolding artifacts (auto-resolves strategy if omitted)
 uv run testinfra teardown --project-dir path/to/project
 uv run testinfra teardown cando2 --project-dir path/to/project
+
+# 5. Extract symbolic project skeleton and interface summary (default: SKELETON.json)
+uv run testinfra skeleton --project-dir path/to/project
+uv run testinfra skeleton --project-dir path/to/project --format markdown
+uv run testinfra skeleton --project-dir path/to/project --format all
+uv run testinfra skeleton --project-dir path/to/project --output path/to/custom.json
 ```
 
-#### Self-Describing Deliverables (`testinfra.toml`)
+#### Self-Describing Deliverables (`testinfra.toml`, `SKELETON.json`, `SKELETON.md`)
 
-Whenever `testinfra setup` or `generate` configures a project, it writes a small manifest file in the root of the project:
+Whenever `testinfra setup`, `stage`, or `generate` configures a project, it writes:
+- `testinfra.toml`: Manifest recording the chosen strategy and version.
+- `SKELETON.json` / `SKELETON.md`: Detailed symbolic AST interface summary (exported FFI functions, signatures, callees, structs, enums, constants, type aliases, and CLI patterns) preserved for downstream pipeline stages and machine querying.
 
 ```toml
 # testinfra.toml
@@ -168,6 +176,7 @@ Downstream consumers (such as `discipline_repair` or verification scripts) can r
 - `setup`: Scaffolds harnesses, dev-dependencies, runner crates, starter test vectors, and writes `testinfra.toml` (`--overwrite` to force-reset).
 - `generate`: Runs the autonomous synthesis loop with an external coding agent.
 - `teardown`: Restores `Cargo.toml` and cleans up scaffolded test files and `testinfra.toml` (auto-resolving strategy from `testinfra.toml` if omitted).
+- `skeleton`: Extracts a symbolic AST summary of exported FFI functions, structs, types, callees, and CLI entry points to `SKELETON.md`.
 - `stage`: Executes test generation under the Proctor orchestrator contract.
 
 #### Common Flags:
