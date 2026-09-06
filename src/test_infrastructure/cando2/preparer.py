@@ -17,8 +17,22 @@ from test_infrastructure.core.workspace import WorkspaceManager
 logger = logging.getLogger(__name__)
 
 
+RUNNER_DIRNAME = "runner"
+TEST_VECTORS_DIRNAME = "test_vectors"
+TRANSLATED_RUST_DIRNAME = "translated_rust"
+
+RESOURCES_DIR = Path(__file__).resolve().parent / "resources"
+LOCAL_CANDO2_PATH = RESOURCES_DIR / "cando2"
+TEMPLATES_DIR = RESOURCES_DIR / "templates"
+RUNNER_CARGO_TOML_TEMPLATE = TEMPLATES_DIR / "runner_Cargo.toml.txt"
+RUNNER_MAIN_RS_TEMPLATE = TEMPLATES_DIR / "runner_main.rs.txt"
+RUNNER_README_TEMPLATE = TEMPLATES_DIR / "runner_README.md"
+VECTOR_LIB_TEMPLATE = TEMPLATES_DIR / "vector_lib_template.json"
+VECTOR_BIN_TEMPLATE = TEMPLATES_DIR / "vector_bin_template.json"
+
+
 def get_local_cando2_path() -> Path:
-    return Path(__file__).resolve().parent / "resources" / "cando2"
+    return LOCAL_CANDO2_PATH
 
 
 @dataclass(frozen=True)
@@ -31,14 +45,26 @@ class Cando2Layout:
     def cargo_toml(self) -> Path:
         return self.project_dir / "Cargo.toml"
 
+    @property
+    def runner_dir(self) -> Path:
+        return self.project_dir / RUNNER_DIRNAME
+
+    @property
+    def test_vectors_dir(self) -> Path:
+        return self.project_dir / TEST_VECTORS_DIRNAME
+
+    @property
+    def translated_rust_link(self) -> Path:
+        return self.project_dir / TRANSLATED_RUST_DIRNAME
+
     def report_path(self, subcommand: str) -> Path:
         return self.project_dir / f".cando2_{subcommand}_report.json"
 
     def find_runner_dir(self) -> Path | None:
         candidates = [
-            self.project_dir / "runner",
-            self.project_dir / "tests" / "runner",
-            self.project_dir.parent / "runner",
+            self.runner_dir,
+            self.project_dir / "tests" / RUNNER_DIRNAME,
+            self.project_dir.parent / RUNNER_DIRNAME,
         ]
         for candidate in candidates:
             if candidate.exists() and (candidate / "Cargo.toml").exists():
@@ -47,9 +73,9 @@ class Cando2Layout:
 
     def find_test_vectors_dir(self) -> Path | None:
         candidates = [
-            self.project_dir / "test_vectors",
-            self.project_dir / "tests" / "test_vectors",
-            self.project_dir.parent / "test_vectors",
+            self.test_vectors_dir,
+            self.project_dir / "tests" / TEST_VECTORS_DIRNAME,
+            self.project_dir.parent / TEST_VECTORS_DIRNAME,
         ]
         for candidate in candidates:
             if candidate.exists() and candidate.is_dir():
@@ -162,7 +188,7 @@ class Cando2Preparer:
             ensure_crate_types(self.layout.cargo_toml)
 
         if initial_runner is not None and initial_runner.exists():
-            target_runner = self.project_dir / "runner"
+            target_runner = self.layout.runner_dir
             if overwrite or not target_runner.exists():
                 if target_runner.exists():
                     shutil.rmtree(target_runner)
@@ -180,40 +206,51 @@ class Cando2Preparer:
             self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
 
         if (
-            not (self.project_dir.parent / "translated_rust").exists()
-            and not (self.project_dir / "translated_rust").exists()
+            not (self.project_dir.parent / TRANSLATED_RUST_DIRNAME).exists()
+            and not self.layout.translated_rust_link.exists()
         ):
             with contextlib.suppress(OSError):
-                (self.project_dir / "translated_rust").symlink_to(".")
+                self.layout.translated_rust_link.symlink_to(".")
 
         source_runner = self.layout.find_runner_dir()
         if source_runner is not None:
             self.patch_runner_dependencies(source_runner)
+            readme_path = source_runner / "README.md"
+            if (
+                overwrite or not readme_path.exists()
+            ) and RUNNER_README_TEMPLATE.exists():
+                readme_path.write_text(
+                    RUNNER_README_TEMPLATE.read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
 
         WorkspaceManager.write_runner_script(self.project_dir)
 
     def scaffold_runner(self, overwrite: bool = False) -> Path:
         """Scaffolds a clean starter runner/ directory from templates."""
-        runner_dir = self.project_dir / "runner"
+        runner_dir = self.layout.runner_dir
         src_dir = runner_dir / "src"
         src_dir.mkdir(parents=True, exist_ok=True)
 
-        templates_dir = Path(__file__).resolve().parent / "resources" / "templates"
-        cargo_template = (templates_dir / "runner_Cargo.toml.txt").read_text(
-            encoding="utf-8"
-        )
-        main_template = (templates_dir / "runner_main.rs.txt").read_text(
-            encoding="utf-8"
-        )
-
         cargo_dest = runner_dir / "Cargo.toml"
         main_dest = src_dir / "main.rs"
+        readme_dest = runner_dir / "README.md"
 
         if overwrite or not cargo_dest.exists():
-            cargo_dest.write_text(cargo_template, encoding="utf-8")
+            cargo_dest.write_text(
+                RUNNER_CARGO_TOML_TEMPLATE.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
 
         if overwrite or not main_dest.exists():
-            main_dest.write_text(main_template, encoding="utf-8")
+            main_dest.write_text(
+                RUNNER_MAIN_RS_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+
+        if (overwrite or not readme_dest.exists()) and RUNNER_README_TEMPLATE.exists():
+            readme_dest.write_text(
+                RUNNER_README_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
+            )
 
         return runner_dir
 
@@ -221,15 +258,10 @@ class Cando2Preparer:
         self, kind: Cando2ProjectKind, overwrite: bool = False
     ) -> Path:
         """Scaffolds starter test_vectors/ directory and template 1.json."""
-        vectors_dir = self.project_dir / "test_vectors"
+        vectors_dir = self.layout.test_vectors_dir
         vectors_dir.mkdir(parents=True, exist_ok=True)
 
-        templates_dir = Path(__file__).resolve().parent / "resources" / "templates"
-        template_file = (
-            templates_dir / "vector_lib_template.json"
-            if kind == "lib"
-            else templates_dir / "vector_bin_template.json"
-        )
+        template_file = VECTOR_LIB_TEMPLATE if kind == "lib" else VECTOR_BIN_TEMPLATE
         template_content = template_file.read_text(encoding="utf-8")
         vector_dest = vectors_dir / "1.json"
 
@@ -239,20 +271,22 @@ class Cando2Preparer:
         return vectors_dir
 
     def _sync_initial_assets(self, assets_path: Path, overwrite: bool = False) -> None:
-        target_vectors = self.project_dir / "test_vectors"
+        target_vectors = self.layout.test_vectors_dir
 
         if assets_path.is_dir():
-            if assets_path.name == "test_vectors" or any(assets_path.rglob("*.json")):
+            if assets_path.name == TEST_VECTORS_DIRNAME or any(
+                assets_path.rglob("*.json")
+            ):
                 target_vectors.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(assets_path, target_vectors, dirs_exist_ok=True)
 
-            sub_vectors = assets_path / "test_vectors"
+            sub_vectors = assets_path / TEST_VECTORS_DIRNAME
             if sub_vectors.exists() and sub_vectors.is_dir():
                 target_vectors.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(sub_vectors, target_vectors, dirs_exist_ok=True)
 
-            sub_runner = assets_path / "runner"
-            target_runner = self.project_dir / "runner"
+            sub_runner = assets_path / RUNNER_DIRNAME
+            target_runner = self.layout.runner_dir
             if sub_runner.exists() and (overwrite or not target_runner.exists()):
                 if target_runner.exists():
                     shutil.rmtree(target_runner)
@@ -301,7 +335,7 @@ class Cando2Preparer:
                     cargo_toml.write_text(new_content, encoding="utf-8")
 
     def teardown(self) -> None:
-        sym = self.project_dir / "translated_rust"
+        sym = self.layout.translated_rust_link
         if sym.is_symlink():
             sym.unlink()
 

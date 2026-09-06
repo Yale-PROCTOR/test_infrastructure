@@ -138,6 +138,10 @@ def test_preparer_greenfield_lib_scaffolding(tmp_path: Path) -> None:
     assert runner_dir.exists()
     assert (runner_dir / "Cargo.toml").exists()
     assert (runner_dir / "src" / "main.rs").exists()
+    assert (runner_dir / "README.md").exists()
+    assert "cando2 Library Test Harness Guide" in (runner_dir / "README.md").read_text(
+        encoding="utf-8"
+    )
     runner_main = (runner_dir / "src" / "main.rs").read_text(encoding="utf-8")
     assert "use cando2" in runner_main
     assert "harness!" in runner_main
@@ -228,3 +232,4 @@ def test_preparer_bootstrapping_with_initial_runner(tmp_path: Path) -> None:
         encoding="utf-8"
     )
     assert runner_code == "// custom runner main\n"
+    assert (project_dir / "runner" / "README.md").exists()

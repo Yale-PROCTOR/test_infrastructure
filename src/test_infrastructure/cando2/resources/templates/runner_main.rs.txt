@@ -1,5 +1,6 @@
 #![cfg_attr(fuzzing, no_main)]
 
+// See runner/README.md for the complete cando2 harness reference, lib_fn! examples, and utilities.
 use cando2::{utils::util, *};
 
 // ==============================================================================
@@ -32,7 +33,10 @@ harness! {
         // returns: i32,
     },
 
-    // 2. Optional: library / symbol overrides (defaults to package/symbol name)
+    // 2. Candidate library & symbol overrides:
+    // IMPORTANT: If crate name in Cargo.toml differs from directory name (or if there is no function
+    // sharing the library name), you MUST explicitly specify `library: "<crate_name>"` and pick
+    // an exported function as `symbol: "<entry_func>"`. Use `lib_fn!` above for other functions.
     // library: "candidate_lib",
     // symbol: "candidate_func",
 
