@@ -200,6 +200,8 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
         [
             "generate",
             "rstest",
+            "--target-kind",
+            "lib",
             "--project-dir",
             str(project_dir),
             "--run-dir",
@@ -255,6 +257,8 @@ def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
         [
             "generate",
             "rstest",
+            "--target-kind",
+            "lib",
             "--project-dir",
             str(project_dir),
             "--in-place",
@@ -338,15 +342,45 @@ def test_main_cli_setup_cando2(monkeypatch, tmp_path: Path) -> None:
 
     setup_called = False
 
-    def mock_setup(self, project_dir, timeout_s, initial_assets=None, overwrite=False):
+    def mock_setup(
+        self,
+        project_dir,
+        timeout_s,
+        initial_assets=None,
+        overwrite=False,
+        target_kind=None,
+    ):
         nonlocal setup_called
         setup_called = True
 
     monkeypatch.setattr(Cando2Strategy, "setup_workspace", mock_setup)
 
-    rc = main(["setup", "cando2", "--project-dir", str(project_dir)])
+    rc = main(
+        [
+            "setup",
+            "cando2",
+            "--target-kind",
+            "lib",
+            "--project-dir",
+            str(project_dir),
+        ]
+    )
     assert rc == 0
     assert setup_called is True
+
+
+def test_main_cli_setup_missing_target_kind_fails(tmp_path: Path) -> None:
+    import pytest
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit):
+        main(["setup", "cando2", "--project-dir", str(project_dir)])
 
 
 def test_main_cli_teardown_cando2(monkeypatch, tmp_path: Path) -> None:
@@ -416,6 +450,8 @@ def test_main_cli_generate_cando2(monkeypatch, tmp_path: Path) -> None:
         [
             "generate",
             "cando2",
+            "--target-kind",
+            "lib",
             "--project-dir",
             str(project_dir),
             "--run-dir",

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
 from test_infrastructure.core.agents import AgentBinary
 from test_infrastructure.core.models import (
@@ -71,11 +72,14 @@ class ConvergenceLoop:
         WorkspaceManager.init_git(workspace_dir)
         WorkspaceManager.create_checkpoint(workspace_dir, "testgen: baseline")
 
-        self.strategy.setup_workspace(
-            workspace_dir,
-            initial_assets=initial_assets,
-            timeout_s=self.config.timeout_s,
-        )
+        setup_kwargs: dict[str, Any] = {
+            "initial_assets": initial_assets,
+            "timeout_s": self.config.timeout_s,
+        }
+        if self.config.target_kind is not None:
+            setup_kwargs["target_kind"] = self.config.target_kind
+
+        self.strategy.setup_workspace(workspace_dir, **setup_kwargs)
         checkpoint_before_attempts = WorkspaceManager.create_checkpoint(
             workspace_dir, "testgen: harness setup"
         )

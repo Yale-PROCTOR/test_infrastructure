@@ -3,6 +3,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+import pytest
 import tomlkit
 
 from test_infrastructure.cando2.preparer import (
@@ -61,6 +62,72 @@ def test_detect_project_kind_bin(tmp_path: Path) -> None:
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
     assert detect_project_kind(tmp_path) == "bin"
+
+
+def test_detect_project_kind_explicit_and_manifest(tmp_path: Path) -> None:
+    proj = tmp_path / "dual_proj"
+    proj.mkdir()
+    (proj / "Cargo.toml").write_text(
+        '[package]\nname = "dual"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "dual"\n\n'
+        '[[bin]]\nname = "dummy"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (proj / "src").mkdir()
+    (proj / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    # 1. Unresolved dual target raises ValueError without explicit flag/manifest
+    with pytest.raises(ValueError, match="Could not determine target kind"):
+        detect_project_kind(proj)
+
+    # 2. Explicit argument takes precedence
+    assert detect_project_kind(proj, target_kind="lib") == "lib"
+    assert detect_project_kind(proj, target_kind="bin") == "bin"
+
+    # 3. Reading from testinfra.toml manifest
+    from test_infrastructure.core.manifest import write_manifest
+
+    write_manifest(proj, strategy="cando2", target_kind="lib")
+    assert detect_project_kind(proj) == "lib"
+
+
+def test_detect_project_kind_from_runner_harness(tmp_path: Path) -> None:
+    proj = tmp_path / "harness_proj"
+    proj.mkdir()
+    (proj / "Cargo.toml").write_text(
+        '[package]\nname = "harness_proj"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "harness_proj"\n\n'
+        '[[bin]]\nname = "dummy"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (proj / "src").mkdir()
+    (proj / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    runner_dir = proj / "runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text('[package]\nname = "r"\n', encoding="utf-8")
+    assert detect_project_kind(proj) == "lib"
+
+
+def test_detect_project_kind_from_vectors(tmp_path: Path) -> None:
+    proj = tmp_path / "vec_proj"
+    proj.mkdir()
+    (proj / "Cargo.toml").write_text(
+        '[package]\nname = "vec"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "vec"\n\n'
+        '[[bin]]\nname = "dummy"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    vec_dir = proj / "test_vectors"
+    vec_dir.mkdir()
+
+    # Library vector detection
+    (vec_dir / "1.json").write_text('{"lib_state_in": {}}', encoding="utf-8")
+    assert detect_project_kind(proj) == "lib"
+
+    # Binary vector detection
+    (vec_dir / "1.json").write_text('{"stdin": "foo", "argv": []}', encoding="utf-8")
+    assert detect_project_kind(proj) == "bin"
 
 
 def test_ensure_crate_types(tmp_path: Path) -> None:
@@ -249,6 +316,13 @@ def test_clean_params_str() -> None:
     assert (
         _clean_params_str("cb: Option<fn(i32, i32) -> i32>, x: [i32; 2]")
         == "cb: Option<fn(i32, i32) -> i32>, x: [i32; 2]"
+    )
+    # Callback with return arrow in generics followed by mut param (both cleaned)
+    assert (
+        _clean_params_str(
+            'cb: Option<unsafe extern "C" fn(mut a: i32) -> ()>, mut y: i32'
+        )
+        == 'cb: Option<unsafe extern "C" fn(a: i32) -> ()>, y: i32'
     )
     # Empty string
     assert _clean_params_str("") == ""

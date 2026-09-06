@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, override
+from typing import Any, Literal, override
 
-from test_infrastructure.cando2.preparer import Cando2Preparer
+from test_infrastructure.cando2.preparer import Cando2Preparer, detect_project_kind
 from test_infrastructure.cando2.prompts import build_cando2_prompt
 from test_infrastructure.cando2.runner import Cando2Runner
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
@@ -80,6 +80,7 @@ class Cando2Strategy(TestGenStrategy):
         timeout_s: float,
         initial_assets: Path | None = None,
         overwrite: bool = False,
+        target_kind: Literal["lib", "bin"] | None = None,
     ) -> None:
         preparer = Cando2Preparer(project_dir, cando2_path=self._cando2_path)
         preparer.setup(
@@ -87,8 +88,10 @@ class Cando2Strategy(TestGenStrategy):
             initial_test_vectors=initial_assets,
             initial_runner=self._initial_runner,
             overwrite=overwrite,
+            target_kind=target_kind,
         )
-        write_manifest(project_dir, strategy=self.name)
+        resolved_kind = detect_project_kind(project_dir, target_kind=target_kind)
+        write_manifest(project_dir, strategy=self.name, target_kind=resolved_kind)
 
     @override
     def evaluate(

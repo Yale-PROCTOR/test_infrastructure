@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, override
+from typing import Any, Literal, override
 
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
 from test_infrastructure.core.models import EvaluationResult
@@ -59,14 +59,16 @@ class RstestStrategy(TestGenStrategy):
         timeout_s: float,
         initial_assets: Path | None = None,
         overwrite: bool = False,
+        target_kind: Literal["lib", "bin"] | None = None,
     ) -> None:
         preparer = ProjectPreparer(project_dir)
-        preparer.setup(
+        detected_kind = preparer.setup(
             timeout_s=timeout_s,
+            kind=target_kind,
             initial_test_vectors=initial_assets,
             overwrite=overwrite,
         )
-        write_manifest(project_dir, strategy=self.name)
+        write_manifest(project_dir, strategy=self.name, target_kind=detected_kind)
 
     @override
     def evaluate(

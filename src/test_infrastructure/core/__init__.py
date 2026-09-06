@@ -5,6 +5,7 @@ from test_infrastructure.core.manifest import (
     TestinfraManifest,
     read_manifest,
     read_project_strategy,
+    read_project_target_kind,
     remove_manifest,
     write_manifest,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "TestinfraManifest",
     "read_manifest",
     "read_project_strategy",
+    "read_project_target_kind",
     "remove_manifest",
     "write_manifest",
 ]

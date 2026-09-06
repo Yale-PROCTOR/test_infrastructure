@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import override
+from typing import Literal, override
 
 from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.loop import ConvergenceLoop
@@ -28,6 +28,7 @@ class MockStrategy(TestGenStrategy):
         timeout_s: float,
         initial_assets: Path | None = None,
         overwrite: bool = False,
+        target_kind: Literal["lib", "bin"] | None = None,
     ) -> None:
         self.setup_called = True
         (project_dir / "setup_done.txt").write_text("done", encoding="utf-8")

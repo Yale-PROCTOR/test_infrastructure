@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import shlex
 import shutil
@@ -89,8 +90,48 @@ def get_scaffolded_dev_deps(kind: ProjectKind) -> list[str]:
 def detect_project_kind(
     cargo_toml: Path,
     project_dir: Path | None = None,
+    target_kind: str | None = None,
 ) -> ProjectKind:
     root = project_dir or cargo_toml.parent
+    if target_kind in ("lib", "bin"):
+        return target_kind  # type: ignore[return-value]
+
+    from test_infrastructure.core.manifest import read_project_target_kind
+
+    manifest_kind = read_project_target_kind(root)
+    if manifest_kind in ("lib", "bin"):
+        return manifest_kind  # type: ignore[return-value]
+
+    # Existing test harness check
+    int_tests = root / "tests" / "int_tests.rs"
+    if int_tests.exists():
+        try:
+            content = int_tests.read_text(encoding="utf-8")
+            if "cargo_bin" in content or "Command::cargo_bin" in content:
+                return "bin"
+            if "use " in content:
+                return "lib"
+        except Exception:
+            pass
+
+    # Existing test vectors check
+    for v_dir in (root / "tests" / "test_vectors", root / "test_vectors"):
+        if v_dir.exists():
+            for vec_file in sorted(v_dir.glob("*.json")):
+                try:
+                    data = json.loads(vec_file.read_text(encoding="utf-8"))
+                    if isinstance(data, dict):
+                        if "stdin" in data or "argv" in data or "stdout" in data:
+                            return "bin"
+                        if (
+                            "inputs" in data
+                            or "expected" in data
+                            or "lib_state_in" in data
+                        ):
+                            return "lib"
+                except Exception:
+                    continue
+
     if not cargo_toml.exists():
         raise FileNotFoundError(f"Cargo.toml not found at {cargo_toml}")
 
@@ -101,19 +142,23 @@ def detect_project_kind(
     package_config = cargo_config.get("package", {})
     autobins = package_config.get("autobins", True)
     has_implicit_bin = bool(autobins and (root / "src/main.rs").exists())
+    has_bin = has_explicit_bin or has_implicit_bin
 
-    if has_explicit_bin or has_implicit_bin:
-        return "bin"
-
-    if (
+    has_lib = bool(
         "lib" in cargo_config
         or (root / "src/lib.rs").exists()
         or (root / "lib.rs").exists()
-    ):
+    )
+
+    if has_lib and not has_bin:
         return "lib"
+    if has_bin and not has_lib:
+        return "bin"
 
     raise ValueError(
-        f"Could not detect Rust project kind in {root}: expected a bin target or [lib]"
+        f"Could not determine target kind ('lib' or 'bin') for {root}. "
+        "Please specify --target-kind {lib,bin} or declare 'target_kind' "
+        "in testinfra.toml."
     )
 
 
@@ -357,7 +402,9 @@ class ProjectPreparer:
         initial_test_vectors: Path | None = None,
         overwrite: bool = False,
     ) -> ProjectKind:
-        detected_kind = kind or detect_project_kind(self.cargo_toml, self.project_dir)
+        detected_kind = detect_project_kind(
+            self.cargo_toml, self.project_dir, target_kind=kind
+        )
         if detected_kind == "lib":
             ensure_rlib(self.cargo_toml)
 
@@ -372,6 +419,8 @@ class ProjectPreparer:
 
     def teardown(self, kind: ProjectKind | None = None) -> None:
         """Purge scaffolded test harnesses, vectors, configs, and dev deps."""
-        detected_kind = kind or detect_project_kind(self.cargo_toml, self.project_dir)
+        detected_kind = detect_project_kind(
+            self.cargo_toml, self.project_dir, target_kind=kind
+        )
         teardown_test_assets(self.project_dir)
         remove_dev_dependencies(self.cargo_toml, detected_kind)

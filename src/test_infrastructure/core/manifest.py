@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import tomlkit
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +18,7 @@ class TestinfraManifest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     strategy: str
+    target_kind: Literal["lib", "bin"] | None = None
     version: str = "0.1.0"
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -25,6 +26,7 @@ class TestinfraManifest(BaseModel):
 def write_manifest(
     project_dir: Path,
     strategy: str,
+    target_kind: str | None = None,
     version: str = "0.1.0",
     metadata: dict[str, Any] | None = None,
     **kwargs: Any,
@@ -32,6 +34,8 @@ def write_manifest(
     """Writes testinfra.toml manifest into project_dir."""
     doc = tomlkit.document()
     doc["strategy"] = strategy
+    if target_kind:
+        doc["target_kind"] = target_kind
     doc["version"] = version
 
     meta = dict(metadata or {})
@@ -59,13 +63,16 @@ def read_manifest(project_dir: Path) -> TestinfraManifest | None:
             logger.warning("Manifest %s missing 'strategy' field", manifest_path)
             return None
         version = str(data.get("version", "0.1.0")).strip()
+        raw_kind = data.get("target_kind")
+        target_kind = str(raw_kind).strip() if raw_kind else None
         extra_meta = {
             k: v.unwrap() if hasattr(v, "unwrap") else v
             for k, v in data.items()
-            if k not in ("strategy", "version")
+            if k not in ("strategy", "version", "target_kind")
         }
         return TestinfraManifest(
             strategy=strategy,
+            target_kind=target_kind if target_kind in ("lib", "bin") else None,  # type: ignore[arg-type]
             version=version,
             metadata=extra_meta,
         )
@@ -81,6 +88,15 @@ def read_project_strategy(project_dir: Path) -> str | None:
     """
     manifest = read_manifest(project_dir)
     return manifest.strategy if manifest else None
+
+
+def read_project_target_kind(project_dir: Path) -> str | None:
+    """Reads the target_kind declared in testinfra.toml.
+
+    Returns None if missing or invalid.
+    """
+    manifest = read_manifest(project_dir)
+    return manifest.target_kind if manifest else None
 
 
 def remove_manifest(project_dir: Path) -> None:

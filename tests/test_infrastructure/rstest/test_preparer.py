@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from test_infrastructure.core.manifest import write_manifest
 from test_infrastructure.rstest.preparer import (
     detect_project_kind,
     ensure_rlib,
@@ -41,6 +44,88 @@ name = "demo_lib"
 path = "src/lib.rs"
 """,
         encoding="utf-8",
+    )
+    assert detect_project_kind(cargo_toml, tmp_path) == "lib"
+
+
+def test_detect_project_kind_explicit_and_manifest(tmp_path: Path) -> None:
+    cargo_toml = tmp_path / "Cargo.toml"
+    cargo_toml.write_text(
+        """
+[package]
+name = "dual"
+version = "0.1.0"
+
+[lib]
+name = "dual"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dual_bin"
+path = "src/main.rs"
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    (tmp_path / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+
+    # 1. Dual target without manifest/arg raises ValueError
+    with pytest.raises(ValueError, match="Could not determine target kind"):
+        detect_project_kind(cargo_toml, tmp_path)
+
+    # 2. Explicit target_kind argument
+    assert detect_project_kind(cargo_toml, tmp_path, target_kind="lib") == "lib"
+    assert detect_project_kind(cargo_toml, tmp_path, target_kind="bin") == "bin"
+
+    # 3. Read from testinfra.toml manifest
+    write_manifest(tmp_path, strategy="rstest", target_kind="lib")
+    assert detect_project_kind(cargo_toml, tmp_path) == "lib"
+
+
+def test_detect_project_kind_harness_and_vectors(tmp_path: Path) -> None:
+    cargo_toml = tmp_path / "Cargo.toml"
+    cargo_toml.write_text(
+        """
+[package]
+name = "dual2"
+version = "0.1.0"
+
+[lib]
+name = "dual2"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dual2_bin"
+path = "src/main.rs"
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+
+    # Existing harness check (bin)
+    (tests_dir / "int_tests.rs").write_text(
+        'let mut cmd = Command::cargo_bin("dual2_bin");\n', encoding="utf-8"
+    )
+    assert detect_project_kind(cargo_toml, tmp_path) == "bin"
+
+    # Existing harness check (lib)
+    (tests_dir / "int_tests.rs").write_text("use dual2::*;\n", encoding="utf-8")
+    assert detect_project_kind(cargo_toml, tmp_path) == "lib"
+
+    # Existing vector check (remove harness to test vector fallback)
+    (tests_dir / "int_tests.rs").unlink()
+    vec_dir = tests_dir / "test_vectors"
+    vec_dir.mkdir()
+    (vec_dir / "1.json").write_text('{"stdin": "input", "argv": []}', encoding="utf-8")
+    assert detect_project_kind(cargo_toml, tmp_path) == "bin"
+
+    (vec_dir / "1.json").write_text(
+        '{"inputs": [1, 2], "expected": 3}', encoding="utf-8"
     )
     assert detect_project_kind(cargo_toml, tmp_path) == "lib"
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import logging
 import re
 import shutil
@@ -87,7 +88,53 @@ class Cando2Layout:
         return None
 
 
-def detect_project_kind(project_dir: Path) -> Cando2ProjectKind:
+def detect_project_kind(
+    project_dir: Path,
+    target_kind: str | None = None,
+) -> Cando2ProjectKind:
+    """Detect whether a project should use library or binary test harness.
+
+    Resolution order:
+    1. Explicit `target_kind` argument ('lib' or 'bin').
+    2. Explicit `target_kind` declared in `testinfra.toml`.
+    3. Existing test harness: if `runner/` exists -> 'lib'.
+    4. Existing test vectors: inspect JSON structure for
+       'lib_state_in'/'lib_state_out' ('lib') or 'stdin'/'argv'/'stdout' ('bin').
+    5. Pure Cargo manifest structure if unambiguous:
+       - Only [lib] and no binary -> 'lib'
+       - Only [[bin]] and no library -> 'bin'
+    6. If unresolved, raises ValueError requiring explicit --target-kind.
+    """
+    if target_kind in ("lib", "bin"):
+        return target_kind  # type: ignore[return-value]
+
+    from test_infrastructure.core.manifest import read_project_target_kind
+
+    manifest_kind = read_project_target_kind(project_dir)
+    if manifest_kind in ("lib", "bin"):
+        return manifest_kind  # type: ignore[return-value]
+
+    layout = Cando2Layout(project_dir)
+    if layout.find_runner_dir() is not None:
+        return "lib"
+
+    vectors_dir = layout.find_test_vectors_dir()
+    if vectors_dir is not None and vectors_dir.exists():
+        for vec_file in sorted(vectors_dir.glob("*.json")):
+            try:
+                data = json.loads(vec_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    if (
+                        "lib_state_in" in data
+                        or "lib_state_out" in data
+                        or "fn_name" in data
+                    ):
+                        return "lib"
+                    if "stdin" in data or "argv" in data or "stdout" in data:
+                        return "bin"
+            except Exception:
+                continue
+
     cargo_toml = project_dir / "Cargo.toml"
     if not cargo_toml.exists():
         raise FileNotFoundError(f"Cargo.toml not found at {cargo_toml}")
@@ -95,26 +142,28 @@ def detect_project_kind(project_dir: Path) -> Cando2ProjectKind:
     with cargo_toml.open("rb") as fp:
         cargo_config = tomllib.load(fp)
 
-    layout = Cando2Layout(project_dir)
-    if layout.find_runner_dir() is not None:
-        return "lib"
-
     has_explicit_bin = bool(cargo_config.get("bin"))
     package_config = cargo_config.get("package", {})
     autobins = package_config.get("autobins", True)
     has_implicit_bin = bool(autobins and (project_dir / "src/main.rs").exists())
+    has_bin = has_explicit_bin or has_implicit_bin
 
-    if has_explicit_bin or has_implicit_bin:
-        return "bin"
-
-    if (
+    has_lib = bool(
         "lib" in cargo_config
         or (project_dir / "src/lib.rs").exists()
         or (project_dir / "lib.rs").exists()
-    ):
-        return "lib"
+    )
 
-    return "bin"
+    if has_lib and not has_bin:
+        return "lib"
+    if has_bin and not has_lib:
+        return "bin"
+
+    raise ValueError(
+        f"Could not determine target kind ('lib' or 'bin') for {project_dir}. "
+        "Please specify --target-kind {lib,bin} or declare 'target_kind' "
+        "in testinfra.toml."
+    )
 
 
 def ensure_crate_types(cargo_toml: Path) -> bool:
@@ -166,33 +215,8 @@ def ensure_crate_types(cargo_toml: Path) -> bool:
 
 
 def _clean_params_str(params_str: str) -> str:
-    """Clean parameter string, stripping parameter-level `mut`."""
-    params: list[str] = []
-    current: list[str] = []
-    depth = 0
-    for ch in params_str:
-        if ch in "([<":
-            depth += 1
-            current.append(ch)
-        elif ch in ")]>":
-            depth -= 1
-            current.append(ch)
-        elif ch == "," and depth == 0:
-            params.append("".join(current).strip())
-            current = []
-        else:
-            current.append(ch)
-    if current:
-        params.append("".join(current).strip())
-
-    cleaned: list[str] = []
-    for p in params:
-        p = p.strip()
-        if p.startswith("mut "):
-            p = p[4:].strip()
-        if p:
-            cleaned.append(p)
-    return ", ".join(cleaned)
+    """Clean parameter string, stripping parameter-level `mut` bindings."""
+    return re.sub(r"\bmut\s+([a-zA-Z_][a-zA-Z0-9_]*\s*:)", r"\1", params_str).strip()
 
 
 def _clean_fn_pointer_sig(raw_sig: str) -> str:
@@ -254,8 +278,9 @@ class Cando2Preparer:
         initial_test_vectors: Path | None = None,
         initial_runner: Path | None = None,
         overwrite: bool = False,
+        target_kind: str | None = None,
     ) -> None:
-        kind = detect_project_kind(self.project_dir)
+        kind = detect_project_kind(self.project_dir, target_kind=target_kind)
 
         if kind == "lib":
             ensure_crate_types(self.layout.cargo_toml)

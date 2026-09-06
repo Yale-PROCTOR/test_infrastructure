@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import override
+from typing import Literal, override
 
 import pytest
 
@@ -28,6 +28,7 @@ class DummyStrategy(TestGenStrategy):
         timeout_s: float,
         initial_assets: Path | None = None,
         overwrite: bool = False,
+        target_kind: Literal["lib", "bin"] | None = None,
     ) -> None:
         pass
 

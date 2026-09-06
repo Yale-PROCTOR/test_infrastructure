@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from test_infrastructure.core.models import EvaluationResult
 
@@ -27,6 +27,7 @@ class TestGenStrategy(Protocol):
         timeout_s: float,
         initial_assets: Path | None = None,
         overwrite: bool = False,
+        target_kind: Literal["lib", "bin"] | None = None,
     ) -> None:
         """Scaffold dependencies, harness templates, and initial test vectors."""
         ...

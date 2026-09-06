@@ -75,3 +75,22 @@ def test_remove_manifest(tmp_path: Path) -> None:
 
     # Removing again should not raise
     remove_manifest(tmp_path)
+
+
+def test_write_and_read_manifest_with_target_kind(tmp_path: Path) -> None:
+    from test_infrastructure.core.manifest import read_project_target_kind
+
+    write_manifest(tmp_path, strategy="cando2", target_kind="lib")
+    manifest = read_manifest(tmp_path)
+    assert manifest is not None
+    assert manifest.strategy == "cando2"
+    assert manifest.target_kind == "lib"
+    assert read_project_target_kind(tmp_path) == "lib"
+
+    # Bin kind
+    write_manifest(tmp_path, strategy="rstest", target_kind="bin")
+    manifest_bin = read_manifest(tmp_path)
+    assert manifest_bin is not None
+    assert manifest_bin.strategy == "rstest"
+    assert manifest_bin.target_kind == "bin"
+    assert read_project_target_kind(tmp_path) == "bin"

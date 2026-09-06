@@ -107,7 +107,7 @@ def test_cando2_strategy_setup_and_teardown_manifest(
     tmp_path: Path, monkeypatch
 ) -> None:
     from test_infrastructure.cando2.preparer import Cando2Preparer
-    from test_infrastructure.core.manifest import read_project_strategy
+    from test_infrastructure.core.manifest import read_manifest, read_project_strategy
 
     monkeypatch.setattr(Cando2Preparer, "setup", lambda self, *args, **kwargs: None)
     monkeypatch.setattr(Cando2Preparer, "teardown", lambda self, *args, **kwargs: None)
@@ -115,9 +115,12 @@ def test_cando2_strategy_setup_and_teardown_manifest(
     strategy = Cando2Strategy()
     assert (tmp_path / "testinfra.toml").exists() is False
 
-    strategy.setup_workspace(tmp_path, timeout_s=10.0)
+    strategy.setup_workspace(tmp_path, timeout_s=10.0, target_kind="lib")
     assert (tmp_path / "testinfra.toml").is_file()
     assert read_project_strategy(tmp_path) == "cando2"
+    manifest = read_manifest(tmp_path)
+    assert manifest is not None
+    assert manifest.target_kind == "lib"
 
     strategy.teardown(tmp_path)
     assert (tmp_path / "testinfra.toml").exists() is False

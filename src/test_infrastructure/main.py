@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from test_infrastructure.core.agents import get_agent
 from test_infrastructure.core.loop import ConvergenceLoop
@@ -126,6 +126,12 @@ def build_parser() -> argparse.ArgumentParser:
             help=f"Setup test harness via '{name}' strategy",
         )
         p.add_argument(
+            "--target-kind",
+            choices=["lib", "bin"],
+            required=True,
+            help="Target project kind ('lib' or 'bin')",
+        )
+        p.add_argument(
             "--overwrite",
             "--force",
             dest="overwrite",
@@ -154,6 +160,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     run_p.add_argument(
+        "--target-kind",
+        choices=["lib", "bin"],
+        default=None,
+        help=(
+            "Target project kind ('lib' or 'bin'). "
+            "If omitted, resolved from testinfra.toml"
+        ),
+    )
+    run_p.add_argument(
         "--json",
         action="store_true",
         default=False,
@@ -174,6 +189,12 @@ def build_parser() -> argparse.ArgumentParser:
             parents=[base_parser],
             formatter_class=argparse.ArgumentDefaultsHelpFormatter,
             help=f"Generate tests via '{name}' strategy",
+        )
+        p.add_argument(
+            "--target-kind",
+            choices=["lib", "bin"],
+            required=True,
+            help="Target project kind ('lib' or 'bin')",
         )
         mode_group = p.add_mutually_exclusive_group(required=True)
         mode_group.add_argument(
@@ -363,8 +384,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     lib_override_path = resolve_cli_path(getattr(args, "lib_override", None))
     run_dir_path = resolve_cli_path(getattr(args, "run_dir", None))
 
+    raw_target_kind = getattr(args, "target_kind", None)
+    if not raw_target_kind and project_dir:
+        from test_infrastructure.core.manifest import read_project_target_kind
+
+        raw_target_kind = read_project_target_kind(project_dir)
+    target_kind: Literal["lib", "bin"] | None = (
+        raw_target_kind if raw_target_kind in ("lib", "bin") else None
+    )
+
     config = TestGenConfig(
         strategy=strategy_name,
+        target_kind=target_kind,
         agent=getattr(args, "agent", TestGenConfig.model_fields["agent"].default),
         model=getattr(args, "model", None),
         attempts=getattr(
@@ -405,12 +436,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 config.strategy,
             )
             strategy = get_strategy(config.strategy, **strategy_kwargs)
-            strategy.setup_workspace(
-                project_dir=project_dir,
-                initial_assets=config.vectors,
-                timeout_s=config.timeout_s,
-                overwrite=getattr(args, "overwrite", False),
-            )
+            setup_kwargs: dict[str, Any] = {
+                "project_dir": project_dir,
+                "initial_assets": config.vectors,
+                "timeout_s": config.timeout_s,
+                "overwrite": getattr(args, "overwrite", False),
+            }
+            if config.target_kind is not None:
+                setup_kwargs["target_kind"] = config.target_kind
+            strategy.setup_workspace(**setup_kwargs)
             logger.info("Successfully set up test harness.")
             return 0
         except Exception as e:
@@ -421,12 +455,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             strategy = get_strategy(config.strategy, **strategy_kwargs)
             # Ensure harness and dev-dependencies are set up non-destructively
-            strategy.setup_workspace(
-                project_dir=project_dir,
-                initial_assets=config.vectors,
-                timeout_s=config.timeout_s,
-                overwrite=False,
-            )
+            run_setup_kwargs: dict[str, Any] = {
+                "project_dir": project_dir,
+                "initial_assets": config.vectors,
+                "timeout_s": config.timeout_s,
+                "overwrite": False,
+            }
+            if config.target_kind is not None:
+                run_setup_kwargs["target_kind"] = config.target_kind
+            strategy.setup_workspace(**run_setup_kwargs)
 
             logger.info(
                 "Running tests in %s using strategy '%s'",

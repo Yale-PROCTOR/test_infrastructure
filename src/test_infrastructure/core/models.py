@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,6 +29,7 @@ class TestGenConfig(BaseModel):
     __test__ = False
 
     strategy: str = "rstest"
+    target_kind: Literal["lib", "bin"] | None = None
     agent: str = "opencode"
     model: str | None = None
     attempts: int = Field(default=3, ge=0)
