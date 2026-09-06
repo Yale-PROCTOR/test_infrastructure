@@ -213,6 +213,76 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
     assert (run_dir / "out" / "artifacts").exists()
     assert (run_dir / "work").exists()
 
+    log_file = run_dir / "out" / "artifacts" / "testinfra.log"
+    assert log_file.exists()
+    log_content = log_file.read_text(encoding="utf-8")
+    assert "Generated" in log_content
+    assert "Running test generation loop" in log_content
+    assert "Test generation successfully converged" in log_content
+    assert (run_dir / "out" / "rust" / "SKELETON.json").exists()
+    assert not (run_dir / "out" / "rust" / "SKELETON.md").exists()
+
+
+def test_main_cli_generate_with_skeleton_format_all(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from test_infrastructure.core.agents import FakeAgentBinary
+    from test_infrastructure.core.loop import ConvergenceLoop
+    from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "src_project_all"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "src_project_all"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / "run_output_all"
+
+    monkeypatch.setattr(
+        "test_infrastructure.main.get_agent",
+        lambda name, **kwargs: FakeAgentBinary(),
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        ConvergenceLoop,
+        "run",
+        lambda self, workspace_dir, initial_assets=None, artifacts_dir=None: (
+            TestGenRunResult(
+                success=True,
+                strategy_name="rstest",
+                iterations=1,
+                final_evaluation=EvaluationResult(
+                    passed=True,
+                    tests_count=1,
+                    summary="All passed",
+                ),
+            )
+        ),
+    )
+
+    rc = main(
+        [
+            "generate",
+            "rstest",
+            "--target-kind",
+            "lib",
+            "--skeleton-format",
+            "all",
+            "--project-dir",
+            str(project_dir),
+            "--run-dir",
+            str(run_dir),
+        ]
+    )
+    assert rc == 0
+    assert (run_dir / "out" / "rust" / "SKELETON.json").exists()
+    assert (run_dir / "out" / "rust" / "SKELETON.md").exists()
+
 
 def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
     from test_infrastructure.core.agents import FakeAgentBinary

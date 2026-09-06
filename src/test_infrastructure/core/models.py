@@ -30,6 +30,7 @@ class TestGenConfig(BaseModel):
 
     strategy: str = "rstest"
     target_kind: Literal["lib", "bin"] | None = None
+    skeleton_format: Literal["json", "markdown", "all"] = "json"
     agent: str = "opencode"
     model: str | None = None
     attempts: int = Field(default=3, ge=0)

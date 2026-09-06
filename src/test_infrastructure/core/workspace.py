@@ -8,7 +8,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 logger = logging.getLogger(__name__)
 
@@ -41,12 +41,19 @@ def redirect_streams(path: Path) -> Iterator[None]:
     saved_streams = sys.stdout, sys.stderr
 
     with path.open("a", encoding="utf-8", buffering=1) as sink:
+        saved_handler_streams: list[tuple[logging.StreamHandler[Any], Any]] = []
+        for handler in logging.root.handlers:
+            if isinstance(handler, logging.StreamHandler):
+                saved_handler_streams.append((handler, handler.stream))
+                handler.stream = sink
         try:
             os.dup2(sink.fileno(), 1)
             os.dup2(sink.fileno(), 2)
             sys.stdout = sys.stderr = sink
             yield
         finally:
+            for handler, stream in saved_handler_streams:
+                handler.stream = stream
             sys.stdout, sys.stderr = saved_streams
             sink.flush()
             os.dup2(saved_fds[0], 1)
@@ -88,6 +95,7 @@ class WorkspaceManager:
         source_dir: Path,
         target_dir: Path,
         overwrite: bool = True,
+        skeleton_format: str = "json",
     ) -> Path:
         """Copies project to target directory, materialising symlinks.
 
@@ -126,24 +134,34 @@ class WorkspaceManager:
         try:
             from test_infrastructure.core.skeleton import SkeletonExtractor
 
-            SkeletonExtractor().write_skeleton(target, format="all")
+            SkeletonExtractor().write_skeleton(target, format=skeleton_format)
         except Exception as e:
             logger.warning("Failed to generate skeleton during project staging: %s", e)
         logger.debug("Staged project from %s to %s", source, target)
         return target
 
     @classmethod
-    def ensure_skeleton(cls, project_dir: Path, format: str = "all") -> Path:
+    def ensure_skeleton(cls, project_dir: Path, format: str = "json") -> Path:
         """Ensures SKELETON files exist in project_dir, generating if absent."""
         from test_infrastructure.core.skeleton import (
             DEFAULT_SKELETON_JSON,
+            DEFAULT_SKELETON_MD,
             SkeletonExtractor,
         )
 
-        skeleton_file = project_dir / DEFAULT_SKELETON_JSON
-        if not skeleton_file.exists():
+        json_file = project_dir / DEFAULT_SKELETON_JSON
+        md_file = project_dir / DEFAULT_SKELETON_MD
+
+        needs_generation = (
+            (format == "json" and not json_file.exists())
+            or (format == "markdown" and not md_file.exists())
+            or (format == "all" and (not json_file.exists() or not md_file.exists()))
+        )
+
+        if needs_generation:
             SkeletonExtractor().write_skeleton(project_dir, format=format)
-        return skeleton_file
+
+        return json_file if json_file.exists() else md_file
 
     @staticmethod
     def _run_git_cmd(

@@ -231,6 +231,12 @@ def build_parser() -> argparse.ArgumentParser:
             default=TestGenConfig.model_fields["attempts"].default,
             help="Maximum loop iteration attempts",
         )
+        p.add_argument(
+            "--skeleton-format",
+            choices=["json", "markdown", "all"],
+            default="json",
+            help="Format of symbolic AST skeleton to generate (default: json)",
+        )
         add_args_fn = getattr(factory, "add_cli_arguments", None)
         if callable(add_args_fn):
             add_args_fn(p)
@@ -396,6 +402,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = TestGenConfig(
         strategy=strategy_name,
         target_kind=target_kind,
+        skeleton_format=getattr(args, "skeleton_format", "json") or "json",
         agent=getattr(args, "agent", TestGenConfig.model_fields["agent"].default),
         model=getattr(args, "model", None),
         attempts=getattr(
@@ -497,13 +504,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             out_rust.parent.mkdir(parents=True, exist_ok=True)
             out_artifacts.mkdir(parents=True, exist_ok=True)
             work_dir.mkdir(parents=True, exist_ok=True)
-            target_workspace = WorkspaceManager.stage_project(project_dir, out_rust)
             target_artifacts = out_artifacts
         else:
-            target_workspace = project_dir
+            out_rust = None
             target_artifacts = None
 
         def _do_generate() -> int:
+            if out_rust is not None:
+                target_workspace = WorkspaceManager.stage_project(
+                    project_dir, out_rust, skeleton_format=config.skeleton_format
+                )
+            else:
+                target_workspace = project_dir
+
             logger.info(
                 "Running test generation loop on %s with strategy '%s' and agent '%s'",
                 target_workspace,

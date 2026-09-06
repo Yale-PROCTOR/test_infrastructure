@@ -80,26 +80,6 @@ def run_stage(
         error_output.write(output_path)
         return 1
 
-    # Determine destination workspace directory
-    dst_rust = stage_input.outputs.rust_project
-    if dst_rust is None:
-        if stage_input.framework.workdir is not None:
-            dst_rust = stage_input.framework.workdir / "rust_project"
-        else:
-            dst_rust = input_path.parent / "rust_project"
-
-    try:
-        workspace_dir = WorkspaceManager.stage_project(src_rust, dst_rust)
-    except Exception as e:
-        logger.error("Failed to stage project workspace: %s", e)
-        error_output = StageOutput(
-            status="failure",
-            stage_id=stage_input.stage_id,
-            error=f"Failed to stage project workspace: {e}",
-        )
-        error_output.write(output_path)
-        return 1
-
     raw_config = dict(stage_input.config)
     if stage_input.framework.timeout_s is not None:
         raw_config["timeout_s"] = float(stage_input.framework.timeout_s)
@@ -112,6 +92,30 @@ def run_stage(
             status="failure",
             stage_id=stage_input.stage_id,
             error=f"Invalid stage configuration: {e}",
+        )
+        error_output.write(output_path)
+        return 1
+
+    # Determine destination workspace directory
+    dst_rust = stage_input.outputs.rust_project
+    if dst_rust is None:
+        if stage_input.framework.workdir is not None:
+            dst_rust = stage_input.framework.workdir / "rust_project"
+        else:
+            dst_rust = input_path.parent / "rust_project"
+
+    try:
+        workspace_dir = WorkspaceManager.stage_project(
+            src_rust,
+            dst_rust,
+            skeleton_format=config.skeleton_format,
+        )
+    except Exception as e:
+        logger.error("Failed to stage project workspace: %s", e)
+        error_output = StageOutput(
+            status="failure",
+            stage_id=stage_input.stage_id,
+            error=f"Failed to stage project workspace: {e}",
         )
         error_output.write(output_path)
         return 1

@@ -345,23 +345,48 @@ def test_cli_skeleton_command_format_all_with_base_filename(
 
 def test_workspace_manager_ensure_skeleton(sample_rust_lib_project: Path) -> None:
     json_path = sample_rust_lib_project / "SKELETON.json"
+    md_path = sample_rust_lib_project / "SKELETON.md"
     assert not json_path.exists()
+    assert not md_path.exists()
 
+    # Default is json only
     res = WorkspaceManager.ensure_skeleton(sample_rust_lib_project)
     assert res == json_path
     assert json_path.exists()
-    assert (sample_rust_lib_project / "SKELETON.md").exists()
+    assert not md_path.exists()
+
+    # Requesting all generates both
+    WorkspaceManager.ensure_skeleton(sample_rust_lib_project, format="all")
+    assert json_path.exists()
+    assert md_path.exists()
 
 
 def test_workspace_manager_stage_project_creates_skeleton(
     sample_rust_lib_project: Path, tmp_path: Path
 ) -> None:
+    # Default is json only
     target_dir = tmp_path / "staged_proj"
     WorkspaceManager.stage_project(sample_rust_lib_project, target_dir)
 
     assert (target_dir / "SKELETON.json").exists()
-    assert (target_dir / "SKELETON.md").exists()
+    assert not (target_dir / "SKELETON.md").exists()
     assert "sample_lib" in (target_dir / "SKELETON.json").read_text(encoding="utf-8")
+
+    # skeleton_format="all" produces both
+    target_dir_all = tmp_path / "staged_proj_all"
+    WorkspaceManager.stage_project(
+        sample_rust_lib_project, target_dir_all, skeleton_format="all"
+    )
+    assert (target_dir_all / "SKELETON.json").exists()
+    assert (target_dir_all / "SKELETON.md").exists()
+
+    # skeleton_format="markdown" produces only markdown
+    target_dir_md = tmp_path / "staged_proj_md"
+    WorkspaceManager.stage_project(
+        sample_rust_lib_project, target_dir_md, skeleton_format="markdown"
+    )
+    assert not (target_dir_md / "SKELETON.json").exists()
+    assert (target_dir_md / "SKELETON.md").exists()
 
 
 def test_cando2_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None:
@@ -377,12 +402,21 @@ def test_cando2_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None
     prompt_before = build_cando2_prompt(sample_rust_lib_project, eval_res, attempt=1)
     assert "SKELETON" not in prompt_before
 
-    # Generate skeleton
+    # Generate skeleton with default (json only)
     WorkspaceManager.ensure_skeleton(sample_rust_lib_project)
-    prompt_after = build_cando2_prompt(sample_rust_lib_project, eval_res, attempt=1)
-    assert "## Project Interface Skeleton:" in prompt_after
-    assert "./SKELETON.json" in prompt_after
-    assert "./SKELETON.md" in prompt_after
+    prompt_after_json = build_cando2_prompt(
+        sample_rust_lib_project, eval_res, attempt=1
+    )
+    assert "## Project Interface Skeleton:" in prompt_after_json
+    assert "./SKELETON.json" in prompt_after_json
+    assert "./SKELETON.md" not in prompt_after_json
+
+    # When markdown is also generated (e.g. format="all")
+    WorkspaceManager.ensure_skeleton(sample_rust_lib_project, format="all")
+    prompt_after_all = build_cando2_prompt(sample_rust_lib_project, eval_res, attempt=1)
+    assert "## Project Interface Skeleton:" in prompt_after_all
+    assert "./SKELETON.json" in prompt_after_all
+    assert "./SKELETON.md" in prompt_after_all
 
 
 def test_rstest_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None:
@@ -394,11 +428,19 @@ def test_rstest_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None
         failures_count=1,
         summary="1 test failed",
     )
+    # Default generates json only
     WorkspaceManager.ensure_skeleton(sample_rust_lib_project)
-    prompt = build_rstest_prompt(sample_rust_lib_project, eval_res, attempt=1)
-    assert "## Project Interface Skeleton:" in prompt
-    assert "./SKELETON.json" in prompt
-    assert "./SKELETON.md" in prompt
+    prompt_json = build_rstest_prompt(sample_rust_lib_project, eval_res, attempt=1)
+    assert "## Project Interface Skeleton:" in prompt_json
+    assert "./SKELETON.json" in prompt_json
+    assert "./SKELETON.md" not in prompt_json
+
+    # When markdown is also present
+    WorkspaceManager.ensure_skeleton(sample_rust_lib_project, format="all")
+    prompt_all = build_rstest_prompt(sample_rust_lib_project, eval_res, attempt=1)
+    assert "## Project Interface Skeleton:" in prompt_all
+    assert "./SKELETON.json" in prompt_all
+    assert "./SKELETON.md" in prompt_all
 
 
 def test_extract_skeleton_target_filtering(tmp_path: Path) -> None:

@@ -443,3 +443,63 @@ def test_run_stage_cando2_failure(tmp_path: Path, monkeypatch) -> None:
     assert stage_out.error == "Custom runner panic"
     assert stage_out.metrics["failures_count"] == 1
     assert stage_out.metrics["errors_count"] == 1
+
+
+def test_run_stage_skeleton_format_config(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo_skel"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    (src_proj / "src").mkdir()
+    (src_proj / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, p, timeout_s, initial_assets=None: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True, tests_count=1, successes_count=1
+        ),
+    )
+
+    # 1. Default config: only SKELETON.json
+    in_default = tmp_path / "stage_in_default.json"
+    out_default = tmp_path / "stage_out_default.json"
+    out_proj_default = tmp_path / "out_proj_default"
+
+    StageInput(
+        run_id="run-skel-def",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj_default),
+        config={"agent": "fake"},
+    ).write(in_default)
+
+    code = run_stage(in_default, out_default, agent_override=FakeAgentBinary())
+    assert code == 0
+    assert (out_proj_default / "SKELETON.json").exists()
+    assert not (out_proj_default / "SKELETON.md").exists()
+
+    # 2. Config skeleton_format="all": both JSON and Markdown
+    in_all = tmp_path / "stage_in_all.json"
+    out_all = tmp_path / "stage_out_all.json"
+    out_proj_all = tmp_path / "out_proj_all"
+
+    StageInput(
+        run_id="run-skel-all",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj_all),
+        config={"agent": "fake", "skeleton_format": "all"},
+    ).write(in_all)
+
+    code = run_stage(in_all, out_all, agent_override=FakeAgentBinary())
+    assert code == 0
+    assert (out_proj_all / "SKELETON.json").exists()
+    assert (out_proj_all / "SKELETON.md").exists()
