@@ -5,6 +5,10 @@ from importlib import resources
 from pathlib import Path
 
 from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.skeleton import (
+    DEFAULT_SKELETON_JSON,
+    DEFAULT_SKELETON_MD,
+)
 from test_infrastructure.rstest.preparer import (
     detect_project_kind,
     get_crate_name,
@@ -170,8 +174,8 @@ Iterate on your test vectors and harness until all tests pass and coverage reach
 
 
 def _build_skeleton_section(project_dir: Path) -> str:
-    json_file = project_dir / "SKELETON.json"
-    md_file = project_dir / "SKELETON.md"
+    json_file = project_dir / DEFAULT_SKELETON_JSON
+    md_file = project_dir / DEFAULT_SKELETON_MD
     if not json_file.exists() and not md_file.exists():
         return ""
 
@@ -179,13 +183,14 @@ def _build_skeleton_section(project_dir: Path) -> str:
     if json_file.exists():
         lines.append(
             "- A detailed symbolic AST summary of exported FFI functions, signatures, structs, "
-            "fields, constants, and CLI entry points is available in `./SKELETON.json`.\n"
+            f"fields, constants, and CLI entry points is available in `./{DEFAULT_SKELETON_JSON}`.\n"
             "  *Tip*: For fast, targeted queries, you can run Python one-liners, e.g.:\n"
-            "  `python3 -c \"import json; d=json.load(open('SKELETON.json')); print([f['name'] for f in d['functions']])\"`"
+            f"  `python3 -c \"import json; d=json.load(open('{DEFAULT_SKELETON_JSON}')); "
+            "print([f['name'] for f in d['functions']])\"`"
         )
     if md_file.exists():
         lines.append(
-            "- A readable Markdown summary is also available in `./SKELETON.md`."
+            f"- A readable Markdown summary is also available in `./{DEFAULT_SKELETON_MD}`."
         )
     lines.append(
         "- Consult the skeleton directly to inspect available functions and types "

@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
+from typing import Literal
 
 import tomlkit
 import tree_sitter_rust
@@ -16,6 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from tree_sitter import Language, Node, Parser
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_SKELETON_JSON = "SKELETON.json"
+DEFAULT_SKELETON_MD = "SKELETON.md"
 
 # Initialize tree-sitter Rust parser singleton
 _RUST_LANGUAGE = Language(tree_sitter_rust.language())
@@ -161,7 +165,11 @@ class SkeletonExtractor:
     def __init__(self) -> None:
         self.parser = _get_parser()
 
-    def extract_metadata(self, project_dir: Path) -> CrateMetadata:
+    def extract_metadata(
+        self,
+        project_dir: Path,
+        target_kind: Literal["lib", "bin", "both"] = "both",
+    ) -> CrateMetadata:
         """Parse Cargo.toml and directory structure to extract crate metadata."""
         project_dir = project_dir.resolve()
         cargo_toml = project_dir / "Cargo.toml"
@@ -220,15 +228,34 @@ class SkeletonExtractor:
         if toolchain_file.exists():
             toolchain = toolchain_file.read_text(encoding="utf-8").strip()
 
-        # Find all .rs source files (excluding target, runner, .git)
+        # Find all .rs source files matching target scope
+        excluded_dirs = {
+            ".git",
+            "target",
+            "runner",
+            ".testinfra",
+            "tests",
+            "benches",
+            "examples",
+        }
         source_files: list[str] = []
         for p in sorted(project_dir.rglob("*.rs")):
             rel = p.relative_to(project_dir)
             parts = rel.parts
-            if any(
-                part in {".git", "target", "runner", ".testinfra"} for part in parts
-            ):
+            if any(part in excluded_dirs for part in parts):
                 continue
+            # Ignore root build scripts
+            if len(parts) == 1 and parts[0] == "build.rs":
+                continue
+            # Target-specific filtering
+            if target_kind == "lib":
+                # Exclude dedicated binary entry points
+                if parts == ("main.rs",) or parts == ("src", "main.rs"):
+                    continue
+                if parts == ("src_main_main.rs",) or (
+                    len(parts) > 1 and parts[1] == "bin"
+                ):
+                    continue
             source_files.append(str(rel))
 
         return CrateMetadata(
@@ -241,10 +268,15 @@ class SkeletonExtractor:
             source_files=source_files,
         )
 
-    def extract_skeleton(self, project_dir: Path) -> ProjectSkeleton:
+    def extract_skeleton(
+        self,
+        project_dir: Path,
+        target_kind: Literal["lib", "bin", "both"] = "both",
+        include_callees: bool = True,
+    ) -> ProjectSkeleton:
         """Parse all Rust source files with tree-sitter to build ProjectSkeleton."""
         project_dir = project_dir.resolve()
-        metadata = self.extract_metadata(project_dir)
+        metadata = self.extract_metadata(project_dir, target_kind=target_kind)
 
         functions: list[ExportedFunction] = []
         structs: list[RustStruct] = []
@@ -270,15 +302,19 @@ class SkeletonExtractor:
                 file_enums,
                 file_consts,
                 file_types,
-            ) = self._extract_file_items(root, rel_path_str, content)
+            ) = self._extract_file_items(
+                root, rel_path_str, content, include_callees=include_callees
+            )
             functions.extend(file_funcs)
             structs.extend(file_structs)
             enums.extend(file_enums)
             constants.extend(file_consts)
             type_aliases.extend(file_types)
 
-            # Check CLI entry points in main files
-            if "main" in rel_path_str or metadata.target_type in {"bin", "both"}:
+            # Check CLI entry points in main files only when targeting binaries
+            if target_kind in {"bin", "both"} and (
+                "main" in rel_path_str or metadata.target_type in {"bin", "both"}
+            ):
                 detected = self._extract_cli_patterns(
                     content.decode("utf-8", errors="replace")
                 )
@@ -297,7 +333,11 @@ class SkeletonExtractor:
         )
 
     def _extract_file_items(
-        self, root: Node, rel_path: str, content: bytes
+        self,
+        root: Node,
+        rel_path: str,
+        content: bytes,
+        include_callees: bool = True,
     ) -> tuple[
         list[ExportedFunction],
         list[RustStruct],
@@ -321,7 +361,9 @@ class SkeletonExtractor:
                 continue
 
             if child.type == "function_item":
-                func = self._parse_function_item(child, rel_path, content)
+                func = self._parse_function_item(
+                    child, rel_path, content, include_callees=include_callees
+                )
                 if func and (func.is_public or func.is_c_ffi or "main" in rel_path):
                     functions.append(func)
                 pending_attributes = []
@@ -363,7 +405,11 @@ class SkeletonExtractor:
         return functions, structs, enums, constants, type_aliases
 
     def _parse_function_item(
-        self, node: Node, rel_path: str, content: bytes
+        self,
+        node: Node,
+        rel_path: str,
+        content: bytes,
+        include_callees: bool = True,
     ) -> ExportedFunction | None:
         """Parse a function_item node into ExportedFunction."""
         name_node = node.child_by_field_name("name")
@@ -388,9 +434,9 @@ class SkeletonExtractor:
         is_public = any(c.type == "visibility_modifier" for c in node.children)
         is_c_ffi = 'extern "C"' in signature or "extern 'C'" in signature
 
-        # Find internal callees inside body
+        # Find internal callees inside body only if requested
         callees: list[str] = []
-        if body_node:
+        if include_callees and body_node:
             self._find_callees(body_node, callees, content)
 
         # Deduplicate callees while preserving order
@@ -742,6 +788,8 @@ class SkeletonExtractor:
         project_dir: Path,
         output_file: Path | None = None,
         format: str = "json",
+        target_kind: Literal["lib", "bin", "both"] = "both",
+        include_callees: bool = True,
     ) -> Path | list[Path]:
         """Extract and write skeleton representation for a project.
 
@@ -749,18 +797,24 @@ class SkeletonExtractor:
             project_dir: Path to Rust project.
             output_file: Optional output path.
             format: "json", "markdown", or "all". Default is "json".
+            target_kind: Target crate type filter ("lib", "bin", or "both").
+            include_callees: Whether to explore function bodies for callee call graphs.
 
         Returns:
             Path if a single format is generated, or list[Path] if "all" is specified.
         """
         project_dir = project_dir.resolve()
-        skeleton = self.extract_skeleton(project_dir)
+        skeleton = self.extract_skeleton(
+            project_dir,
+            target_kind=target_kind,
+            include_callees=include_callees,
+        )
 
         if format == "json":
             dest = (
                 output_file.resolve()
                 if output_file
-                else (project_dir / "SKELETON.json")
+                else (project_dir / DEFAULT_SKELETON_JSON)
             )
             dest.write_text(self.generate_skeleton_json(skeleton), encoding="utf-8")
             logger.info(
@@ -773,7 +827,9 @@ class SkeletonExtractor:
 
         if format == "markdown":
             dest = (
-                output_file.resolve() if output_file else (project_dir / "SKELETON.md")
+                output_file.resolve()
+                if output_file
+                else (project_dir / DEFAULT_SKELETON_MD)
             )
             dest.write_text(self.generate_skeleton_markdown(skeleton), encoding="utf-8")
             logger.info(
@@ -788,14 +844,14 @@ class SkeletonExtractor:
             if output_file:
                 out = output_file.resolve()
                 if out.is_dir() or output_file.suffix == "":
-                    json_dest = out / "SKELETON.json"
-                    md_dest = out / "SKELETON.md"
+                    json_dest = out / DEFAULT_SKELETON_JSON
+                    md_dest = out / DEFAULT_SKELETON_MD
                 else:
                     json_dest = out.with_suffix(".json")
                     md_dest = out.with_suffix(".md")
             else:
-                json_dest = project_dir / "SKELETON.json"
-                md_dest = project_dir / "SKELETON.md"
+                json_dest = project_dir / DEFAULT_SKELETON_JSON
+                md_dest = project_dir / DEFAULT_SKELETON_MD
 
             json_dest.parent.mkdir(parents=True, exist_ok=True)
             md_dest.parent.mkdir(parents=True, exist_ok=True)

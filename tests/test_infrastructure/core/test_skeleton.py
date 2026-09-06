@@ -396,3 +396,86 @@ def test_rstest_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None
     assert "## Project Interface Skeleton:" in prompt
     assert "./SKELETON.json" in prompt
     assert "./SKELETON.md" in prompt
+
+
+def test_extract_skeleton_target_filtering(tmp_path: Path) -> None:
+    project_dir = tmp_path / "dual_crate"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "dual_crate"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "dual_crate"\n\n'
+        '[[bin]]\nname = "dual_crate_bin"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    src_dir = project_dir / "src"
+    src_dir.mkdir()
+    (src_dir / "lib.rs").write_text(
+        'pub unsafe extern "C" fn lib_calc(x: i32) -> i32 { x + 1 }\n',
+        encoding="utf-8",
+    )
+    (src_dir / "main.rs").write_text(
+        'fn main() { println!("Usage: dual_crate_bin [options]"); }\n',
+        encoding="utf-8",
+    )
+    (project_dir / "build.rs").write_text(
+        "fn main() {}\n",
+        encoding="utf-8",
+    )
+    tests_dir = project_dir / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_dummy.rs").write_text(
+        "fn dummy_test() {}\n",
+        encoding="utf-8",
+    )
+
+    extractor = SkeletonExtractor()
+
+    # Target lib: should exclude build.rs, tests/, and main.rs
+    lib_skel = extractor.extract_skeleton(project_dir, target_kind="lib")
+    fn_names = [f.name for f in lib_skel.functions]
+    assert "lib_calc" in fn_names
+    assert "main" not in fn_names
+    assert "dummy_test" not in fn_names
+    assert len(lib_skel.cli_patterns) == 0
+
+    # Target bin: should include main.rs and CLI patterns
+    bin_skel = extractor.extract_skeleton(project_dir, target_kind="bin")
+    assert any("Usage: dual_crate_bin" in p for p in bin_skel.cli_patterns)
+
+
+def test_extract_skeleton_include_callees_flag(tmp_path: Path) -> None:
+    project_dir = tmp_path / "callee_crate"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "callee_crate"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "callee_crate"\n',
+        encoding="utf-8",
+    )
+    src_dir = project_dir / "src"
+    src_dir.mkdir()
+    (src_dir / "lib.rs").write_text(
+        """fn helper_a() -> i32 { 1 }
+fn helper_b() -> i32 { 2 }
+pub unsafe extern "C" fn top_func() -> i32 {
+    helper_a() + helper_b()
+}
+""",
+        encoding="utf-8",
+    )
+
+    extractor = SkeletonExtractor()
+
+    # With include_callees=True (default)
+    skel_with_callees = extractor.extract_skeleton(
+        project_dir, target_kind="lib", include_callees=True
+    )
+    top_fn = next(f for f in skel_with_callees.functions if f.name == "top_func")
+    assert "helper_a" in top_fn.callees
+    assert "helper_b" in top_fn.callees
+
+    # With include_callees=False
+    skel_no_callees = extractor.extract_skeleton(
+        project_dir, target_kind="lib", include_callees=False
+    )
+    top_fn_fast = next(f for f in skel_no_callees.functions if f.name == "top_func")
+    assert len(top_fn_fast.callees) == 0

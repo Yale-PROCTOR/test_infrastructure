@@ -135,10 +135,13 @@ class WorkspaceManager:
     @classmethod
     def ensure_skeleton(cls, project_dir: Path, format: str = "all") -> Path:
         """Ensures SKELETON files exist in project_dir, generating if absent."""
-        skeleton_file = project_dir / "SKELETON.json"
-        if not skeleton_file.exists():
-            from test_infrastructure.core.skeleton import SkeletonExtractor
+        from test_infrastructure.core.skeleton import (
+            DEFAULT_SKELETON_JSON,
+            SkeletonExtractor,
+        )
 
+        skeleton_file = project_dir / DEFAULT_SKELETON_JSON
+        if not skeleton_file.exists():
             SkeletonExtractor().write_skeleton(project_dir, format=format)
         return skeleton_file
 
