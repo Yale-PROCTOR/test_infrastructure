@@ -49,6 +49,8 @@ def _build_boundaries(
 def _build_instructions(kind: str) -> str:
     if kind == "lib":
         return """## Library Testing with cando2 (`runner/src/main.rs` & `test_vectors/*.json`):
+> **Reference**: A complete cando2 harness reference and API guide is available in `./runner/README.md`.
+
 1. **Harness Macro (`harness!`) in `runner/src/main.rs`**:
    - `state: { ... }`: Declare memory state fields corresponding to `test_vectors/*.json` (`lib_state_in` and `lib_state_out`).
      - Use standard Rust / FFI types (`Vec<u8>`, `Vec<i32>`, `c_int`, `usize`, `CString`, etc.).
@@ -60,11 +62,21 @@ def _build_instructions(kind: str) -> str:
      - Invoke the candidate function pointer via `(*SYMBOL)(...)`.
      - Pass slice pointers with `util::vec_as_ptr(&self.buf)` for `*const T` or `util::vec_as_mut_ptr(&mut self.buf)` for `*mut T`.
      - Store output/return value: `self.returns = unsafe { (*SYMBOL)(...) };`.
-2. **Optional Overrides**:
-   - If the candidate library or symbol name differs from the default, specify `library: "libname"` and/or `symbol: "func_name"`.
-   - To invoke auxiliary functions (e.g. constructors/initializers), declare `lib_fn! { name: init_fn, library: LIBRARY, symbol: b"init", signature: ... }`.
+2. **Library & Symbol Configuration**:
+   - By default, `cando2` looks for a library and symbol matching the directory name.
+   - If the crate name in `Cargo.toml` (`[package] name` or `[lib] name`) differs from the directory name, or if the library has no single function sharing the crate name, you **MUST** specify:
+     ```rust
+     library: "<crate_name_from_cargo_toml>",
+     symbol: "<primary_entry_fn_name>",
+     ```
+   - To invoke auxiliary functions (e.g. initializers, constructors, getters, setters), declare them using `lib_fn!`:
+     ```rust
+     type InitFn = unsafe extern "C" fn(u32) -> *mut c_void;
+     lib_fn! { name: my_init, library: LIBRARY, symbol: b"my_init", signature: InitFn }
+     ```
 3. **Test Vectors (`test_vectors/*.json`)**:
    - Each vector JSON must contain `lib_state_in` (inputs) and `lib_state_out` (expected final state and `returns`).
+   - `lib_state_out` can be left empty (`{}`) if return values or state invariants are verified directly within `run()`.
 """
     return """## Binary Testing with cando2 (`test_vectors/*.json`):
 1. **Vector Structure**:
@@ -74,6 +86,7 @@ def _build_instructions(kind: str) -> str:
    - `stdout`: Expected stdout assertion. NOTE: `"pattern"` defaults to an **exact string match** across the entire output. If you want substring matching or regular expressions, you MUST set `"is_regex": true` (e.g. `{"pattern": ".*expected substring.*", "is_regex": true}`).
    - `stderr`: (Optional) Expected stderr assertion (same exact-vs-regex rules as stdout).
 2. Author diverse and valid test vector JSON files in `test_vectors/` (e.g. `1.json`, `2.json`, ...).
+3. **Manual Exploration**: When manually running the candidate binary for ad-hoc CLI exploration, run `RUSTFLAGS="-A warnings" cargo run -- <args>` to prevent compiler warning noise from truncating the output.
 """
 
 

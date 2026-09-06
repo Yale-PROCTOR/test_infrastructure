@@ -39,6 +39,9 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "- 10" in prompt
     assert "Target Line Coverage: 80.0%" in prompt
     assert ".scripts/run_tests.sh" in prompt
+    assert "./runner/README.md" in prompt
+    assert 'library: "<crate_name_from_cargo_toml>"' in prompt
+    assert "lib_fn!" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
@@ -66,3 +69,4 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert ".scripts/run_tests.sh" in prompt
     assert '`"pattern"` defaults to an **exact string match**' in prompt
     assert '"is_regex": true' in prompt
+    assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
