@@ -146,6 +146,31 @@ Do not run custom ad-hoc test scripts or assume substrings match exact patterns 
 """
 
 
+def _build_skeleton_section(project_dir: Path) -> str:
+    json_file = project_dir / "SKELETON.json"
+    md_file = project_dir / "SKELETON.md"
+    if not json_file.exists() and not md_file.exists():
+        return ""
+
+    lines = ["## Project Interface Skeleton:"]
+    if json_file.exists():
+        lines.append(
+            "- A detailed symbolic AST summary of exported FFI functions, signatures, structs, "
+            "fields, constants, and CLI entry points is available in `./SKELETON.json`.\n"
+            "  *Tip*: For fast, targeted queries, you can run Python one-liners, e.g.:\n"
+            "  `python3 -c \"import json; d=json.load(open('SKELETON.json')); print([f['name'] for f in d['functions']])\"`"
+        )
+    if md_file.exists():
+        lines.append(
+            "- A readable Markdown summary is also available in `./SKELETON.md`."
+        )
+    lines.append(
+        "- Consult the skeleton directly to inspect available functions and types "
+        "without manually exploring raw source files.\n"
+    )
+    return "\n".join(lines)
+
+
 def build_cando2_prompt(
     project_dir: Path,
     evaluation: EvaluationResult,
@@ -160,15 +185,20 @@ def build_cando2_prompt(
     header = _build_header(attempt, kind, project_name)
     boundaries = _build_boundaries(resolved_dir, kind, project_name, min_coverage)
     instructions = _build_instructions(kind)
+    skeleton_section = _build_skeleton_section(resolved_dir)
     feedback = _build_evaluation_feedback(evaluation)
     footer = _build_footer(min_coverage)
 
-    return f"""{header}
-{boundaries}
-{instructions}
-{feedback}
+    sections = [header, boundaries, instructions]
+    if skeleton_section:
+        sections.append(skeleton_section)
+    sections.append(feedback)
+    sections.append(
+        "## Objective:\n"
+        "Analyze the failures above, inspect the project's library/binary interface and "
+        "test vectors, and update the test harness or vectors so all test vectors pass "
+        "without modifying the candidate source files.\n"
+    )
+    sections.append(footer)
 
-## Objective:
-Analyze the failures above, inspect the project's library/binary interface and test vectors, and update the test harness or vectors so all test vectors pass without modifying the candidate source files.
-
-{footer}"""
+    return "\n".join(sections)

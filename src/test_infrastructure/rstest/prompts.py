@@ -169,6 +169,31 @@ Iterate on your test vectors and harness until all tests pass and coverage reach
 """
 
 
+def _build_skeleton_section(project_dir: Path) -> str:
+    json_file = project_dir / "SKELETON.json"
+    md_file = project_dir / "SKELETON.md"
+    if not json_file.exists() and not md_file.exists():
+        return ""
+
+    lines = ["## Project Interface Skeleton:"]
+    if json_file.exists():
+        lines.append(
+            "- A detailed symbolic AST summary of exported FFI functions, signatures, structs, "
+            "fields, constants, and CLI entry points is available in `./SKELETON.json`.\n"
+            "  *Tip*: For fast, targeted queries, you can run Python one-liners, e.g.:\n"
+            "  `python3 -c \"import json; d=json.load(open('SKELETON.json')); print([f['name'] for f in d['functions']])\"`"
+        )
+    if md_file.exists():
+        lines.append(
+            "- A readable Markdown summary is also available in `./SKELETON.md`."
+        )
+    lines.append(
+        "- Consult the skeleton directly to inspect available functions and types "
+        "without manually exploring raw source files.\n"
+    )
+    return "\n".join(lines)
+
+
 def build_rstest_prompt(
     project_dir: Path,
     evaluation: EvaluationResult,
@@ -188,7 +213,13 @@ def build_rstest_prompt(
         if kind == "lib"
         else _build_bin_instructions(crate_name)
     )
+    skeleton_section = _build_skeleton_section(resolved_dir)
     feedback = _build_evaluation_feedback(evaluation, attempt, min_coverage)
     footer = _build_footer()
 
-    return "\n".join([header, boundaries, instructions, feedback, footer])
+    sections = [header, boundaries, instructions]
+    if skeleton_section:
+        sections.append(skeleton_section)
+    sections.extend([feedback, footer])
+
+    return "\n".join(sections)
