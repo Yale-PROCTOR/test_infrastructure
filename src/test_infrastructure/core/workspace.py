@@ -123,8 +123,24 @@ class WorkspaceManager:
             dirs_exist_ok=True,
         )
         cls._drop_borrowed_gitdir(target)
+        try:
+            from test_infrastructure.core.skeleton import SkeletonExtractor
+
+            SkeletonExtractor().write_skeleton(target, format="all")
+        except Exception as e:
+            logger.warning("Failed to generate skeleton during project staging: %s", e)
         logger.debug("Staged project from %s to %s", source, target)
         return target
+
+    @classmethod
+    def ensure_skeleton(cls, project_dir: Path, format: str = "all") -> Path:
+        """Ensures SKELETON files exist in project_dir, generating if absent."""
+        skeleton_file = project_dir / "SKELETON.json"
+        if not skeleton_file.exists():
+            from test_infrastructure.core.skeleton import SkeletonExtractor
+
+            SkeletonExtractor().write_skeleton(project_dir, format=format)
+        return skeleton_file
 
     @staticmethod
     def _run_git_cmd(
