@@ -129,13 +129,19 @@ def _build_evaluation_feedback(evaluation: EvaluationResult) -> str:
     return "\n".join(sections)
 
 
-def _build_footer() -> str:
-    return """## Test Execution & Verification:
+def _build_footer(min_coverage: float | None = None) -> str:
+    cov_flag = " --coverage" if min_coverage is not None else ""
+    cov_note = (
+        f" and coverage reaches the required target ({min_coverage:.1f}%)"
+        if min_coverage is not None
+        else ""
+    )
+    return f"""## Test Execution & Verification:
 To execute tests and view live evaluation feedback at any time, run:
 ```bash
-.scripts/run_tests.sh
+.scripts/run_tests.sh{cov_flag}
 ```
-Iterate on your test vectors and harness until all tests pass before completing your turn.
+Iterate on your test vectors and harness until all tests pass{cov_note} before completing your turn.
 Do not run custom ad-hoc test scripts or assume substrings match exact patterns without `"is_regex": true`.
 """
 
@@ -155,7 +161,7 @@ def build_cando2_prompt(
     boundaries = _build_boundaries(resolved_dir, kind, project_name, min_coverage)
     instructions = _build_instructions(kind)
     feedback = _build_evaluation_feedback(evaluation)
-    footer = _build_footer()
+    footer = _build_footer(min_coverage)
 
     return f"""{header}
 {boundaries}

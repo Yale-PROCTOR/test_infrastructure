@@ -38,7 +38,8 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "Vector `vec_1`" in prompt
     assert "- 10" in prompt
     assert "Target Line Coverage: 80.0%" in prompt
-    assert ".scripts/run_tests.sh" in prompt
+    assert ".scripts/run_tests.sh --coverage" in prompt
+    assert "coverage reaches the required target (80.0%)" in prompt
     assert "./runner/README.md" in prompt
     assert 'library: "<crate_name_from_cargo_toml>"' in prompt
     assert "lib_fn!" in prompt
@@ -66,7 +67,8 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert "Project Kind: `bin`" in prompt
     assert "Binary Testing with cando2" in prompt
     assert "error[E0425]: cannot find value `x`" in prompt
-    assert ".scripts/run_tests.sh" in prompt
+    assert ".scripts/run_tests.sh\n" in prompt
+    assert "--coverage" not in prompt
     assert '`"pattern"` defaults to an **exact string match**' in prompt
     assert '"is_regex": true' in prompt
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
