@@ -32,7 +32,7 @@ harness! {
     },
 
     // Candidate library and symbol configuration:
-    library: "driver",          // crate name from Cargo.toml (without "lib" prefix or ".so" suffix)
+    library: "sample_lib",      // crate name from Cargo.toml (often "driver" in C2Rust translations)
     symbol: "candidate_run",    // exported symbol to bind to (*SYMBOL)
 
     // FFI signature of the primary candidate symbol:
@@ -43,8 +43,8 @@ harness! {
         // Invoke primary function via (*SYMBOL):
         self.returns = unsafe { (*SYMBOL)(self.size) };
 
-        // Invoke auxiliary functions declared with lib_fn!:
-        let ptr = unsafe { candidate_init(self.size) };
+        // Invoke auxiliary functions declared with lib_fn! (note the ()() call syntax):
+        let ptr = unsafe { candidate_init()(self.size) };
     }
 }
 ```
@@ -58,9 +58,9 @@ By default, `cando2` assumes:
 - `symbol`: matches `library` (e.g. `foo`).
 
 ### When you MUST specify `library` and `symbol`:
-1. **Crate Name Mismatch**: If `Cargo.toml` defines `[package] name = "driver"` or `[lib] name = "driver"`, but the directory is named `array_list_lib`, you **MUST** specify `library: "driver"`.
-2. **Multi-Function Libraries**: If the library does not have a single function sharing the crate name (e.g. it exports `arraylist_new`, `arraylist_append`, `arraylist_free`), you **MUST**:
-   - Choose one function as the primary entry point: `symbol: "arraylist_new"`.
+1. **Crate Name Mismatch**: If `Cargo.toml` defines `[package] name = "driver"` or `[lib] name = "driver"` (standard convention in C2Rust translated projects), but the workspace directory is named `my_package_lib`, you **MUST** specify `library: "driver"` (matching the crate name in `Cargo.toml`, without the `lib` prefix or `.so` extension).
+2. **Multi-Function Libraries**: If the library does not have a single function sharing the crate name (e.g. it exports `init_engine`, `process_buffer`, `free_engine`), you **MUST**:
+   - Choose one function as the primary entry point: `symbol: "process_buffer"`.
    - Specify its signature in `signature: ...`.
    - Bind any other functions you wish to test using `lib_fn!`.
 
@@ -71,18 +71,21 @@ By default, `cando2` assumes:
 To test multiple APIs in a single harness, declare each additional function with `lib_fn!`:
 
 ```rust
-type AppendFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32;
+type ProcessFn = unsafe extern "C" fn(*mut c_void, usize) -> i32;
 lib_fn! {
-    name: arraylist_append,
+    name: process_data,
     library: LIBRARY,                   // Reuse the shared LIBRARY handle
-    symbol: b"arraylist_append",        // Must be a byte literal: b"..."
-    signature: AppendFn,
+    symbol: b"process_data",            // Must be a byte literal: b"..."
+    signature: ProcessFn,
 }
 ```
 
-In `fn run(&mut self)`, call it directly:
+> **IMPORTANT**: `lib_fn!` generates a zero-argument function that retrieves and returns the function pointer (`unsafe fn $name() -> $sig`).
+> Therefore, you invoke it with **double parentheses**: `my_fn()(arg1, arg2)`:
+
 ```rust
-unsafe { arraylist_append(list_ptr, item_ptr) };
+// Invoke auxiliary function inside fn run(&mut self):
+unsafe { process_data()(data_ptr, length) };
 ```
 
 ---
@@ -106,15 +109,15 @@ unsafe { arraylist_append(list_ptr, item_ptr) };
 - **Composite Structs**: Declare C-compatible structures with `#[repr(C)]`:
   ```rust
   #[repr(C)]
-  pub struct ArrayList {
-      pub data: *mut *mut c_void,
-      pub length: u32,
-      pub alloced: u32,
+  pub struct ContextRecord {
+      pub items: *mut *mut c_void,
+      pub count: u32,
+      pub capacity: u32,
   }
   ```
 - **Callbacks**: Pass function pointers to C functions expecting comparator or equality callbacks:
   ```rust
-  unsafe extern "C" fn compare_i32(a: *mut c_void, b: *mut c_void) -> i32 {
+  unsafe extern "C" fn compare_items(a: *mut c_void, b: *mut c_void) -> i32 {
       let val_a = *(a as *const i32);
       let val_b = *(b as *const i32);
       if val_a < val_b { -1 } else if val_a > val_b { 1 } else { 0 }
