@@ -368,8 +368,19 @@ pub const DEFAULT_TIMEOUT: u32 = 5000;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct Config {
-    pub timeout: u32,
+    pub timeout: MyInt,
 }
+
+#[repr(C)]
+pub struct UnusedStruct {
+    pub unused_field: i32,
+}
+
+pub enum UnusedEnum {
+    VariantA = 0,
+}
+
+pub type UnusedAlias = i64;
 
 #[no_mangle]
 pub unsafe extern "C" fn calc_engine_compute(a: i32, mut b: i32) -> i32 {
@@ -403,12 +414,160 @@ pub unsafe extern "C" fn calc_engine_init(mut cfg: *mut Config) -> Status {
     assert 'symbol: b"calc_engine_compute",' in generated
     assert "signature: CalcEngineComputeFn," in generated
 
-    # Verify types populated
+    # Verify transitively reachable types are populated
     assert "pub type MyInt = i32;" in generated
     assert "pub enum Status {" in generated
     assert "pub const DEFAULT_TIMEOUT: u32 = 5000;" in generated
     assert "pub struct Config {" in generated
-    assert "pub timeout: u32," in generated
+    assert "pub timeout: MyInt," in generated
+
+    # Verify unreferenced types are pruned
+    assert "UnusedStruct" not in generated
+    assert "UnusedEnum" not in generated
+    assert "UnusedAlias" not in generated
+
+
+def test_generate_runner_main_rs_prunes_unresolvable_alias(tmp_path: Path) -> None:
+    project_dir = tmp_path / "dangling_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "dangling_lib"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "dangling_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text(
+        """// Reachable alias whose RHS refers to an undeclared/external type
+pub type DanglingAlias = NonExistentExternalType;
+
+#[no_mangle]
+pub unsafe extern "C" fn do_something(d: DanglingAlias) -> i32 {
+    0
+}
+""",
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    generated = preparer.generate_runner_main_rs()
+
+    # Function itself is scaffolded
+    assert 'symbol: "do_something"' in generated
+    # But unresolvable alias is omitted to prevent compiler break
+    assert "pub type DanglingAlias" not in generated
+
+
+def test_generate_runner_main_rs_multi_hop_and_cyclic_reachability(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "deep_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "deep_lib"\nversion = "0.1.0"\n\n[lib]\nname = "deep_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text(
+        """pub const BUFFER_LEN: usize = 128;
+pub const UNRELATED_CONST: usize = 999;
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub enum Mode {
+    Fast = 1,
+    Safe = 2,
+}
+
+#[repr(C)]
+pub struct ChildNode {
+    pub mode: Mode,
+    pub buf: [u8; BUFFER_LEN],
+}
+
+#[repr(C)]
+pub struct RootNode {
+    pub child: ChildNode,
+    pub next: *mut RootNode,
+}
+
+#[repr(C)]
+pub struct AuxParam {
+    pub val: i32,
+}
+
+#[repr(C)]
+pub struct UnrelatedTree {
+    pub count: usize,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn deep_lib_init(root: *mut RootNode) -> i32 {
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn deep_lib_aux(param: AuxParam) {
+}
+""",
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    generated = preparer.generate_runner_main_rs()
+
+    # Reachable types across multi-hop and cycle:
+    # deep_lib_init -> RootNode (cyclic to RootNode) -> ChildNode -> Mode & BUFFER_LEN
+    assert "pub struct RootNode {" in generated
+    assert "pub struct ChildNode {" in generated
+    assert "pub enum Mode {" in generated
+    assert "pub const BUFFER_LEN: usize = 128;" in generated
+
+    # Seeded by auxiliary function: deep_lib_aux -> AuxParam
+    assert "pub struct AuxParam {" in generated
+
+    # Unreachable types pruned
+    assert "UnrelatedTree" not in generated
+
+
+def test_generate_runner_main_rs_primitives_only_omits_empty_sections(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "prim_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "prim_lib"\nversion = "0.1.0"\n\n[lib]\nname = "prim_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text(
+        """#[repr(C)]
+pub struct UnrelatedStruct {
+    pub f: i32,
+}
+
+pub type UnrelatedAlias = u64;
+
+#[no_mangle]
+pub unsafe extern "C" fn prim_add(a: i32, b: i32) -> i32 {
+    a + b
+}
+""",
+        encoding="utf-8",
+    )
+
+    preparer = Cando2Preparer(project_dir)
+    generated = preparer.generate_runner_main_rs()
+
+    # Function scaffolded
+    assert 'symbol: "prim_add"' in generated
+    assert 'signature: unsafe extern "C" fn(a: i32, b: i32) -> i32' in generated
+
+    # Empty sections omitted
+    assert "// Type Aliases" not in generated
+    assert "// Enums" not in generated
+    assert "// Data Structures" not in generated
+    assert "UnrelatedStruct" not in generated
+    assert "UnrelatedAlias" not in generated
 
 
 def test_generate_runner_main_rs_fallback_when_empty(tmp_path: Path) -> None:

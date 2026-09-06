@@ -147,16 +147,23 @@ class ProjectSkeleton(BaseModel):
     cli_patterns: list[str] = Field(default_factory=list)
 
 
-_INTERNAL_LIBC_STRUCTS: frozenset[str] = frozenset(
-    {
-        "_IO_FILE",
-        "_IO_marker",
-        "_IO_codecvt",
-        "_IO_wide_data",
-        "__va_list_tag",
-        "__sigset_t",
-    }
-)
+_RESERVED_C_IDENTIFIER_RE = re.compile(r"^(_[A-Z]|__)")
+_RESERVED_C_TOKEN_RE = re.compile(r"\b(_[A-Z][a-zA-Z0-9_]*|__[a-zA-Z0-9_]*)\b")
+
+
+def is_reserved_c_identifier(name: str) -> bool:
+    """Check if an identifier is reserved under ISO C standard (ISO/IEC 9899 §7.1.3).
+
+    Reserved identifiers include:
+    - Any identifier starting with two underscores ('__').
+    - Any identifier starting with '_' followed by uppercase letter ('_[A-Z]').
+    """
+    return bool(_RESERVED_C_IDENTIFIER_RE.match(name))
+
+
+def references_reserved_c_identifier(text: str) -> bool:
+    """Check if a type expression references any ISO C reserved identifier."""
+    return bool(_RESERVED_C_TOKEN_RE.search(text))
 
 
 class SkeletonExtractor:
@@ -498,7 +505,7 @@ class SkeletonExtractor:
         if not name_node:
             return None
         name = _node_text(name_node, content)
-        if name in _INTERNAL_LIBC_STRUCTS:
+        if is_reserved_c_identifier(name):
             return None
 
         fields: list[StructField] = []
@@ -543,7 +550,7 @@ class SkeletonExtractor:
         if not is_pub or not name_node:
             return None
         name = _node_text(name_node, content)
-        if name in _INTERNAL_LIBC_STRUCTS:
+        if is_reserved_c_identifier(name):
             return None
 
         variants: list[RustEnumVariant] = []
@@ -586,8 +593,12 @@ class SkeletonExtractor:
         if not name_node or not type_node:
             return None
 
+        name = _node_text(name_node, content)
+        if is_reserved_c_identifier(name):
+            return None
+
         return RustConstant(
-            name=_node_text(name_node, content),
+            name=name,
             const_type=_node_text(type_node, content),
             value=_node_text(val_node, content) if val_node else "",
             file_path=rel_path,
@@ -603,9 +614,16 @@ class SkeletonExtractor:
         if not name_node or not type_node:
             return None
 
+        name = _node_text(name_node, content)
+        alias_type = _node_text(type_node, content)
+        if is_reserved_c_identifier(name) or references_reserved_c_identifier(
+            alias_type
+        ):
+            return None
+
         return RustTypeAlias(
-            name=_node_text(name_node, content),
-            alias_type=_node_text(type_node, content),
+            name=name,
+            alias_type=alias_type,
             file_path=rel_path,
             start_line=node.start_point.row + 1,
             end_line=node.end_point.row + 1,

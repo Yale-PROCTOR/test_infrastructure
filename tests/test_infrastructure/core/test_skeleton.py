@@ -7,6 +7,8 @@ import pytest
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.skeleton import (
     SkeletonExtractor,
+    is_reserved_c_identifier,
+    references_reserved_c_identifier,
 )
 from test_infrastructure.core.workspace import WorkspaceManager
 from test_infrastructure.main import main
@@ -34,6 +36,7 @@ crate-type = ["rlib", "cdylib"]
 
     (src / "lib.rs").write_text(
         """pub type ItemId = u64;
+pub type FILE = _IO_FILE;
 
 pub const MAX_NODES: usize = 100;
 
@@ -479,3 +482,73 @@ pub unsafe extern "C" fn top_func() -> i32 {
     )
     top_fn_fast = next(f for f in skel_no_callees.functions if f.name == "top_func")
     assert len(top_fn_fast.callees) == 0
+
+
+def test_iso_c_reserved_identifier_filtering(tmp_path: Path) -> None:
+    # Direct helper verification
+    assert is_reserved_c_identifier("_IO_FILE") is True
+    assert is_reserved_c_identifier("_IO_marker") is True
+    assert is_reserved_c_identifier("__va_list_tag") is True
+    assert is_reserved_c_identifier("__sigset_t") is True
+    assert is_reserved_c_identifier("_ReservedType") is True
+    assert is_reserved_c_identifier("Config") is False
+    assert is_reserved_c_identifier("node_t") is False
+    assert is_reserved_c_identifier("_private_local") is False
+
+    assert references_reserved_c_identifier("_IO_FILE") is True
+    assert references_reserved_c_identifier("*mut _IO_FILE") is True
+    assert references_reserved_c_identifier("Option<__va_list_tag>") is True
+    assert references_reserved_c_identifier("u64") is False
+    assert references_reserved_c_identifier("Option<fn(i32) -> i32>") is False
+
+    # AST-level extraction verification
+    proj = tmp_path / "c_reserved_proj"
+    proj.mkdir()
+    (proj / "Cargo.toml").write_text(
+        '[package]\nname = "c_reserved_proj"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "c_reserved_proj"\n',
+        encoding="utf-8",
+    )
+    src_dir = proj / "src"
+    src_dir.mkdir()
+    (src_dir / "lib.rs").write_text(
+        """#[repr(C)]
+pub struct _ReservedStruct {
+    pub a: i32,
+}
+
+#[repr(C)]
+pub struct ValidStruct {
+    pub a: i32,
+}
+
+pub enum __ReservedEnum {
+    Variant = 1,
+}
+
+pub enum ValidEnum {
+    Variant = 1,
+}
+
+pub const __RESERVED_CONST: i32 = 10;
+pub const VALID_CONST: i32 = 20;
+
+pub type ReservedAlias = _IO_FILE;
+pub type __AnotherReservedAlias = i32;
+pub type ValidAlias = i32;
+""",
+        encoding="utf-8",
+    )
+
+    extractor = SkeletonExtractor()
+    skel = extractor.extract_skeleton(proj, target_kind="lib")
+
+    struct_names = {s.name for s in skel.structs}
+    enum_names = {e.name for e in skel.enums}
+    const_names = {c.name for c in skel.constants}
+    alias_names = {a.name for a in skel.type_aliases}
+
+    assert struct_names == {"ValidStruct"}
+    assert enum_names == {"ValidEnum"}
+    assert const_names == {"VALID_CONST"}
+    assert alias_names == {"ValidAlias"}

@@ -17,7 +17,7 @@ from test_infrastructure.cando2.models import Cando2ProjectKind
 from test_infrastructure.core.workspace import WorkspaceManager
 
 if TYPE_CHECKING:
-    from test_infrastructure.core.skeleton import ProjectSkeleton
+    from test_infrastructure.core.skeleton import ProjectSkeleton, RustTypeAlias
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +255,59 @@ def _clean_fn_pointer_sig(raw_sig: str) -> str:
     return f"{prefix} fn() -> ()"
 
 
+_PRIMITIVE_TYPES: frozenset[str] = frozenset(
+    {
+        "bool",
+        "char",
+        "str",
+        "u8",
+        "u16",
+        "u32",
+        "u64",
+        "u128",
+        "usize",
+        "i8",
+        "i16",
+        "i32",
+        "i64",
+        "i128",
+        "isize",
+        "f32",
+        "f64",
+    }
+)
+
+_STD_TYPES_AND_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "c_void",
+        "Option",
+        "Result",
+        "Some",
+        "None",
+        "Ok",
+        "Err",
+        "mut",
+        "const",
+        "unsafe",
+        "extern",
+        "fn",
+        "self",
+        "Self",
+    }
+)
+
+
+def _is_resolvable_type(
+    type_expr: str,
+    known_types: set[str],
+    known_constants: set[str],
+) -> bool:
+    """Check if identifier tokens in a type expr resolve to known types/primitives."""
+    tokens = set(re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", type_expr))
+    allowed = _PRIMITIVE_TYPES | _STD_TYPES_AND_KEYWORDS | known_types | known_constants
+    return tokens.issubset(allowed)
+
+
 _DIVIDER = "// " + "=" * 70
 
 
@@ -381,25 +434,99 @@ class Cando2Preparer:
             "",
         ]
 
-        # 1. Type Aliases
+        # Compute transitive type reachability from scaffolded functions
+        available_structs = {st.name: st for st in skeleton.structs}
+        available_enums = {en.name: en for en in skeleton.enums}
+        available_aliases = {ta.name: ta for ta in skeleton.type_aliases}
+        all_custom_names = (
+            set(available_structs) | set(available_enums) | set(available_aliases)
+        )
+
+        scaffolded_funcs = [primary_fn] + aux_funcs
+        seed_types: set[str] = set()
+        for fn in scaffolded_funcs:
+            seed_types.update(re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", fn.signature))
+        seed_types &= all_custom_names
+
+        reachable_types = set(seed_types)
+        worklist = list(seed_types)
+        while worklist:
+            current = worklist.pop()
+            deps: set[str] = set()
+            if current in available_structs:
+                for f in available_structs[current].fields:
+                    deps.update(
+                        re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", f.type_annotation)
+                    )
+            elif current in available_aliases:
+                deps.update(
+                    re.findall(
+                        r"\b[a-zA-Z_][a-zA-Z0-9_]*\b",
+                        available_aliases[current].alias_type,
+                    )
+                )
+            new_deps = (deps & all_custom_names) - reachable_types
+            reachable_types.update(new_deps)
+            worklist.extend(new_deps)
+
+        # Collect referenced tokens to determine constant reachability
+        referenced_tokens: set[str] = set()
+        for fn in scaffolded_funcs:
+            referenced_tokens.update(
+                re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", fn.signature)
+            )
+        for name in reachable_types:
+            if name in available_structs:
+                for f in available_structs[name].fields:
+                    referenced_tokens.update(
+                        re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", f.type_annotation)
+                    )
+            elif name in available_aliases:
+                referenced_tokens.update(
+                    re.findall(
+                        r"\b[a-zA-Z_][a-zA-Z0-9_]*\b",
+                        available_aliases[name].alias_type,
+                    )
+                )
+
+        reachable_const_names: set[str] = set()
+        for cn in skeleton.constants:
+            if cn.name in referenced_tokens or cn.const_type in _PRIMITIVE_TYPES:
+                reachable_const_names.add(cn.name)
+
+        # 1. Type Aliases (only transitively reachable & resolvable)
+        resolvable_aliases: list[RustTypeAlias] = []
         seen_aliases: set[str] = set()
-        if skeleton.type_aliases:
+        for ta in skeleton.type_aliases:
+            if ta.name in reachable_types and ta.name not in seen_aliases:
+                if _is_resolvable_type(
+                    ta.alias_type, reachable_types, reachable_const_names
+                ):
+                    seen_aliases.add(ta.name)
+                    resolvable_aliases.append(ta)
+                else:
+                    logger.debug(
+                        "Omitting unresolvable type alias: %s = %s",
+                        ta.name,
+                        ta.alias_type,
+                    )
+
+        if resolvable_aliases:
             lines.append(_DIVIDER)
             lines.append("// Type Aliases")
             lines.append(_DIVIDER)
-            for ta in skeleton.type_aliases:
-                if ta.name not in seen_aliases:
-                    seen_aliases.add(ta.name)
-                    lines.append(f"pub type {ta.name} = {ta.alias_type};")
+            for ta in resolvable_aliases:
+                lines.append(f"pub type {ta.name} = {ta.alias_type};")
             lines.append("")
 
-        # 2. Enums
+        # 2. Enums (only transitively reachable)
+        reachable_enums = [en for en in skeleton.enums if en.name in reachable_types]
         seen_enums: set[str] = set()
-        if skeleton.enums:
+        if reachable_enums:
             lines.append(_DIVIDER)
             lines.append("// Enums")
             lines.append(_DIVIDER)
-            for en in skeleton.enums:
+            for en in reachable_enums:
                 if en.name not in seen_enums:
                     seen_enums.add(en.name)
                     for attr in en.attributes:
@@ -415,25 +542,31 @@ class Cando2Preparer:
             lines.append("")
 
         # 3. Constants
+        reachable_consts = [
+            cn for cn in skeleton.constants if cn.name in reachable_const_names
+        ]
         seen_consts: set[str] = set()
-        if skeleton.constants:
+        if reachable_consts:
             lines.append(_DIVIDER)
             lines.append("// Public Constants")
             lines.append(_DIVIDER)
-            for cn in skeleton.constants:
+            for cn in reachable_consts:
                 if cn.name not in seen_consts:
                     seen_consts.add(cn.name)
                     val_str = f" = {cn.value}" if cn.value else ""
                     lines.append(f"pub const {cn.name}: {cn.const_type}{val_str};")
             lines.append("")
 
-        # 4. Structs
+        # 4. Structs (only transitively reachable)
+        reachable_structs = [
+            st for st in skeleton.structs if st.name in reachable_types
+        ]
         seen_structs: set[str] = set()
-        if skeleton.structs:
+        if reachable_structs:
             lines.append(_DIVIDER)
             lines.append("// Data Structures")
             lines.append(_DIVIDER)
-            for st in skeleton.structs:
+            for st in reachable_structs:
                 if st.name not in seen_structs:
                     seen_structs.add(st.name)
                     for attr in st.attributes:
