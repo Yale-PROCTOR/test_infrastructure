@@ -188,6 +188,14 @@ def test_preparer_greenfield_bin_scaffolding(tmp_path: Path) -> None:
     assert "stdin" in vec
     assert "stdout" in vec
 
+    # Runner script should be scaffolded
+    runner_script = project_dir / ".scripts" / "run_tests.sh"
+    assert runner_script.exists()
+    assert runner_script.stat().st_mode & 0o111
+
+    preparer.teardown()
+    assert not (project_dir / ".scripts").exists()
+
 
 def test_preparer_bootstrapping_with_initial_runner(tmp_path: Path) -> None:
     project_dir = tmp_path / "boot_lib"

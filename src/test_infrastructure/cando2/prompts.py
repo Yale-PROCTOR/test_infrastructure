@@ -71,8 +71,8 @@ def _build_instructions(kind: str) -> str:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).
    - `stdin`: String passed to the candidate's stdin.
    - `rc`: Expected exit status code (integer, default `0`).
-   - `stdout`: Expected stdout assertion (e.g. `{"pattern": "expected substring"}`).
-   - `stderr`: (Optional) Expected stderr assertion.
+   - `stdout`: Expected stdout assertion. NOTE: `"pattern"` defaults to an **exact string match** across the entire output. If you want substring matching or regular expressions, you MUST set `"is_regex": true` (e.g. `{"pattern": ".*expected substring.*", "is_regex": true}`).
+   - `stderr`: (Optional) Expected stderr assertion (same exact-vs-regex rules as stdout).
 2. Author diverse and valid test vector JSON files in `test_vectors/` (e.g. `1.json`, `2.json`, ...).
 """
 
@@ -116,6 +116,17 @@ def _build_evaluation_feedback(evaluation: EvaluationResult) -> str:
     return "\n".join(sections)
 
 
+def _build_footer() -> str:
+    return """## Test Execution & Verification:
+To execute tests and view live evaluation feedback at any time, run:
+```bash
+.scripts/run_tests.sh
+```
+Iterate on your test vectors and harness until all tests pass before completing your turn.
+Do not run custom ad-hoc test scripts or assume substrings match exact patterns without `"is_regex": true`.
+"""
+
+
 def build_cando2_prompt(
     project_dir: Path,
     evaluation: EvaluationResult,
@@ -131,6 +142,7 @@ def build_cando2_prompt(
     boundaries = _build_boundaries(resolved_dir, kind, project_name, min_coverage)
     instructions = _build_instructions(kind)
     feedback = _build_evaluation_feedback(evaluation)
+    footer = _build_footer()
 
     return f"""{header}
 {boundaries}
@@ -139,4 +151,5 @@ def build_cando2_prompt(
 
 ## Objective:
 Analyze the failures above, inspect the project's library/binary interface and test vectors, and update the test harness or vectors so all test vectors pass without modifying the candidate source files.
-"""
+
+{footer}"""
