@@ -61,6 +61,40 @@ def extract_compiler_errors(output: str) -> list[str]:
     return errors
 
 
+_COMPILER_OVERRIDE_EXACT: frozenset[str] = frozenset(
+    {
+        "RUSTFLAGS",
+        "RUSTDOCFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTC",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "LLVM_PROFILE_FILE",
+    }
+)
+
+_COMPILER_OVERRIDE_PREFIXES: tuple[str, ...] = ("CARGO_BUILD_RUST",)
+
+
+def is_cargo_compiler_override(key: str, value: str = "") -> bool:
+    """Detects if an env var overrides rustc, compiler flags, or wrappers.
+
+    Strips variables intended for candidate crate instrumentation while preserving
+    ambient system, host linker, proxy, and auth environment variables.
+    """
+    if key in _COMPILER_OVERRIDE_EXACT:
+        return True
+    if key == "RUSTC_WRAPPER":
+        # Preserve benign caching wrappers (sccache); strip instrumenters
+        return Path(value).name != "sccache"
+    if key.startswith(_COMPILER_OVERRIDE_PREFIXES):
+        return not (
+            key == "CARGO_BUILD_RUSTC_WRAPPER" and Path(value).name == "sccache"
+        )
+    return key.startswith("CARGO_TARGET_") and key.endswith(
+        ("_RUSTFLAGS", "_RUNNER", "_RUSTDOCFLAGS")
+    )
+
+
 class Cando2Runner:
     """Orchestrates candidate compilation and cando2 harness runner execution."""
 
@@ -82,7 +116,10 @@ class Cando2Runner:
         self._binrunner_exe: Path | None = None
 
     def _get_runner_env(self, runner_dir: Path | None = None) -> dict[str, str]:
-        env = os.environ.copy()
+        """Constructs an isolated build environment for internal harness tools."""
+        env = {
+            k: v for k, v in os.environ.items() if not is_cargo_compiler_override(k, v)
+        }
         if self.runner_toolchain:
             env["RUSTUP_TOOLCHAIN"] = self.runner_toolchain
 

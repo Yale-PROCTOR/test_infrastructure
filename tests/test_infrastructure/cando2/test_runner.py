@@ -7,6 +7,7 @@ from pathlib import Path
 from test_infrastructure.cando2.runner import (
     Cando2Runner,
     extract_compiler_errors,
+    is_cargo_compiler_override,
 )
 
 
@@ -375,3 +376,118 @@ def test_runner_run_tests_requested_lib_alias(tmp_path: Path, monkeypatch) -> No
     assert res.successes == 1
     assert (target_rel / "libcustom_crypto.so").exists()
     assert (target_rel / "librust.so").exists()
+
+
+def test_is_cargo_compiler_override() -> None:
+    # Exact matches
+    assert is_cargo_compiler_override("RUSTFLAGS", "-C opt-level=3") is True
+    assert is_cargo_compiler_override("RUSTDOCFLAGS", "") is True
+    assert is_cargo_compiler_override("CARGO_ENCODED_RUSTFLAGS", "") is True
+    assert is_cargo_compiler_override("RUSTC", "/usr/bin/rustc") is True
+    assert is_cargo_compiler_override("RUSTC_WORKSPACE_WRAPPER", "/bin/wrap") is True
+    assert is_cargo_compiler_override("LLVM_PROFILE_FILE", "prof.raw") is True
+
+    # RUSTC_WRAPPER: sccache allowed, custom wrapper denied
+    assert is_cargo_compiler_override("RUSTC_WRAPPER", "/usr/bin/sccache") is False
+    assert is_cargo_compiler_override("RUSTC_WRAPPER", "sccache") is False
+    assert is_cargo_compiler_override("RUSTC_WRAPPER", "/path/to/instrumenter") is True
+
+    # CARGO_BUILD_RUST* prefixes
+    assert is_cargo_compiler_override("CARGO_BUILD_RUSTFLAGS", "-D warnings") is True
+    assert is_cargo_compiler_override("CARGO_BUILD_RUSTC", "/nightly/rustc") is True
+    assert (
+        is_cargo_compiler_override("CARGO_BUILD_RUSTC_WRAPPER", "/usr/bin/sccache")
+        is False
+    )
+    assert (
+        is_cargo_compiler_override("CARGO_BUILD_RUSTC_WRAPPER", "/path/to/wrapper")
+        is True
+    )
+
+    # CARGO_TARGET_* compiler overrides
+    assert (
+        is_cargo_compiler_override(
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS", "-C opt-level=3"
+        )
+        is True
+    )
+    assert (
+        is_cargo_compiler_override(
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", "valgrind"
+        )
+        is True
+    )
+
+    # Non-compiler system & environment variables
+    assert is_cargo_compiler_override("PATH", "/usr/bin") is False
+    assert is_cargo_compiler_override("LD_LIBRARY_PATH", "/usr/lib") is False
+    assert is_cargo_compiler_override("CC", "clang") is False
+    assert is_cargo_compiler_override("PKG_CONFIG_PATH", "/usr/lib/pkgconfig") is False
+    assert (
+        is_cargo_compiler_override("CARGO_REGISTRIES_CRATES_IO_TOKEN", "token") is False
+    )
+    assert is_cargo_compiler_override("HTTP_PROXY", "http://proxy:8080") is False
+    assert is_cargo_compiler_override("NIX_LD_LIBRARY_PATH", "/nix/lib") is False
+
+
+def test_get_runner_env_isolation(monkeypatch) -> None:
+    # Set ambient variables that must NOT leak into runner build
+    monkeypatch.setenv("RUSTC_WORKSPACE_WRAPPER", "/path/to/instrumenter")
+    monkeypatch.setenv("RUSTC_WRAPPER", "/path/to/wrapper")
+    monkeypatch.setenv("RUSTFLAGS", "-C instrument-coverage -L /extra")
+    monkeypatch.setenv("CARGO_ENCODED_RUSTFLAGS", "-C\x1finstrument-coverage")
+    monkeypatch.setenv("RUSTC", "/path/to/nightly/rustc")
+    monkeypatch.setenv("CARGO_BUILD_RUSTC", "/path/to/other/rustc")
+    monkeypatch.setenv("CARGO_BUILD_RUSTFLAGS", "-D warnings")
+    monkeypatch.setenv(
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS", "-C opt-level=3"
+    )
+    monkeypatch.setenv(
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", "/usr/bin/valgrind"
+    )
+    monkeypatch.setenv("LLVM_PROFILE_FILE", "default.profraw")
+
+    # Set system, linker, toolchain, and auth variables that MUST be preserved
+    monkeypatch.setenv("PATH", "/custom/bin:/usr/bin")
+    monkeypatch.setenv("HOME", "/custom/home")
+    monkeypatch.setenv("CARGO_HOME", "/custom/home/.cargo")
+    monkeypatch.setenv("RUSTUP_HOME", "/custom/home/.rustup")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/custom/lib")
+    monkeypatch.setenv("CC", "clang")
+    monkeypatch.setenv("PKG_CONFIG_PATH", "/custom/pkgconfig")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/ssh.sock")
+    monkeypatch.setenv("CARGO_REGISTRIES_CRATES_IO_TOKEN", "secret-token")
+    monkeypatch.setenv("NIX_LD_LIBRARY_PATH", "/nix/store/lib")
+    monkeypatch.setenv("CUSTOM_USER_ENV", "user_val")
+
+    runner = Cando2Runner(runner_toolchain="1.94.1")
+    env = runner._get_runner_env()
+
+    # Preserved system, linker, auth, and environment settings
+    assert env["PATH"] == "/custom/bin:/usr/bin"
+    assert env["HOME"] == "/custom/home"
+    assert env["CARGO_HOME"] == "/custom/home/.cargo"
+    assert env["RUSTUP_HOME"] == "/custom/home/.rustup"
+    assert env["LD_LIBRARY_PATH"] == "/custom/lib"
+    assert env["CC"] == "clang"
+    assert env["PKG_CONFIG_PATH"] == "/custom/pkgconfig"
+    assert env["SSH_AUTH_SOCK"] == "/tmp/ssh.sock"
+    assert env["CARGO_REGISTRIES_CRATES_IO_TOKEN"] == "secret-token"
+    assert env["NIX_LD_LIBRARY_PATH"] == "/nix/store/lib"
+    assert env["CUSTOM_USER_ENV"] == "user_val"
+
+    # Pinned runner settings
+    assert env["RUSTUP_TOOLCHAIN"] == "1.94.1"
+    assert env["CARGO_TARGET_DIR"] == str(runner.cando2_path.resolve() / "target")
+
+    # Stripped ambient candidate / compiler variables
+    assert "RUSTC_WORKSPACE_WRAPPER" not in env
+    assert "RUSTC_WRAPPER" not in env
+    assert "RUSTFLAGS" not in env
+    assert "CARGO_ENCODED_RUSTFLAGS" not in env
+    assert "RUSTC" not in env
+    assert "CARGO_BUILD_RUSTC" not in env
+    assert "CARGO_BUILD_RUSTFLAGS" not in env
+    assert "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS" not in env
+    assert "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER" not in env
+    assert "LLVM_PROFILE_FILE" not in env
