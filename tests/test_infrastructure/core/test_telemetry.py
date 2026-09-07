@@ -27,7 +27,7 @@ def test_telemetry_collector_single_attempt() -> None:
         llm_time_s=50.0,
         files_modified=["tests/int_tests.rs"],
         duration_s=60.0,
-        success=True,
+        agent_process_success=True,
     )
     collector.record_attempt(attempt)
 
@@ -119,3 +119,20 @@ def test_telemetry_collector_multi_attempt() -> None:
         "tests/test_vectors/01.json",
     ]
     assert session.efficiency.first_attempt_converged is False
+
+
+def test_telemetry_agent_process_success_isolation() -> None:
+    collector = TelemetryCollector()
+    att1 = AttemptTelemetry(agent_process_success=True)
+    att2 = AttemptTelemetry(agent_process_success=False)
+    collector.record_attempt(att1)
+    collector.record_attempt(att2)
+
+    eval_result = EvaluationResult(passed=True, tests_count=5, successes_count=5)
+    session = collector.finalize(eval_result, success=True, iterations=2)
+
+    assert session.cumulative.agent_process_success is False
+    d = session.to_dict()
+    assert "agent_process_success" in d
+    assert d["agent_process_success"] is False
+    assert "success" not in d

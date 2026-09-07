@@ -8,6 +8,7 @@ from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig
 from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.core.telemetry import AttemptTelemetry, TelemetryCollector
 
 
 class MockStrategy(TestGenStrategy):
@@ -340,3 +341,68 @@ def test_convergence_loop_zero_attempts_baseline(tmp_path: Path) -> None:
     assert len(agent.invocations) == 0
     assert strategy.setup_called is True
     assert (artifacts_dir / "summary.json").exists()
+
+
+def test_summary_json_preserves_success_when_agent_process_fails(
+    tmp_path: Path,
+) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    eval_fail = EvaluationResult(passed=False, tests_count=0, failures_count=1)
+    eval_pass = EvaluationResult(
+        passed=True,
+        tests_count=5,
+        successes_count=5,
+        coverage_percent=80.0,
+    )
+    strategy = MockStrategy([eval_fail, eval_pass])
+    # Agent fails (e.g. exit code != 0 or timeout), but changes were made and tests pass
+    agent = FakeAgentBinary(success=False)
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+
+    res = loop.run(workspace_dir)
+    assert res.success is True
+
+    summary_file = artifacts_dir / "summary.json"
+    assert summary_file.exists()
+    summary_data = json.loads(summary_file.read_text(encoding="utf-8"))
+
+    # Crucial assertions:
+    # 1. Top-level 'success' reflects test generation success (True)
+    assert summary_data["success"] is True
+    # 2. Agent telemetry has its own isolated key 'agent_process_success' (False)
+    assert summary_data["agent_process_success"] is False
+
+
+def test_summary_keys_and_telemetry_metrics_are_disjoint() -> None:
+    """Ensure telemetry metrics and top-level summary keys are strictly disjoint."""
+    collector = TelemetryCollector()
+    collector.record_attempt(AttemptTelemetry())
+    eval_result = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    telemetry_metrics = collector.finalize(
+        eval_result, success=True, iterations=1
+    ).to_dict()
+
+    summary_top_level_keys = {
+        "success",
+        "strategy",
+        "iterations",
+        "passed",
+        "tests_count",
+        "successes_count",
+        "failures_count",
+        "errors_count",
+        "coverage_percent",
+    }
+
+    assert summary_top_level_keys.isdisjoint(telemetry_metrics.keys()), (
+        f"Key collision between telemetry metrics and core summary keys: "
+        f"{summary_top_level_keys & set(telemetry_metrics.keys())}"
+    )

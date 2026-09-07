@@ -30,7 +30,7 @@ class AttemptTelemetry(BaseModel):
     llm_time_s: float = 0.0
     files_modified: list[str] = Field(default_factory=list)
     duration_s: float = 0.0
-    success: bool = True
+    agent_process_success: bool = True
     error_message: str = ""
 
 
@@ -127,7 +127,11 @@ class TelemetryCollector:
             llm_time_s=llm_time,
             files_modified=sorted(all_files),
             duration_s=duration,
-            success=all(a.success for a in self._attempts) if self._attempts else True,
+            agent_process_success=(
+                all(a.agent_process_success for a in self._attempts)
+                if self._attempts
+                else True
+            ),
         )
 
     def compute_efficiency(

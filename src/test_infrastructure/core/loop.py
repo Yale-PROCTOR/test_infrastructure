@@ -197,14 +197,14 @@ class ConvergenceLoop:
         )
 
         rendered_log, attempt_metrics = self.agent.parse_trajectory(agent_result.stdout)
-        # Update attempt telemetry with actual subprocess duration & success
+        # Record actual subprocess duration and agent process success
         attempt_telemetry = attempt_metrics.model_copy(
             update={
                 "duration_s": agent_result.duration_s,
                 "llm_time_s": max(
                     0.0, agent_result.duration_s - attempt_metrics.tool_time_s
                 ),
-                "success": agent_result.success,
+                "agent_process_success": agent_result.success,
                 "error_message": agent_result.error_message,
             }
         )
@@ -426,6 +426,7 @@ class ConvergenceLoop:
                 )
 
             summary = {
+                **final_result.metrics,
                 "success": success,
                 "strategy": self.strategy.name,
                 "iterations": iterations,
@@ -435,7 +436,6 @@ class ConvergenceLoop:
                 "failures_count": final_result.final_evaluation.failures_count,
                 "errors_count": final_result.final_evaluation.errors_count,
                 "coverage_percent": final_result.final_evaluation.coverage_percent,
-                **final_result.metrics,
             }
             (artifacts_dir / "summary.json").write_text(
                 json.dumps(summary, indent=2), encoding="utf-8"
