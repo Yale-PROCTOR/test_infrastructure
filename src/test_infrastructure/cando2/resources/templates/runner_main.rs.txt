@@ -51,5 +51,6 @@ harness! {
         //   unsafe { (*SYMBOL)(util::vec_as_mut_ptr(&mut self.input_buf), self.len) };
         // Auxiliary lib_fn! functions return fn pointers, call with ()():
         //   unsafe { candidate_init_fn()(util::vec_as_mut_ptr(&mut self.input_buf)) };
+        todo!("Harness run() not yet implemented");
     }
 }

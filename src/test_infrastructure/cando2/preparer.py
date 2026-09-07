@@ -424,13 +424,13 @@ class Cando2Preparer:
         primary_sig = _clean_fn_pointer_sig(primary_fn.signature)
 
         lines: list[str] = [
-            "#![cfg_attr(fuzzing, no_main)]",
-            "#![allow(unused_imports, dead_code)]",
-            "",
-            "// Automatically synthesized test harness for candidate library.",
-            "// See runner/README.md for cando2 reference, macro usage, and utilities.",
-            "use cando2::{utils::util, *};",
-            "use std::ffi::c_void;",
+            """#![cfg_attr(fuzzing, no_main)]
+#![allow(unused_imports, dead_code)]
+
+// Automatically synthesized test harness for candidate library.
+// See runner/README.md for cando2 reference, macro usage, and utilities.
+use cando2::{utils::util, *};
+use std::ffi::c_void;""",
             "",
         ]
 
@@ -599,37 +599,42 @@ class Cando2Preparer:
                     + "Fn"
                 )
                 clean_sig = _clean_fn_pointer_sig(fn_info.signature)
-                lines.append(f"type {alias_name} = {clean_sig};")
-                lines.append("lib_fn! {")
-                lines.append(f"    name: {fn_info.name}_fn,")
-                lines.append("    library: LIBRARY,")
-                lines.append(f'    symbol: b"{fn_info.name}",')
-                lines.append(f"    signature: {alias_name},")
-                lines.append("}")
+                lines.append(f"""\
+type {alias_name} = {clean_sig};
+lib_fn! {{
+    name: {fn_info.name}_fn,
+    library: LIBRARY,
+    symbol: b"{fn_info.name}",
+    signature: {alias_name},
+}}""")
                 lines.append("")
 
         # 6. Primary Candidate in harness!
-        lines.append(_DIVIDER)
-        lines.append("// Primary Candidate Harness")
-        lines.append(_DIVIDER)
-        lines.append("harness! {")
-        lines.append("    state: {")
-        lines.append("        // State fields for test_vectors/*.json")
-        lines.append("    },")
-        lines.append("")
-        lines.append(f'    library: "{crate_name}",')
-        lines.append(f'    symbol: "{primary_fn.name}",')
-        lines.append("")
-        lines.append(f"    signature: {primary_sig},")
-        lines.append("")
-        lines.append("    fn run(&mut self) {")
-        lines.append("        // Execute candidate function via (*SYMBOL)(...):")
-        lines.append("        // Example: unsafe { (*SYMBOL)(...) };")
-        if aux_funcs:
-            sample_aux = aux_funcs[0].name
-            lines.append(f"        // Auxiliary call: {sample_aux}_fn()(...);")
-        lines.append("    }")
-        lines.append("}")
+        aux_call = (
+            f"        // Auxiliary call: {aux_funcs[0].name}_fn()(...);\n"
+            if aux_funcs
+            else ""
+        )
+        lines.append(f"""\
+{_DIVIDER}
+// Primary Candidate Harness
+{_DIVIDER}
+harness! {{
+    state: {{
+        // State fields for test_vectors/*.json
+    }},
+
+    library: "{crate_name}",
+    symbol: "{primary_fn.name}",
+
+    signature: {primary_sig},
+
+    fn run(&mut self) {{
+        // Execute candidate function via (*SYMBOL)(...):
+        // Example: unsafe {{ (*SYMBOL)(...) }};
+{aux_call}        todo!("Harness run() not yet implemented");
+    }}
+}}""")
         lines.append("")
 
         return "\n".join(lines)

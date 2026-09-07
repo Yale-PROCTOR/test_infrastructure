@@ -649,3 +649,64 @@ def test_generate_runner_main_rs_with_provided_skeleton(tmp_path: Path) -> None:
     assert 'library: "in_memory_crate",' in generated
     assert 'symbol: "custom_api",' in generated
     assert 'signature: unsafe extern "C" fn(x: i32) -> i32,' in generated
+
+
+def test_generate_runner_main_rs_contains_todo_macro(tmp_path: Path) -> None:
+    preparer = Cando2Preparer(tmp_path)
+    # 1. With fallback / no skeleton
+    generated_fallback = preparer.generate_runner_main_rs(skeleton=None)
+    assert 'todo!("Harness run() not yet implemented");' in generated_fallback
+
+    # 2. With provided skeleton
+    from test_infrastructure.core.skeleton import (
+        CrateMetadata,
+        ExportedFunction,
+        ProjectSkeleton,
+    )
+
+    custom_skeleton = ProjectSkeleton(
+        metadata=CrateMetadata(name="test_lib", version="0.1.0"),
+        functions=[
+            ExportedFunction(
+                name="entry_fn",
+                signature='pub unsafe extern "C" fn entry_fn()',
+                file_path="src/lib.rs",
+                start_line=1,
+                end_line=2,
+                is_c_ffi=True,
+                is_public=True,
+            )
+        ],
+    )
+    generated_skeleton = preparer.generate_runner_main_rs(skeleton=custom_skeleton)
+    assert 'todo!("Harness run() not yet implemented");' in generated_skeleton
+
+
+def test_runner_template_file_contains_todo_macro() -> None:
+    from test_infrastructure.cando2.preparer import RUNNER_MAIN_RS_TEMPLATE
+
+    assert RUNNER_MAIN_RS_TEMPLATE.is_file()
+    content = RUNNER_MAIN_RS_TEMPLATE.read_text(encoding="utf-8")
+    assert 'todo!("Harness run() not yet implemented");' in content
+
+
+def test_vector_bin_template_contains_nonempty_placeholder() -> None:
+    import json
+
+    from test_infrastructure.cando2.preparer import VECTOR_BIN_TEMPLATE
+
+    assert VECTOR_BIN_TEMPLATE.is_file()
+    data = json.loads(VECTOR_BIN_TEMPLATE.read_text(encoding="utf-8"))
+    pattern = data.get("stdout", {}).get("pattern")
+    assert pattern == "TODO_EXPECTED_OUTPUT"
+
+
+def test_scaffold_test_vectors_bin_writes_non_passing_starter(tmp_path: Path) -> None:
+    import json
+
+    preparer = Cando2Preparer(tmp_path)
+    vectors_dir = preparer.scaffold_test_vectors(kind="bin")
+    vector_file = vectors_dir / "1.json"
+    assert vector_file.is_file()
+    data = json.loads(vector_file.read_text(encoding="utf-8"))
+    assert data.get("stdout", {}).get("pattern") == "TODO_EXPECTED_OUTPUT"
