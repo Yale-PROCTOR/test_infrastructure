@@ -167,6 +167,7 @@ class ConvergenceLoop:
             eval_result=eval_result,
             last_passed_eval=last_passed_eval,
             last_passing_checkpoint=last_passing_checkpoint,
+            checkpoint_before_attempts=checkpoint_before_attempts,
             telemetry=telemetry,
             art_dir=art_dir,
         )
@@ -306,6 +307,7 @@ class ConvergenceLoop:
         eval_result: EvaluationResult,
         last_passed_eval: EvaluationResult | None,
         last_passing_checkpoint: str,
+        checkpoint_before_attempts: str,
         telemetry: TelemetryCollector,
         art_dir: Path | None,
     ) -> TestGenRunResult:
@@ -322,22 +324,40 @@ class ConvergenceLoop:
                 workspace_dir, last_passing_checkpoint
             )
 
+        # Check 1: Tests must exist and pass
+        tests_pass = effective_eval.passed and effective_eval.tests_count > 0
+
+        # Check 2: Zero-work gate (agent produced no changes and no positive coverage)
+        has_changes = bool(
+            WorkspaceManager.get_diff(workspace_dir, checkpoint_before_attempts).strip()
+        )
+        zero_work = (
+            self.config.attempts > 0
+            and not has_changes
+            and (
+                effective_eval.coverage_percent is None
+                or effective_eval.coverage_percent <= 0.0
+            )
+        )
+
+        # Check 3: 0.0% coverage floor
+        zero_coverage = (
+            effective_eval.coverage_percent is not None
+            and effective_eval.coverage_percent <= 0.0
+        )
+
         final_cov_str = (
             f"{effective_eval.coverage_summary['lines']['percent']:.1f}%"
             if effective_eval.coverage_summary
-            else "N/A"
-        )
-        all_passed = effective_eval.passed and effective_eval.tests_count > 0
-
-        if all_passed:
-            logger.info(
-                "All %d test(s) passed across %d attempts (line coverage: %s). "
-                "Completed with success.",
-                effective_eval.tests_count,
-                self.config.attempts,
-                final_cov_str,
+            else (
+                f"{effective_eval.coverage_percent:.1f}%"
+                if effective_eval.coverage_percent is not None
+                else "N/A"
             )
-        else:
+        )
+
+        if not tests_pass:
+            success = False
             logger.error(
                 "Exhausted all %d attempts without a valid passing test suite. "
                 "Failures: %d, Errors: %d, Compiler Errors: %d",
@@ -346,9 +366,45 @@ class ConvergenceLoop:
                 effective_eval.errors_count,
                 len(effective_eval.compiler_errors),
             )
+        elif zero_work:
+            success = False
+            logger.warning(
+                "Exhausted all %d attempts: Agent produced no changes from "
+                "initial scaffold; failing run.",
+                self.config.attempts,
+            )
+        elif zero_coverage:
+            success = False
+            logger.warning(
+                "Exhausted all %d attempts: Test suite achieved 0.0%% coverage; "
+                "failing run.",
+                self.config.attempts,
+            )
+        else:
+            success = True
+            if self.config.min_coverage is not None and (
+                effective_eval.coverage_percent is None
+                or effective_eval.coverage_percent < self.config.min_coverage
+            ):
+                logger.info(
+                    "Exhausted all %d attempts: All %d test(s) pass. "
+                    "Accepting partial coverage (%s < %.1f%%) as soft success.",
+                    self.config.attempts,
+                    effective_eval.tests_count,
+                    final_cov_str,
+                    self.config.min_coverage,
+                )
+            else:
+                logger.info(
+                    "All %d test(s) passed across %d attempts (line coverage: %s). "
+                    "Completed with success.",
+                    effective_eval.tests_count,
+                    self.config.attempts,
+                    final_cov_str,
+                )
 
         return self._finalize_run(
-            success=all_passed,
+            success=success,
             iterations=self.config.attempts,
             eval_result=effective_eval,
             telemetry=telemetry,

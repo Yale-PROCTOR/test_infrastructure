@@ -401,3 +401,82 @@ def test_run_summary_schema_fields() -> None:
         "evaluation",
         "telemetry",
     }
+
+
+def test_exhaustion_fails_when_agent_makes_zero_work(tmp_path: Path) -> None:
+    eval_fail = EvaluationResult(passed=False, tests_count=0, failures_count=1)
+    eval_pass_no_cov = EvaluationResult(
+        passed=True, tests_count=1, successes_count=1, coverage_percent=None
+    )
+    strategy = MockStrategy([eval_fail, eval_pass_no_cov])
+    # Agent performs no modifications to workspace
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=80.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is False
+
+
+def test_exhaustion_fails_when_coverage_is_zero(tmp_path: Path) -> None:
+    eval_zero_cov = EvaluationResult(
+        passed=True, tests_count=1, successes_count=1, coverage_percent=0.0
+    )
+    strategy = MockStrategy([eval_zero_cov])
+
+    def modify(ws: Path, prompt: str) -> None:
+        (ws / "tests.rs").write_text("// dummy test", encoding="utf-8")
+
+    agent = FakeAgentBinary(action=modify)
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=50.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is False
+
+
+def test_exhaustion_soft_success_with_subthreshold_coverage(
+    tmp_path: Path,
+) -> None:
+    eval_partial = EvaluationResult(
+        passed=True, tests_count=3, successes_count=3, coverage_percent=45.0
+    )
+    strategy = MockStrategy([eval_partial])
+
+    def modify(ws: Path, prompt: str) -> None:
+        (ws / "tests.rs").write_text("// good tests", encoding="utf-8")
+
+    agent = FakeAgentBinary(action=modify)
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=80.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+
+
+def test_exhaustion_soft_success_without_coverage_configured(
+    tmp_path: Path,
+) -> None:
+    eval_pass_no_cov = EvaluationResult(
+        passed=True, tests_count=3, successes_count=3, coverage_percent=None
+    )
+    eval_fail = EvaluationResult(passed=False, tests_count=0, failures_count=1)
+    strategy = MockStrategy([eval_fail, eval_pass_no_cov])
+
+    def modify(ws: Path, prompt: str) -> None:
+        (ws / "tests.rs").write_text("// good tests", encoding="utf-8")
+
+    agent = FakeAgentBinary(action=modify)
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=None),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
