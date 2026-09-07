@@ -8,7 +8,9 @@ from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig
 from test_infrastructure.core.protocols import TestGenStrategy
-from test_infrastructure.core.telemetry import AttemptTelemetry, TelemetryCollector
+from test_infrastructure.core.telemetry import (
+    RunSummary,
+)
 
 
 class MockStrategy(TestGenStrategy):
@@ -309,10 +311,12 @@ def test_convergence_loop_telemetry_and_efficiency_summary(
 
     summary_bytes = (artifacts_dir / "summary.json").read_text(encoding="utf-8")
     summary_data = json.loads(summary_bytes)
-    assert "efficiency" in summary_data
-    assert summary_data["efficiency"]["first_attempt_converged"] is True
-    assert summary_data["tests_count"] == 10
-    assert summary_data["coverage_percent"] == 95.0
+    assert summary_data["success"] is True
+    assert summary_data["strategy"] == "mock"
+    assert summary_data["iterations"] == 1
+    assert summary_data["evaluation"]["tests_count"] == 10
+    assert summary_data["evaluation"]["coverage_percent"] == 95.0
+    assert summary_data["telemetry"]["efficiency"]["first_attempt_converged"] is True
 
 
 def test_convergence_loop_zero_attempts_baseline(tmp_path: Path) -> None:
@@ -341,6 +345,12 @@ def test_convergence_loop_zero_attempts_baseline(tmp_path: Path) -> None:
     assert len(agent.invocations) == 0
     assert strategy.setup_called is True
     assert (artifacts_dir / "summary.json").exists()
+    summary_data = json.loads(
+        (artifacts_dir / "summary.json").read_text(encoding="utf-8")
+    )
+    assert summary_data["success"] is True
+    assert summary_data["iterations"] == 0
+    assert summary_data["evaluation"]["tests_count"] == 5
 
 
 def test_summary_json_preserves_success_when_agent_process_fails(
@@ -377,32 +387,17 @@ def test_summary_json_preserves_success_when_agent_process_fails(
     # Crucial assertions:
     # 1. Top-level 'success' reflects test generation success (True)
     assert summary_data["success"] is True
-    # 2. Agent telemetry has its own isolated key 'agent_process_success' (False)
-    assert summary_data["agent_process_success"] is False
+    # 2. Agent telemetry has its own isolated key inside telemetry.cumulative (False)
+    assert summary_data["telemetry"]["cumulative"]["agent_process_success"] is False
 
 
-def test_summary_keys_and_telemetry_metrics_are_disjoint() -> None:
-    """Ensure telemetry metrics and top-level summary keys are strictly disjoint."""
-    collector = TelemetryCollector()
-    collector.record_attempt(AttemptTelemetry())
-    eval_result = EvaluationResult(passed=True, tests_count=1, successes_count=1)
-    telemetry_metrics = collector.finalize(
-        eval_result, success=True, iterations=1
-    ).to_dict()
-
-    summary_top_level_keys = {
+def test_run_summary_schema_fields() -> None:
+    """Ensure RunSummary schema cleanly separates run, evaluation, and telemetry."""
+    fields = set(RunSummary.model_fields.keys())
+    assert fields == {
         "success",
         "strategy",
         "iterations",
-        "passed",
-        "tests_count",
-        "successes_count",
-        "failures_count",
-        "errors_count",
-        "coverage_percent",
+        "evaluation",
+        "telemetry",
     }
-
-    assert summary_top_level_keys.isdisjoint(telemetry_metrics.keys()), (
-        f"Key collision between telemetry metrics and core summary keys: "
-        f"{summary_top_level_keys & set(telemetry_metrics.keys())}"
-    )

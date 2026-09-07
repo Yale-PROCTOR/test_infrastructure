@@ -3,6 +3,7 @@ from __future__ import annotations
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.telemetry import (
     AttemptTelemetry,
+    RunSummary,
     TelemetryCollector,
 )
 
@@ -136,3 +137,38 @@ def test_telemetry_agent_process_success_isolation() -> None:
     assert "agent_process_success" in d
     assert d["agent_process_success"] is False
     assert "success" not in d
+
+
+def test_run_summary_serialization_roundtrip() -> None:
+    eval_result = EvaluationResult(
+        passed=True,
+        tests_count=5,
+        successes_count=5,
+        coverage_percent=80.0,
+    )
+    collector = TelemetryCollector()
+    collector.record_attempt(
+        AttemptTelemetry(agent_process_success=True, total_tokens=500)
+    )
+    session = collector.finalize(eval_result, success=True, iterations=1)
+
+    summary = RunSummary(
+        success=True,
+        strategy="cando2",
+        iterations=1,
+        evaluation=eval_result,
+        telemetry=session,
+    )
+
+    json_str = summary.model_dump_json(indent=2)
+    loaded = RunSummary.model_validate_json(json_str)
+
+    assert loaded.success is True
+    assert loaded.strategy == "cando2"
+    assert loaded.iterations == 1
+    assert loaded.evaluation.tests_count == 5
+    assert loaded.evaluation.coverage_percent == 80.0
+    assert loaded.telemetry is not None
+    assert loaded.telemetry.cumulative.total_tokens == 500
+    assert loaded.telemetry.cumulative.agent_process_success is True
+    assert loaded.telemetry.efficiency.first_attempt_converged is True

@@ -68,6 +68,19 @@ class SessionTelemetry(BaseModel):
         return data
 
 
+class RunSummary(BaseModel):
+    """Structured summary of a test generation run serialized to summary.json."""
+
+    model_config = ConfigDict(frozen=True)
+    __test__ = False
+
+    success: bool
+    strategy: str
+    iterations: int
+    evaluation: EvaluationResult
+    telemetry: SessionTelemetry | None = None
+
+
 class TelemetryCollector:
     """Collects and computes multi-attempt session telemetry and efficiency rates."""
 

@@ -12,7 +12,11 @@ from test_infrastructure.core.models import (
     TestGenRunResult,
 )
 from test_infrastructure.core.protocols import TestGenStrategy
-from test_infrastructure.core.telemetry import TelemetryCollector
+from test_infrastructure.core.telemetry import (
+    RunSummary,
+    SessionTelemetry,
+    TelemetryCollector,
+)
 from test_infrastructure.core.workspace import WorkspaceManager, redirect_streams
 
 logger = logging.getLogger(__name__)
@@ -381,9 +385,8 @@ class ConvergenceLoop:
         if art_dir:
             self._record_final_summary(
                 artifacts_dir=art_dir,
-                success=success,
-                iterations=iterations,
                 final_result=run_res,
+                telemetry=session_telemetry,
             )
         return run_res
 
@@ -411,9 +414,8 @@ class ConvergenceLoop:
     def _record_final_summary(
         self,
         artifacts_dir: Path,
-        success: bool,
-        iterations: int,
         final_result: TestGenRunResult,
+        telemetry: SessionTelemetry | None = None,
     ) -> None:
         try:
             artifacts_dir.mkdir(parents=True, exist_ok=True)
@@ -425,20 +427,16 @@ class ConvergenceLoop:
                     encoding="utf-8",
                 )
 
-            summary = {
-                **final_result.metrics,
-                "success": success,
-                "strategy": self.strategy.name,
-                "iterations": iterations,
-                "passed": final_result.final_evaluation.passed,
-                "tests_count": final_result.final_evaluation.tests_count,
-                "successes_count": final_result.final_evaluation.successes_count,
-                "failures_count": final_result.final_evaluation.failures_count,
-                "errors_count": final_result.final_evaluation.errors_count,
-                "coverage_percent": final_result.final_evaluation.coverage_percent,
-            }
+            summary = RunSummary(
+                success=final_result.success,
+                strategy=self.strategy.name,
+                iterations=final_result.iterations,
+                evaluation=final_result.final_evaluation,
+                telemetry=telemetry,
+            )
             (artifacts_dir / "summary.json").write_text(
-                json.dumps(summary, indent=2), encoding="utf-8"
+                summary.model_dump_json(indent=2),
+                encoding="utf-8",
             )
         except Exception as e:
             logger.warning("Failed to write final summary to %s: %s", artifacts_dir, e)
