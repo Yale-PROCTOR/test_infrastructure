@@ -7,8 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from test_infrastructure.core.models import EvaluationResult
 
 
-class AttemptTelemetry(BaseModel):
-    """Telemetry data collected from a single agent execution attempt."""
+class ExecutionTelemetry(BaseModel):
+    """Quantitative resource and activity metrics of agent execution."""
 
     model_config = ConfigDict(frozen=True)
     __test__ = False
@@ -30,6 +30,11 @@ class AttemptTelemetry(BaseModel):
     llm_time_s: float = 0.0
     files_modified: list[str] = Field(default_factory=list)
     duration_s: float = 0.0
+
+
+class AttemptTelemetry(ExecutionTelemetry):
+    """Telemetry data collected from a single agent execution attempt."""
+
     agent_process_success: bool = True
     error_message: str = ""
 
@@ -57,7 +62,7 @@ class SessionTelemetry(BaseModel):
     model_config = ConfigDict(frozen=True)
     __test__ = False
 
-    cumulative: AttemptTelemetry
+    cumulative: ExecutionTelemetry
     efficiency: EfficiencyMetrics
     attempts: list[AttemptTelemetry] = Field(default_factory=list)
 
@@ -95,7 +100,7 @@ class TelemetryCollector:
         """Record telemetry from an individual attempt."""
         self._attempts.append(attempt_telemetry)
 
-    def compute_cumulative(self) -> AttemptTelemetry:
+    def compute_cumulative(self) -> ExecutionTelemetry:
         """Aggregate all recorded attempts into a single cumulative telemetry record."""
         total_tokens = sum(a.total_tokens for a in self._attempts)
         input_tokens = sum(a.input_tokens for a in self._attempts)
@@ -122,7 +127,7 @@ class TelemetryCollector:
         for a in self._attempts:
             all_files.update(a.files_modified)
 
-        return AttemptTelemetry(
+        return ExecutionTelemetry(
             total_tokens=total_tokens,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
@@ -140,11 +145,6 @@ class TelemetryCollector:
             llm_time_s=llm_time,
             files_modified=sorted(all_files),
             duration_s=duration,
-            agent_process_success=(
-                all(a.agent_process_success for a in self._attempts)
-                if self._attempts
-                else True
-            ),
         )
 
     def compute_efficiency(

@@ -132,11 +132,44 @@ def test_telemetry_agent_process_success_isolation() -> None:
     eval_result = EvaluationResult(passed=True, tests_count=5, successes_count=5)
     session = collector.finalize(eval_result, success=True, iterations=2)
 
-    assert session.cumulative.agent_process_success is False
+    # Attempt-level telemetry captures individual process outcomes
+    assert session.attempts[0].agent_process_success is True
+    assert session.attempts[1].agent_process_success is False
+
+    # Cumulative telemetry aggregates resources and omits attempt-level process flags
+    assert not hasattr(session.cumulative, "agent_process_success")
     d = session.to_dict()
-    assert "agent_process_success" in d
-    assert d["agent_process_success"] is False
+    assert "agent_process_success" not in d
     assert "success" not in d
+
+
+def test_telemetry_cumulative_aggregates_resources() -> None:
+    collector = TelemetryCollector()
+    att1 = AttemptTelemetry(
+        total_tokens=100,
+        tool_calls_count=5,
+        duration_s=10.0,
+        agent_process_success=False,
+        error_message="Timeout after 10s",
+    )
+    att2 = AttemptTelemetry(
+        total_tokens=250,
+        tool_calls_count=10,
+        duration_s=20.0,
+        agent_process_success=True,
+    )
+    collector.record_attempt(att1)
+    collector.record_attempt(att2)
+
+    eval_result = EvaluationResult(passed=True, tests_count=5, successes_count=5)
+    session = collector.finalize(eval_result, success=True, iterations=2)
+
+    assert session.cumulative.total_tokens == 350
+    assert session.cumulative.tool_calls_count == 15
+    assert session.cumulative.duration_s == 30.0
+    assert session.attempts[0].agent_process_success is False
+    assert session.attempts[0].error_message == "Timeout after 10s"
+    assert session.attempts[1].agent_process_success is True
 
 
 def test_run_summary_serialization_roundtrip() -> None:
@@ -170,5 +203,5 @@ def test_run_summary_serialization_roundtrip() -> None:
     assert loaded.evaluation.coverage_percent == 80.0
     assert loaded.telemetry is not None
     assert loaded.telemetry.cumulative.total_tokens == 500
-    assert loaded.telemetry.cumulative.agent_process_success is True
+    assert loaded.telemetry.attempts[0].agent_process_success is True
     assert loaded.telemetry.efficiency.first_attempt_converged is True

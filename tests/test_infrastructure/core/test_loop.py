@@ -387,8 +387,9 @@ def test_summary_json_preserves_success_when_agent_process_fails(
     # Crucial assertions:
     # 1. Top-level 'success' reflects test generation success (True)
     assert summary_data["success"] is True
-    # 2. Agent telemetry has its own isolated key inside telemetry.cumulative (False)
-    assert summary_data["telemetry"]["cumulative"]["agent_process_success"] is False
+    # 2. Agent process failure is isolated to attempt telemetry, not cumulative
+    assert summary_data["telemetry"]["attempts"][0]["agent_process_success"] is False
+    assert "agent_process_success" not in summary_data["telemetry"]["cumulative"]
 
 
 def test_run_summary_schema_fields() -> None:
