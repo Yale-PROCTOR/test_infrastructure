@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Literal, override
 
 from test_infrastructure.cando2.models import DEFAULT_RUNNER_TOOLCHAIN
-from test_infrastructure.cando2.preparer import Cando2Preparer, detect_project_kind
+from test_infrastructure.cando2.preparer import (
+    Cando2Layout,
+    Cando2Preparer,
+    detect_project_kind,
+)
 from test_infrastructure.cando2.prompts import build_cando2_prompt
 from test_infrastructure.cando2.runner import Cando2Runner
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
@@ -12,8 +17,58 @@ from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.protocols import TestGenStrategy
 
 
+def is_meaningful_test_vector(data: dict[str, Any]) -> bool:
+    """Checks if a test vector JSON payload contains inputs or assertions."""
+    if not isinstance(data, dict) or not data:
+        return False
+
+    # 1. Library harness: non-empty input state or output assertions
+    if "lib_state_in" in data or "lib_state_out" in data:
+        return bool(data.get("lib_state_in")) or bool(data.get("lib_state_out"))
+
+    # 2. Binary harness: non-empty CLI args, stdin, or output assertions
+    if any(k in data for k in ("argv", "stdin", "stdout", "stderr", "rc")):
+        if data.get("argv") or data.get("stdin"):
+            return True
+        for channel in ("stdout", "stderr"):
+            val = data.get(channel)
+            pattern = val.get("pattern") if isinstance(val, dict) else val
+            if pattern and not str(pattern).upper().startswith(("TODO", "FIXME")):
+                return True
+        return False
+
+    # 3. Fallback for custom schemas: non-empty payload outside metadata
+    metadata_keys = {"comment", "description", "name", "rc"}
+    return any(bool(v) for k, v in data.items() if k not in metadata_keys)
+
+
+def has_meaningful_test_vectors(project_dir: Path) -> bool:
+    """Returns True if project_dir contains at least one non-placeholder test vector."""
+    layout = Cando2Layout(project_dir)
+    test_vectors_dir = layout.find_test_vectors_dir()
+    if test_vectors_dir is None or not test_vectors_dir.exists():
+        # If no vector directory exists, don't fail (e.g. mocked unit tests)
+        return True
+
+    vector_files = sorted(test_vectors_dir.rglob("*.json"))
+    if not vector_files:
+        return False
+
+    for vec_file in vector_files:
+        try:
+            data = json.loads(vec_file.read_text(encoding="utf-8"))
+            if is_meaningful_test_vector(data):
+                return True
+        except Exception:
+            continue
+
+    return False
+
+
 class Cando2Strategy(TestGenStrategy):
     """Strategy implementing test execution and synthesis via cando2 harnesses."""
+
+    _last_project_dir: Path | None = None
 
     def __init__(
         self,
@@ -36,6 +91,7 @@ class Cando2Strategy(TestGenStrategy):
         self._bin_override = bin_override
         self._lib_override = lib_override
         self._vector_timeout_s = vector_timeout_s
+        self._last_project_dir = None
 
     @property
     @override
@@ -92,6 +148,7 @@ class Cando2Strategy(TestGenStrategy):
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
     ) -> None:
+        self._last_project_dir = project_dir
         preparer = Cando2Preparer(
             project_dir,
             cando2_path=self._cando2_path,
@@ -114,6 +171,7 @@ class Cando2Strategy(TestGenStrategy):
         timeout_s: float,
         collect_coverage: bool = False,
     ) -> EvaluationResult:
+        self._last_project_dir = project_dir
         run_res = self._runner.run_tests(
             project_dir,
             timeout_s=timeout_s,
@@ -123,6 +181,18 @@ class Cando2Strategy(TestGenStrategy):
             lib_override=self._lib_override,
         )
 
+        summary = run_res.format_readable()
+        if not has_meaningful_test_vectors(project_dir):
+            summary += (
+                "\n\n[WARNING: Test Vector Quality Gate Failed]\n"
+                "All test vectors in test_vectors/ are empty or unmodified "
+                "placeholders.\n"
+                "Convergence requires at least one parameterized test vector with "
+                "non-empty input/output state.\n"
+                "Do NOT write monolithic unit tests in fn run(). Parameterize tests "
+                "across test vectors."
+            )
+
         return EvaluationResult(
             passed=run_res.ok,
             tests_count=run_res.tests,
@@ -130,7 +200,7 @@ class Cando2Strategy(TestGenStrategy):
             failures_count=run_res.failures,
             errors_count=run_res.errors,
             skipped_count=run_res.skipped,
-            summary=run_res.format_readable(),
+            summary=summary,
             compiler_errors=run_res.compiler_errors,
             execution_error=run_res.execution_error,
             failing_testcases=[tc.model_dump() for tc in run_res.incorrect_testcases],
@@ -158,19 +228,25 @@ class Cando2Strategy(TestGenStrategy):
         self,
         evaluation: EvaluationResult,
         min_coverage: float | None = None,
+        project_dir: Path | None = None,
     ) -> bool:
         if not (evaluation.passed and evaluation.tests_count > 0):
             return False
+        if min_coverage is not None and (
+            evaluation.coverage_percent is None
+            or evaluation.coverage_percent < min_coverage
+        ):
+            return False
+
+        target_dir = project_dir or self._last_project_dir
         return not (
-            min_coverage is not None
-            and (
-                evaluation.coverage_percent is None
-                or evaluation.coverage_percent < min_coverage
-            )
+            target_dir is not None and not has_meaningful_test_vectors(target_dir)
         )
 
     @override
     def teardown(self, project_dir: Path) -> None:
+        if self._last_project_dir == project_dir:
+            self._last_project_dir = None
         preparer = Cando2Preparer(project_dir, cando2_path=self._cando2_path)
         preparer.teardown()
         remove_manifest(project_dir)

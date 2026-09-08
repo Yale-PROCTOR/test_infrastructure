@@ -43,6 +43,8 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "./runner/README.md" in prompt
     assert 'library: "<crate_name_from_cargo_toml>"' in prompt
     assert "lib_fn!" in prompt
+    assert "Do NOT write monolithic unit tests" in prompt
+    assert "Quality Gate" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:

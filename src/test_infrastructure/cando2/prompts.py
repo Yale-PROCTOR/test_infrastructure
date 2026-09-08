@@ -66,6 +66,7 @@ def _build_instructions(kind: str) -> str:
      - Invoke the candidate function pointer via `(*SYMBOL)(...)`.
      - Pass slice pointers with `util::vec_as_ptr(&self.buf)` for `*const T` or `util::vec_as_mut_ptr(&mut self.buf)` for `*mut T`.
      - Store output/return value: `self.returns = unsafe { (*SYMBOL)(...) };`.
+     - **CRITICAL**: Do NOT write monolithic unit tests or inlined test suites inside `fn run()`. The runner must remain a generic harness that drives tests parameterized by JSON vectors in `test_vectors/`.
 2. **Library & Symbol Configuration**:
    - By default, `cando2` looks for a library and symbol matching the directory name.
    - If the crate name in `Cargo.toml` (`[package] name` or `[lib] name`) differs from the directory name, or if the library has no single function sharing the crate name, you **MUST** specify:
@@ -78,9 +79,11 @@ def _build_instructions(kind: str) -> str:
      type InitFn = unsafe extern "C" fn(u32) -> *mut c_void;
      lib_fn! { name: my_init, library: LIBRARY, symbol: b"my_init", signature: InitFn }
      ```
-3. **Test Vectors (`test_vectors/*.json`)**:
+3. **Test Vectors (`test_vectors/*.json`) & Quality Gate**:
    - Each vector JSON must contain `lib_state_in` (inputs) and `lib_state_out` (expected final state and `returns`).
-   - `lib_state_out` can be left empty (`{}`) if return values or state invariants are verified directly within `run()`.
+   - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...) covering edge cases, different input ranges, and error handling.
+   - **Quality Gate**: Leaving all test vectors as empty `{}` or default `{"lib_state_in": {}, "lib_state_out": {}}` placeholders will **FAIL** convergence verification even if tests pass.
+   - If return values or state invariants are asserted directly in `run()`, `lib_state_in` MUST still contain the parameterized input arguments and data driving the test.
 """
     return """## Binary Testing with cando2 (`test_vectors/*.json`):
 1. **Vector Structure**:

@@ -44,6 +44,14 @@ harness! {
     signature: unsafe extern "C" fn() -> (),
 
     // 4. Invocation & Result Collection
+    //
+    // IMPORTANT ARCHITECTURAL RULE:
+    // This harness is a generic driver executed once for each vector in test_vectors/*.json.
+    // Do NOT write monolithic, hard-coded unit tests inside fn run().
+    // Instead:
+    // 1. Declare state fields matching inputs (lib_state_in) and outputs (lib_state_out).
+    // 2. In run(), unpack state fields, invoke candidate functions, and write results to state.
+    // 3. Parameterize tests across multiple JSON files in test_vectors/ (e.g. 1.json, 2.json).
     fn run(&mut self) {
         // Call the candidate function via global (*SYMBOL) pointer:
         // Examples:

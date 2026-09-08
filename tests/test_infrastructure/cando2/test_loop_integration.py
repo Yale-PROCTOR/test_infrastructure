@@ -233,8 +233,12 @@ def test_cando2_min_coverage_threshold_loop(tmp_path: Path, monkeypatch) -> None
     monkeypatch.setattr(Cando2Strategy, "evaluate", mock_evaluate)
 
     def agent_add_vectors(ws: Path, prompt: str) -> None:
-        (ws / "test_vectors" / "2.json").write_text("{}", encoding="utf-8")
-        (ws / "test_vectors" / "3.json").write_text("{}", encoding="utf-8")
+        (ws / "test_vectors" / "2.json").write_text(
+            '{"lib_state_in": {"x": 1}}', encoding="utf-8"
+        )
+        (ws / "test_vectors" / "3.json").write_text(
+            '{"lib_state_in": {"x": 2}}', encoding="utf-8"
+        )
 
     agent = FakeAgentBinary(action=agent_add_vectors)
     strategy = Cando2Strategy()

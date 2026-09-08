@@ -142,7 +142,9 @@ Each test vector JSON in `test_vectors/` defines inputs and expected outputs for
 }
 ```
 
-> **Tip**: `lib_state_out` compares fields after `run()` completes. If you perform assertions directly inside `run()` (or if state contains non-deterministic pointers), `lib_state_out` can be left empty (`{}`) to skip post-execution state equality checks.
+> **CRITICAL**: Do NOT leave test vectors as empty `{}` or default `{"lib_state_in": {}, "lib_state_out": {}}` placeholders while embedding hardcoded tests inside `fn run()`. Test generation convergence requires non-empty parameterized test vectors in `test_vectors/*.json`.
+>
+> `lib_state_out` compares fields after `run()` completes. If you perform custom assertions directly inside `run()` (or if state contains non-deterministic pointers), `lib_state_in` must still specify the input parameters, while `lib_state_out` can be empty (`{}`) to skip automated post-execution state equality checks.
 
 ---
 

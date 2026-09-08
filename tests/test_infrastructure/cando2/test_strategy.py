@@ -140,3 +140,79 @@ def test_cando2_strategy_passes_vector_timeout(tmp_path: Path, monkeypatch) -> N
 
     assert captured_kwargs.get("vector_timeout_s") == 42.0
     assert captured_kwargs.get("timeout_s") == 300.0
+
+
+def test_is_meaningful_test_vector() -> None:
+    from test_infrastructure.cando2.strategy import is_meaningful_test_vector
+
+    assert is_meaningful_test_vector({}) is False
+    assert is_meaningful_test_vector({"lib_state_in": {}, "lib_state_out": {}}) is False
+    assert (
+        is_meaningful_test_vector(
+            {"lib_state_in": {}, "lib_state_out": {}, "comment": "dummy"}
+        )
+        is False
+    )
+    assert (
+        is_meaningful_test_vector({"lib_state_in": {"x": 10}, "lib_state_out": {}})
+        is True
+    )
+    assert (
+        is_meaningful_test_vector({"lib_state_in": {}, "lib_state_out": {"returns": 0}})
+        is True
+    )
+    assert (
+        is_meaningful_test_vector(
+            {
+                "argv": [],
+                "stdin": "",
+                "rc": 0,
+                "stdout": {"pattern": "TODO_EXPECTED_OUTPUT"},
+            }
+        )
+        is False
+    )
+    assert (
+        is_meaningful_test_vector({"argv": ["-v"], "stdout": {"pattern": "1.0"}})
+        is True
+    )
+    assert is_meaningful_test_vector({"stdout": {"pattern": "hello"}}) is True
+
+
+def test_cando2_strategy_is_converged_vector_quality_gate(tmp_path: Path) -> None:
+    vec_dir = tmp_path / "test_vectors"
+    vec_dir.mkdir()
+    (vec_dir / "1.json").write_text(
+        '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+    )
+
+    strategy = Cando2Strategy()
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+
+    # Rejects placeholder vector
+    assert strategy.is_converged(eval_pass, project_dir=tmp_path) is False
+
+    # Accepts once meaningful vector is added
+    (vec_dir / "1.json").write_text(
+        '{"lib_state_in": {"size": 4}, "lib_state_out": {"returns": 4}}',
+        encoding="utf-8",
+    )
+    assert strategy.is_converged(eval_pass, project_dir=tmp_path) is True
+
+
+def test_cando2_strategy_evaluate_quality_warning(tmp_path: Path, monkeypatch) -> None:
+    vec_dir = tmp_path / "test_vectors"
+    vec_dir.mkdir()
+    (vec_dir / "1.json").write_text(
+        '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+    )
+
+    strategy = Cando2Strategy()
+    mock_run_result = Cando2RunResult(tests=1, successes=1)
+    monkeypatch.setattr(
+        strategy._runner, "run_tests", lambda *args, **kwargs: mock_run_result
+    )
+
+    eval_res = strategy.evaluate(tmp_path, timeout_s=10.0)
+    assert "[WARNING: Test Vector Quality Gate Failed]" in eval_res.summary
+    assert strategy.is_converged(eval_res) is False
