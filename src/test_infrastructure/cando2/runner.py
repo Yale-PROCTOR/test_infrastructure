@@ -24,6 +24,7 @@ from test_infrastructure.cando2.preparer import (
     get_local_cando2_path,
 )
 from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
+from test_infrastructure.core.process import run_process_isolated
 
 logger = logging.getLogger(__name__)
 
@@ -133,13 +134,13 @@ class Cando2Runner:
             logger.debug("cargo-llvm-cov not found in PATH")
             return None
         try:
-            proc = subprocess.run(
+            proc = run_process_isolated(
                 ["cargo", "llvm-cov", "show-env", "--release", "--sh"],
                 cwd=cwd,
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=30.0,
+                timeout_s=30.0,
             )
             if proc.returncode != 0:
                 logger.debug(
@@ -175,7 +176,7 @@ class Cando2Runner:
         if shutil.which("cargo-llvm-cov") is None:
             return None
         try:
-            proc = subprocess.run(
+            proc = run_process_isolated(
                 [
                     "cargo",
                     "llvm-cov",
@@ -188,7 +189,7 @@ class Cando2Runner:
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=timeout_s,
+                timeout_s=timeout_s,
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 return parse_llvm_cov_json(proc.stdout)
@@ -226,23 +227,23 @@ class Cando2Runner:
             build_env.update(extra_env)
 
         try:
-            proc = subprocess.run(
+            proc = run_process_isolated(
                 cmd,
                 cwd=project_dir,
                 env=build_env,
                 check=False,
                 capture_output=True,
                 text=True,
-                timeout=timeout_s,
+                timeout_s=timeout_s,
             )
             compiler_errors = extract_compiler_errors(proc.stdout)
             if not compiler_errors and proc.returncode != 0:
                 compiler_errors = extract_compiler_errors(proc.stderr)
 
             if proc.returncode != 0:
-                err_msg = (
-                    proc.stderr.strip()
-                    or f"cargo build exited with code {proc.returncode}"
+                raw_err = proc.stderr.strip() if proc.stderr else ""
+                err_msg = str(
+                    raw_err or f"cargo build exited with code {proc.returncode}"
                 )
                 return False, compiler_errors, err_msg
 
@@ -273,14 +274,14 @@ class Cando2Runner:
             "--release",
         ]
         logger.debug("Building custom runner in %s", runner_dir)
-        proc = subprocess.run(
+        proc = run_process_isolated(
             cmd,
             cwd=runner_dir,
             env=runner_env,
             check=False,
             capture_output=True,
             text=True,
-            timeout=timeout_s,
+            timeout_s=timeout_s,
         )
         if proc.returncode != 0:
             raise RuntimeError(f"Custom runner build failed:\n{proc.stderr}")
@@ -317,14 +318,14 @@ class Cando2Runner:
             "cando_binrunner",
         ]
         logger.debug("Building cando_binrunner in %s", self.cando2_path)
-        proc = subprocess.run(
+        proc = run_process_isolated(
             cmd,
             cwd=self.cando2_path,
             env=runner_env,
             check=False,
             capture_output=True,
             text=True,
-            timeout=timeout_s,
+            timeout_s=timeout_s,
         )
         if proc.returncode != 0:
             raise RuntimeError(f"cando_binrunner build failed:\n{proc.stderr}")
@@ -531,12 +532,12 @@ class Cando2Runner:
                         if res_dir.exists():
                             setup_env["TEST_RESOURCES"] = str(res_dir)
                         with contextlib.suppress(Exception):
-                            subprocess.run(
+                            run_process_isolated(
                                 ["sh", str(setup_script)],
                                 env=setup_env,
                                 capture_output=True,
                                 text=True,
-                                timeout=60,
+                                timeout_s=60,
                                 check=False,
                             )
                         if wdf_path.exists():
@@ -567,14 +568,14 @@ class Cando2Runner:
                     ]
 
                     try:
-                        subprocess.run(
+                        run_process_isolated(
                             v_cmd,
                             cwd=working_dir,
                             env=run_env,
                             check=False,
                             capture_output=True,
                             text=True,
-                            timeout=per_vector_timeout + 15,
+                            timeout_s=per_vector_timeout + 15,
                         )
                         if report_path.exists():
                             v_rep = json.loads(report_path.read_text(encoding="utf-8"))
@@ -603,14 +604,14 @@ class Cando2Runner:
                     subcommand,
                 ]
                 try:
-                    proc = subprocess.run(
+                    proc = run_process_isolated(
                         cmd,
                         cwd=cwd,
                         env=run_env,
                         check=False,
                         capture_output=True,
                         text=True,
-                        timeout=overall_timeout,
+                        timeout_s=overall_timeout,
                     )
                 except subprocess.TimeoutExpired:
                     return self._create_all_error(

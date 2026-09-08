@@ -11,6 +11,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from test_infrastructure.core.process import run_process_isolated
 from test_infrastructure.core.telemetry import AttemptTelemetry
 
 logger = logging.getLogger(__name__)
@@ -79,14 +80,14 @@ def run_agent_subprocess(
     )
     start_time = time.monotonic()
     try:
-        res = subprocess.run(
+        res = run_process_isolated(
             cmd,
             cwd=workspace_dir,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            timeout=timeout_s,
+            timeout_s=timeout_s,
             check=False,
         )
         duration = time.monotonic() - start_time
