@@ -13,7 +13,10 @@ from typing import TYPE_CHECKING
 
 import tomlkit
 
-from test_infrastructure.cando2.models import Cando2ProjectKind
+from test_infrastructure.cando2.models import (
+    DEFAULT_RUNNER_TOOLCHAIN,
+    Cando2ProjectKind,
+)
 from test_infrastructure.core.workspace import WorkspaceManager
 
 if TYPE_CHECKING:
@@ -318,12 +321,14 @@ class Cando2Preparer:
         self,
         project_dir: Path,
         cando2_path: Path | None = None,
+        runner_toolchain: str = DEFAULT_RUNNER_TOOLCHAIN,
     ) -> None:
         self.project_dir = project_dir.resolve()
         self.layout = Cando2Layout(self.project_dir)
         self.cando2_path = (
             cando2_path.resolve() if cando2_path else get_local_cando2_path()
         )
+        self.runner_toolchain = runner_toolchain
 
     def setup(
         self,
@@ -652,6 +657,7 @@ harness! {{
         cargo_dest = runner_dir / "Cargo.toml"
         main_dest = src_dir / "main.rs"
         readme_dest = runner_dir / "README.md"
+        toolchain_dest = runner_dir / "rust-toolchain.toml"
 
         if overwrite or not cargo_dest.exists():
             cargo_dest.write_text(
@@ -667,6 +673,12 @@ harness! {{
         if (overwrite or not readme_dest.exists()) and RUNNER_README_TEMPLATE.exists():
             readme_dest.write_text(
                 RUNNER_README_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+
+        if overwrite or not toolchain_dest.exists():
+            toolchain_dest.write_text(
+                f'[toolchain]\nchannel = "{self.runner_toolchain}"\n',
+                encoding="utf-8",
             )
 
         return runner_dir
@@ -713,7 +725,14 @@ harness! {{
             shutil.copy2(assets_path, target_vectors / assets_path.name)
 
     def patch_runner_dependencies(self, runner_dir: Path) -> None:
-        """Patches Cargo.toml in runner_dir to ensure proper cando2 path."""
+        """Patches Cargo.toml and ensures pinned toolchain in runner_dir."""
+        toolchain_dest = runner_dir / "rust-toolchain.toml"
+        if not toolchain_dest.exists():
+            toolchain_dest.write_text(
+                f'[toolchain]\nchannel = "{self.runner_toolchain}"\n',
+                encoding="utf-8",
+            )
+
         for cargo_toml in runner_dir.rglob("Cargo.toml"):
             original_content = cargo_toml.read_text(encoding="utf-8")
             doc = tomlkit.parse(original_content)

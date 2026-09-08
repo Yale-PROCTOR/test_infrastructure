@@ -9,6 +9,8 @@ from test_infrastructure.core.coverage import CoverageSummary
 
 Cando2ProjectKind = Literal["bin", "lib"]
 
+DEFAULT_RUNNER_TOOLCHAIN: str = "1.94.1"
+
 
 class Cando2TestCaseFailure(BaseModel):
     model_config = ConfigDict(frozen=True)

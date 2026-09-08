@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import tomlkit
 
+from test_infrastructure.cando2.models import DEFAULT_RUNNER_TOOLCHAIN
 from test_infrastructure.cando2.preparer import (
     Cando2Layout,
     Cando2Preparer,
@@ -178,6 +179,10 @@ def test_preparer_stage_runner_and_teardown(tmp_path: Path) -> None:
     assert patched_toml["dependencies"]["cando2"]["path"] == str(
         get_local_cando2_path().resolve()
     )
+    assert (runner_dir / "rust-toolchain.toml").exists()
+    assert 'channel = "1.94.1"' in (runner_dir / "rust-toolchain.toml").read_text(
+        encoding="utf-8"
+    )
 
     # Teardown
     (project_dir / ".cando2_lib_report.json").write_text("{}", encoding="utf-8")
@@ -208,6 +213,10 @@ def test_preparer_greenfield_lib_scaffolding(tmp_path: Path) -> None:
     assert (runner_dir / "Cargo.toml").exists()
     assert (runner_dir / "src" / "main.rs").exists()
     assert (runner_dir / "README.md").exists()
+    assert (runner_dir / "rust-toolchain.toml").exists()
+    assert 'channel = "1.94.1"' in (runner_dir / "rust-toolchain.toml").read_text(
+        encoding="utf-8"
+    )
     assert "cando2 Library Test Harness Guide" in (runner_dir / "README.md").read_text(
         encoding="utf-8"
     )
@@ -710,3 +719,29 @@ def test_scaffold_test_vectors_bin_writes_non_passing_starter(tmp_path: Path) ->
     assert vector_file.is_file()
     data = json.loads(vector_file.read_text(encoding="utf-8"))
     assert data.get("stdout", {}).get("pattern") == "TODO_EXPECTED_OUTPUT"
+
+
+def test_preparer_scaffold_runner_pinned_toolchain(tmp_path: Path) -> None:
+    preparer = Cando2Preparer(tmp_path)
+    runner_dir = preparer.scaffold_runner()
+
+    toolchain_file = runner_dir / "rust-toolchain.toml"
+    assert toolchain_file.is_file()
+    assert (
+        toolchain_file.read_text(encoding="utf-8")
+        == f'[toolchain]\nchannel = "{DEFAULT_RUNNER_TOOLCHAIN}"\n'
+    )
+
+    # Do not overwrite if overwrite=False
+    toolchain_file.write_text(
+        '[toolchain]\nchannel = "custom-channel"\n', encoding="utf-8"
+    )
+    preparer.scaffold_runner(overwrite=False)
+    assert 'channel = "custom-channel"' in toolchain_file.read_text(encoding="utf-8")
+
+    # Overwrite if overwrite=True
+    preparer.scaffold_runner(overwrite=True)
+    assert (
+        toolchain_file.read_text(encoding="utf-8")
+        == f'[toolchain]\nchannel = "{DEFAULT_RUNNER_TOOLCHAIN}"\n'
+    )

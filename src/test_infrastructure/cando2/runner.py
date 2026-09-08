@@ -14,6 +14,7 @@ from typing import Any
 import tomlkit
 
 from test_infrastructure.cando2.models import (
+    DEFAULT_RUNNER_TOOLCHAIN,
     Cando2RunResult,
     Cando2TestCaseFailure,
 )
@@ -104,7 +105,7 @@ class Cando2Runner:
     def __init__(
         self,
         cando2_path: Path | None = None,
-        runner_toolchain: str | None = "1.94.1",
+        runner_toolchain: str = DEFAULT_RUNNER_TOOLCHAIN,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
         vector_timeout_s: float = 30.0,
@@ -123,8 +124,7 @@ class Cando2Runner:
         env = {
             k: v for k, v in os.environ.items() if not is_cargo_compiler_override(k, v)
         }
-        if self.runner_toolchain:
-            env["RUSTUP_TOOLCHAIN"] = self.runner_toolchain
+        env["RUSTUP_TOOLCHAIN"] = self.runner_toolchain
 
         shared_target = self.cando2_path.resolve() / "target"
         env["CARGO_TARGET_DIR"] = str(shared_target)
@@ -466,7 +466,11 @@ class Cando2Runner:
                         ),
                     )
 
-                preparer = Cando2Preparer(cwd, self.cando2_path)
+                preparer = Cando2Preparer(
+                    cwd,
+                    self.cando2_path,
+                    runner_toolchain=self.runner_toolchain,
+                )
                 preparer.patch_runner_dependencies(runner_dir)
                 runner_exe = self.build_custom_runner(runner_dir, timeout_s)
                 subcommand = "lib"

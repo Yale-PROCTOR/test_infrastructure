@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal, override
 
+from test_infrastructure.cando2.models import DEFAULT_RUNNER_TOOLCHAIN
 from test_infrastructure.cando2.preparer import Cando2Preparer, detect_project_kind
 from test_infrastructure.cando2.prompts import build_cando2_prompt
 from test_infrastructure.cando2.runner import Cando2Runner
@@ -20,7 +21,7 @@ class Cando2Strategy(TestGenStrategy):
         lib_override: Path | None = None,
         cando2_path: Path | None = None,
         runner: Path | None = None,
-        runner_toolchain: str | None = "1.94.1",
+        runner_toolchain: str = DEFAULT_RUNNER_TOOLCHAIN,
         vector_timeout_s: float = 30.0,
     ) -> None:
         self._runner = Cando2Runner(
@@ -91,7 +92,11 @@ class Cando2Strategy(TestGenStrategy):
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
     ) -> None:
-        preparer = Cando2Preparer(project_dir, cando2_path=self._cando2_path)
+        preparer = Cando2Preparer(
+            project_dir,
+            cando2_path=self._cando2_path,
+            runner_toolchain=self._runner.runner_toolchain,
+        )
         preparer.setup(
             timeout_s=timeout_s,
             initial_test_vectors=initial_assets,
