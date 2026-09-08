@@ -107,6 +107,7 @@ class Cando2Runner:
         runner_toolchain: str | None = "1.94.1",
         bin_override: Path | None = None,
         lib_override: Path | None = None,
+        vector_timeout_s: float = 30.0,
     ) -> None:
         self.cando2_path = (
             cando2_path.resolve() if cando2_path else get_local_cando2_path()
@@ -114,6 +115,7 @@ class Cando2Runner:
         self.runner_toolchain = runner_toolchain
         self.bin_override = bin_override
         self.lib_override = lib_override
+        self.vector_timeout_s = vector_timeout_s
         self._binrunner_exe: Path | None = None
 
     def _get_runner_env(self, runner_dir: Path | None = None) -> dict[str, str]:
@@ -343,6 +345,7 @@ class Cando2Runner:
         project_dir: Path,
         *,
         timeout_s: float,
+        vector_timeout_s: float | None = None,
         collect_coverage: bool = False,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
@@ -480,8 +483,14 @@ class Cando2Runner:
         if report_path.exists():
             report_path.unlink()
 
-        per_vector_timeout = int(timeout_s)
-        overall_timeout = per_vector_timeout * max(len(test_vectors), 1) + 60
+        actual_vector_timeout = (
+            vector_timeout_s if vector_timeout_s is not None else self.vector_timeout_s
+        )
+        per_vector_timeout = int(actual_vector_timeout)
+        overall_timeout = min(
+            int(timeout_s),
+            per_vector_timeout * max(len(test_vectors), 1) + 60,
+        )
 
         if (cwd.parent / "translated_rust").exists():
             benchmark_root = cwd.parent

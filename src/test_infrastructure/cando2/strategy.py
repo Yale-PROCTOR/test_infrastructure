@@ -21,17 +21,20 @@ class Cando2Strategy(TestGenStrategy):
         cando2_path: Path | None = None,
         runner: Path | None = None,
         runner_toolchain: str | None = "1.94.1",
+        vector_timeout_s: float = 30.0,
     ) -> None:
         self._runner = Cando2Runner(
             cando2_path=cando2_path,
             runner_toolchain=runner_toolchain,
             bin_override=bin_override,
             lib_override=lib_override,
+            vector_timeout_s=vector_timeout_s,
         )
         self._cando2_path = cando2_path
         self._initial_runner = runner
         self._bin_override = bin_override
         self._lib_override = lib_override
+        self._vector_timeout_s = vector_timeout_s
 
     @property
     @override
@@ -72,6 +75,12 @@ class Cando2Strategy(TestGenStrategy):
             default=None,
             help="Path to pre-compiled or instrumented library override (.so)",
         )
+        parser.add_argument(
+            "--vector-timeout",
+            type=float,
+            default=30.0,
+            help="Timeout in seconds for individual test vectors",
+        )
 
     @override
     def setup_workspace(
@@ -103,6 +112,7 @@ class Cando2Strategy(TestGenStrategy):
         run_res = self._runner.run_tests(
             project_dir,
             timeout_s=timeout_s,
+            vector_timeout_s=self._vector_timeout_s,
             collect_coverage=collect_coverage,
             bin_override=self._bin_override,
             lib_override=self._lib_override,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from test_infrastructure.cando2.runner import (
     Cando2Runner,
@@ -491,3 +492,67 @@ def test_get_runner_env_isolation(monkeypatch) -> None:
     assert "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS" not in env
     assert "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER" not in env
     assert "LLVM_PROFILE_FILE" not in env
+
+
+def test_runner_run_tests_vector_timeout_decoupling(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text(
+        '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+    )
+    (vectors_dir / "2.json").write_text(
+        '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+    )
+
+    runner_dir = tmp_path / "runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+
+    runner = Cando2Runner(vector_timeout_s=25.0)
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *args, **kwargs: fake_exe)
+
+    captured_calls: list[dict[str, Any]] = []
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        captured_calls.append({"cmd": cmd, "kwargs": kwargs})
+        report_idx = cmd.index("--output") + 1
+        rep_path = Path(cmd[report_idx])
+        report_data = {
+            "1.json": {"result": "Pass"},
+            "2.json": {"result": "Pass"},
+        }
+        rep_path.write_text(json.dumps(report_data), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    # 1. Test using runner's default vector_timeout_s (25.0)
+    runner.run_tests(tmp_path, timeout_s=900.0)
+    assert len(captured_calls) == 1
+    call1 = captured_calls[0]
+    timeout_flag_idx = call1["cmd"].index("--timeout") + 1
+    assert call1["cmd"][timeout_flag_idx] == "25"
+    # overall_timeout = min(900, 25 * 2 + 60) = 110
+    assert call1["kwargs"]["timeout"] == 110
+
+    # 2. Test explicit vector_timeout_s override (10.0)
+    captured_calls.clear()
+    runner.run_tests(tmp_path, timeout_s=900.0, vector_timeout_s=10.0)
+    assert len(captured_calls) == 1
+    call2 = captured_calls[0]
+    timeout_flag_idx = call2["cmd"].index("--timeout") + 1
+    assert call2["cmd"][timeout_flag_idx] == "10"
+    # overall_timeout = min(900, 10 * 2 + 60) = 80
+    assert call2["kwargs"]["timeout"] == 80

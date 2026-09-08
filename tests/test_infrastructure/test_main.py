@@ -758,3 +758,47 @@ def test_main_cli_skeleton(tmp_path: Path) -> None:
     assert rc == 0
     assert skel_json.exists()
     assert skel_md.exists()
+
+
+def test_main_cli_vector_timeout(tmp_path: Path, monkeypatch) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.models import EvaluationResult
+
+    project_dir = tmp_path / "timeout_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "timeout_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    captured_kwargs: dict[str, Any] = {}
+
+    def mock_init(self, **kwargs):
+        captured_kwargs.update(kwargs)
+        self._runner = None
+
+    monkeypatch.setattr(Cando2Strategy, "__init__", mock_init)
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, *args, **kwargs: EvaluationResult(
+            passed=True, tests_count=1, successes_count=1, summary="OK"
+        ),
+    )
+
+    rc = main(
+        [
+            "run",
+            "cando2",
+            "--project-dir",
+            str(project_dir),
+            "--vector-timeout",
+            "12.5",
+        ]
+    )
+    assert rc == 0
+    assert captured_kwargs.get("vector_timeout_s") == 12.5

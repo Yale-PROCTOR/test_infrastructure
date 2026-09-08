@@ -141,6 +141,10 @@ def run_stage(
             "bin_override": config.bin_override,
             "lib_override": config.lib_override,
         }
+        if "vector_timeout_s" in raw_config:
+            strategy_kwargs["vector_timeout_s"] = float(raw_config["vector_timeout_s"])
+        elif "vector_timeout" in raw_config:
+            strategy_kwargs["vector_timeout_s"] = float(raw_config["vector_timeout"])
         if stage_input.inputs.test_package is not None:
             strategy_kwargs["runner"] = stage_input.inputs.test_package
         if "runner" in raw_config:

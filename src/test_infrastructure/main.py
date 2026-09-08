@@ -321,6 +321,8 @@ def extract_strategy_kwargs(
         kwargs["lib_override"] = resolve_cli_path(args.lib_override)
     if getattr(args, "cando_path", None) is not None:
         kwargs["cando2_path"] = resolve_cli_path(args.cando_path)
+    if getattr(args, "vector_timeout", None) is not None:
+        kwargs["vector_timeout_s"] = args.vector_timeout
     if getattr(args, "runner", None) is not None:
         kwargs["runner"] = resolve_cli_path(args.runner)
     elif project_dir is not None:

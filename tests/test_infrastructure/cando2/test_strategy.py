@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from test_infrastructure.cando2.models import Cando2RunResult, Cando2TestCaseFailure
 from test_infrastructure.cando2.strategy import Cando2Strategy
@@ -124,3 +125,18 @@ def test_cando2_strategy_setup_and_teardown_manifest(
 
     strategy.teardown(tmp_path)
     assert (tmp_path / "testinfra.toml").exists() is False
+
+
+def test_cando2_strategy_passes_vector_timeout(tmp_path: Path, monkeypatch) -> None:
+    strategy = Cando2Strategy(vector_timeout_s=42.0)
+    captured_kwargs: dict[str, Any] = {}
+
+    def mock_run_tests(project_dir, **kwargs):
+        captured_kwargs.update(kwargs)
+        return Cando2RunResult(tests=1, successes=1)
+
+    monkeypatch.setattr(strategy._runner, "run_tests", mock_run_tests)
+    strategy.evaluate(tmp_path, timeout_s=300.0)
+
+    assert captured_kwargs.get("vector_timeout_s") == 42.0
+    assert captured_kwargs.get("timeout_s") == 300.0
