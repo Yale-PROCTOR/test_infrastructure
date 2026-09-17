@@ -262,7 +262,10 @@ class WorkspaceManager:
 
     @classmethod
     def write_runner_script(
-        cls, project_dir: Path, auto_complete: bool = False
+        cls,
+        project_dir: Path,
+        auto_complete: bool = False,
+        read_only: bool = False,
     ) -> Path:
         """Generate an executable .scripts/run_tests.sh script for the workspace."""
         scripts_dir = project_dir / ".scripts"
@@ -279,8 +282,14 @@ exec uv run --directory "$TESTINFRA_REPO" \\
     testinfra run --project-dir "$PROJECT_DIR"{flag} "$@"
 """
         runner_script = scripts_dir / "run_tests.sh"
+        # If file is read-only from previous run, make it writable first to overwrite
+        if runner_script.exists():
+            runner_script.chmod(0o755)
         runner_script.write_text(content, encoding="utf-8")
-        runner_script.chmod(0o755)
+        if read_only:
+            runner_script.chmod(0o555)
+        else:
+            runner_script.chmod(0o755)
         logger.debug("Scaffolded %s", runner_script)
         return runner_script
 

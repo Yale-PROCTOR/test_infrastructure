@@ -552,6 +552,78 @@ def test_loop_runner_script_auto_complete_lifecycle(tmp_path: Path) -> None:
     assert len(seen_in_attempt) == 1
     assert "--auto-complete" in seen_in_attempt[0]
 
-    # After finalization on success: delivered script is clean
+    # After finalization on success: delivered script is clean and read-only
     final_content = runner_script.read_text(encoding="utf-8")
     assert "--auto-complete" not in final_content
+    assert (runner_script.stat().st_mode & 0o222) == 0  # No write bits
+
+
+def test_loop_delivery_sanitizes_vectors_on_success(tmp_path: Path) -> None:
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    strategy = MockStrategy([eval_pass])
+
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    vec1 = vectors_dir / "1.json"
+    vec1.write_text(
+        json.dumps(
+            {
+                "_auto_complete": True,
+                "inputs": [1, 2],
+                "outputs": [3],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+
+    # Vector should be sanitized
+    vec1_data = json.loads(vec1.read_text(encoding="utf-8"))
+    assert "_auto_complete" not in vec1_data
+    assert "outputs" in vec1_data
+
+    # Runner script should be locked to read-only
+    runner_script = tmp_path / ".scripts" / "run_tests.sh"
+    assert runner_script.exists()
+    assert "--auto-complete" not in runner_script.read_text(encoding="utf-8")
+    assert (runner_script.stat().st_mode & 0o222) == 0
+
+
+def test_loop_sanitization_removes_all_directive_aliases(tmp_path: Path) -> None:
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+
+    v1 = vectors_dir / "1.json"
+    v1.write_text(
+        json.dumps({"_auto_complete": True, "argv": ["1"], "rc": 0}),
+        encoding="utf-8",
+    )
+
+    v2 = vectors_dir / "2.json"
+    v2.write_text(
+        json.dumps({"auto_complete": True, "argv": ["2"], "rc": 0}),
+        encoding="utf-8",
+    )
+
+    v3 = vectors_dir / "3.json"
+    v3.write_text(
+        json.dumps({"_complete": True, "argv": ["3"], "rc": 0}),
+        encoding="utf-8",
+    )
+
+    ConvergenceLoop._sanitize_delivered_test_vectors(tmp_path)
+
+    for v in (v1, v2, v3):
+        data = json.loads(v.read_text(encoding="utf-8"))
+        assert "_auto_complete" not in data
+        assert "auto_complete" not in data
+        assert "_complete" not in data
+        assert "rc" in data

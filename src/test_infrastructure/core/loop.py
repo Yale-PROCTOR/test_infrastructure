@@ -438,7 +438,10 @@ class ConvergenceLoop:
             iterations=iterations,
         )
         if success:
-            WorkspaceManager.write_runner_script(workspace_dir, auto_complete=False)
+            self._sanitize_delivered_test_vectors(workspace_dir)
+            WorkspaceManager.write_runner_script(
+                workspace_dir, auto_complete=False, read_only=True
+            )
         metrics_dict = session_telemetry.to_dict()
 
         run_res = TestGenRunResult(
@@ -508,3 +511,31 @@ class ConvergenceLoop:
             )
         except Exception as e:
             logger.warning("Failed to write final summary to %s: %s", artifacts_dir, e)
+
+    @classmethod
+    def _sanitize_delivered_test_vectors(cls, workspace_dir: Path) -> None:
+        """Sanitizes test vectors upon finalization: strips directive keys."""
+        candidate_dirs = [
+            workspace_dir / "test_vectors",
+            workspace_dir / "tests" / "test_vectors",
+        ]
+        metadata_keys = {"_auto_complete", "auto_complete", "_complete"}
+        for v_dir in candidate_dirs:
+            if not v_dir.is_dir():
+                continue
+            for json_file in v_dir.glob("*.json"):
+                try:
+                    data = json.loads(json_file.read_text(encoding="utf-8"))
+                    if not isinstance(data, dict):
+                        continue
+                    modified = False
+                    for k in metadata_keys:
+                        if k in data:
+                            data.pop(k, None)
+                            modified = True
+                    if modified:
+                        json_file.write_text(
+                            json.dumps(data, indent=2), encoding="utf-8"
+                        )
+                except Exception as e:
+                    logger.debug("Failed to sanitize vector %s: %s", json_file, e)

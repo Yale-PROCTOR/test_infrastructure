@@ -159,3 +159,23 @@ def test_write_runner_script_with_auto_complete(tmp_path: Path) -> None:
     script_path = WorkspaceManager.write_runner_script(project_dir, auto_complete=True)
     content = script_path.read_text(encoding="utf-8")
     assert "--auto-complete" in content
+
+
+def test_write_runner_script_read_only(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj_ro"
+    project_dir.mkdir()
+
+    script_path = WorkspaceManager.write_runner_script(
+        project_dir, auto_complete=False, read_only=True
+    )
+    assert script_path.is_file()
+    assert (script_path.stat().st_mode & 0o222) == 0  # No write bits
+    assert (script_path.stat().st_mode & 0o111) != 0  # Executable
+
+    # Overwriting an existing read-only script should succeed cleanly
+    script_path2 = WorkspaceManager.write_runner_script(
+        project_dir, auto_complete=True, read_only=False
+    )
+    assert script_path2.is_file()
+    assert (script_path2.stat().st_mode & 0o200) != 0  # User write bit present
+    assert "--auto-complete" in script_path2.read_text(encoding="utf-8")
