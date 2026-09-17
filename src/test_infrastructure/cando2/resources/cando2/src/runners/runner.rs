@@ -37,6 +37,8 @@ pub enum TestOutcome<S: RunnableState<E> + PartialEq + Clone, E: Clone + Seriali
     NoCompare(Option<TestVector<S, E>>),
     /// The vector ran and initially passes
     Pass(CommonOutput),
+    /// The vector ran and its outputs were completed
+    Completed(Box<TestVector<S, E>>, CommonOutput),
     /// The vector ran but failed some comparison within the vector
     VectorComparisonFailed {
         diff: String,
@@ -84,7 +86,7 @@ where
                 }
                 state.end()
             }
-            TestOutcome::Pass(output) => {
+            TestOutcome::Pass(output) | TestOutcome::Completed(_, output) => {
                 let mut state = serializer.serialize_struct("RunResult", 2)?;
                 state.serialize_field("result", "Pass")?;
                 state.serialize_field("output", output)?;
@@ -146,7 +148,7 @@ impl<S: RunnableState<E> + PartialEq + Clone, E: Clone + Serialize + Debug> Test
     /// `True` if the `RunResult` is not a failure of any kind
     fn fail(&self) -> bool {
         match self {
-            Self::Skip | Self::NoCompare(_) | Self::Pass(_) | Self::Benchmark(_) => false,
+            Self::Skip | Self::NoCompare(_) | Self::Pass(_) | Self::Benchmark(_) | Self::Completed(_, _) => false,
             _ => true,
         }
     }
@@ -330,6 +332,13 @@ fn handle_test_outcome<
             },
             None => TestOutcome::Pass(c),
         }),
+        TestOutcome::Completed(completed_vec, c) => Ok(match c.compare(None, expected_stdout, expected_stderr)? {
+            Some(diff) => TestOutcome::VectorComparisonFailed {
+                diff,
+                common_out: c,
+            },
+            None => TestOutcome::Completed(completed_vec, c),
+        }),
         TestOutcome::VectorComparisonFailed {
             diff: current_diff,
             common_out: c,
@@ -482,6 +491,7 @@ pub fn run_all_tests<
     has_state: bool,
     timeout: Option<u64>,
     bench_mode: Option<BenchMode>,
+    complete_vectors: bool,
 ) -> Result<RunAllTestResult<S, E>, CatastrophicError> {
     // If the runner already has state (from lib options like --zero, etc...)
     // the there's no need to load any vectors
@@ -516,13 +526,20 @@ pub fn run_all_tests<
         let run_result = run_test(Some(vector), &runner, timeout, bench_mode)?;
         log!(LogLevel::VERBOSE, "Result: {:#?}", run_result);
 
-        report.insert(Some(name.clone()), run_result.clone());
+        if let TestOutcome::Completed(completed_vec, ref common_out) = run_result {
+            if complete_vectors {
+                completed_vec.write_to_vector_dir(test_vector_dir, &name)?;
+            }
+            report.insert(Some(name.clone()), TestOutcome::Pass(common_out.clone()));
+        } else {
+            report.insert(Some(name.clone()), run_result.clone());
 
-        if run_result.fail() {
-            vector_fail = true;
-        }
-        if run_result.bench_fail() {
-            bench_fail = true;
+            if run_result.fail() {
+                vector_fail = true;
+            }
+            if run_result.bench_fail() {
+                bench_fail = true;
+            }
         }
     }
 

@@ -50,6 +50,17 @@ pub struct TestVector<S, E: Serialize> {
     pub lib_state_in: Option<S>,
     /// State after invoked the symbol
     pub lib_state_out: Option<E>,
+
+    /// Ephemeral directive: if present, execute candidate and record outputs.
+    /// Stripped before writing back to disk.
+    #[serde(
+        default,
+        rename = "_auto_complete",
+        alias = "auto_complete",
+        alias = "_complete",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub auto_complete: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -192,13 +203,106 @@ where
             .ok_or_else(|| CatastrophicError::str_to_err("Couldn't get copy of `lib_state`"))?)
     }
 
+    /// Checks if this vector qualifies for output completion under explicit or implicit draft rules.
+    pub fn should_complete(&self) -> bool {
+        if let Some(ac) = self.auto_complete {
+            return ac;
+        }
+
+        // Check if placeholder or empty: non-empty inputs required
+        let has_bin_inputs = self.argv.as_ref().is_some_and(|a| !a.is_empty())
+            || self.stdin.as_ref().is_some_and(|s| !s.is_empty());
+        let has_lib_inputs = self.lib_state_in.is_some();
+
+        if !has_bin_inputs && !has_lib_inputs {
+            return false;
+        }
+
+        // Check if outputs are completely missing
+        let bin_outputs_missing = self.rc.is_none() && self.stdout.is_none() && self.stderr.is_none();
+        let lib_outputs_missing = self.lib_state_out.is_none();
+
+        if has_bin_inputs && bin_outputs_missing {
+            return true;
+        }
+        if has_lib_inputs && lib_outputs_missing {
+            return true;
+        }
+
+        false
+    }
+
     /// Uses `PartialEq` implementation for `State` and `ExpectedState` in the `harness!` macro to
     /// determine equality of the expected and got output states
     pub fn equals_expected(&self, state: &S) -> Result<bool, CatastrophicError> {
-        Ok(*state
-            == *self
-                .lib_state_out
-                .as_ref()
-                .ok_or_else(|| CatastrophicError::str_to_err("Couldn't get `lib_state_out`"))?)
+        let Some(ref expected_out) = self.lib_state_out else {
+            return Ok(false);
+        };
+        Ok(*state == *expected_out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_deserialize_auto_complete_canonical() {
+        let json_str = r#"{"argv": ["-v"], "_auto_complete": true}"#;
+        let vec: TestVector<(), ()> = TestVector::from_json(json_str).unwrap();
+        assert_eq!(vec.auto_complete, Some(true));
+        assert!(vec.should_complete());
+    }
+
+    #[test]
+    fn test_deserialize_auto_complete_aliases() {
+        let json_str1 = r#"{"argv": ["-v"], "auto_complete": true}"#;
+        let vec1: TestVector<(), ()> = TestVector::from_json(json_str1).unwrap();
+        assert_eq!(vec1.auto_complete, Some(true));
+        assert!(vec1.should_complete());
+
+        let json_str2 = r#"{"argv": ["-v"], "_complete": true}"#;
+        let vec2: TestVector<(), ()> = TestVector::from_json(json_str2).unwrap();
+        assert_eq!(vec2.auto_complete, Some(true));
+        assert!(vec2.should_complete());
+    }
+
+    #[test]
+    fn test_serialize_strips_auto_complete() {
+        let json_str = r#"{"argv": ["-v"], "_auto_complete": true}"#;
+        let mut vec: TestVector<(), ()> = TestVector::from_json(json_str).unwrap();
+        assert_eq!(vec.auto_complete, Some(true));
+
+        // When sealed/cleared, it must be stripped from JSON
+        vec.auto_complete = None;
+        let serialized = vec.to_json(false).unwrap();
+        assert!(!serialized.contains("_auto_complete"));
+        assert!(!serialized.contains("auto_complete"));
+    }
+
+    #[test]
+    fn test_should_complete_implicit_draft() {
+        // Binary draft: inputs present, outputs omitted
+        let json_str = r#"{"argv": ["--version"]}"#;
+        let vec: TestVector<(), ()> = TestVector::from_json(json_str).unwrap();
+        assert_eq!(vec.auto_complete, None);
+        assert!(vec.should_complete());
+    }
+
+    #[test]
+    fn test_should_complete_sealed_vector() {
+        // Sealed vector: inputs and outputs present, no _auto_complete directive
+        let json_str = r#"{"argv": ["--version"], "rc": 0, "stdout": {"pattern": "v1"}}"#;
+        let vec: TestVector<(), ()> = TestVector::from_json(json_str).unwrap();
+        assert_eq!(vec.auto_complete, None);
+        assert!(!vec.should_complete());
+    }
+
+    #[test]
+    fn test_should_complete_placeholder_skipped() {
+        // Scaffolding placeholder: empty inputs, placeholder pattern -> must NOT complete
+        let json_str = r#"{"argv": [], "stdin": "", "rc": 0, "stdout": {"pattern": "TODO_EXPECTED_OUTPUT"}}"#;
+        let vec: TestVector<(), ()> = TestVector::from_json(json_str).unwrap();
+        assert!(!vec.should_complete());
     }
 }

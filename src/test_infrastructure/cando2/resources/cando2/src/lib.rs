@@ -226,6 +226,7 @@ macro_rules! harness {
                         has_state,
                         opts.timeout,
                         opts.bench,
+                        opts.complete_vectors,
                     )?;
                     res.output_report(opts.output)?;
                     Ok(res)

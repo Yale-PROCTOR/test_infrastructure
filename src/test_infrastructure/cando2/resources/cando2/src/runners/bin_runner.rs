@@ -7,6 +7,7 @@ use crate::{
     log,
     runner::RunAllTestResult,
     runners::runner::{self, parse_exit_status, CommonOutput, Runner, TestOutcome},
+    test_vector::Output,
     CandoError, CatastrophicError, HarnessContext, LogLevel, RunnableState, TestVector,
 };
 use serde::{de::DeserializeOwned, Serialize};
@@ -44,6 +45,7 @@ pub fn conduct_bin(raw_args: &[&str]) -> Result<RunAllTestResult<(), ()>, CandoE
                 false,
                 opts.timeout,
                 opts.bench,
+                opts.complete_vectors,
             )?;
             res.output_report(opts.output)?;
             Ok(res)
@@ -142,7 +144,32 @@ impl<
                     return Ok(TestOutcome::Benchmark(bench_info_json));
                 }
 
-                check_rc(output.exit_status, vector.rc, output.common_out)
+                if vector.should_complete() {
+                    let got_rc = match parse_exit_status::<S, E>(output.exit_status, output.common_out.clone()) {
+                        Ok(code) => code,
+                        Err(res) => return Ok(res),
+                    };
+
+                    let mut completed_vec = (*vector).clone();
+                    completed_vec.rc = Some(got_rc);
+                    if !completed_vec.stdout.as_ref().is_some_and(|o| o.is_regex == Some(true)) {
+                        completed_vec.stdout = Some(Output {
+                            pattern: output.common_out.stdout.clone(),
+                            is_regex: None,
+                        });
+                    }
+                    if !completed_vec.stderr.as_ref().is_some_and(|o| o.is_regex == Some(true)) {
+                        completed_vec.stderr = Some(Output {
+                            pattern: output.common_out.stderr.clone(),
+                            is_regex: None,
+                        });
+                    }
+                    completed_vec.auto_complete = None;
+
+                    Ok(TestOutcome::Completed(Box::new(completed_vec), output.common_out))
+                } else {
+                    check_rc(output.exit_status, vector.rc, output.common_out)
+                }
             }
         }
     }

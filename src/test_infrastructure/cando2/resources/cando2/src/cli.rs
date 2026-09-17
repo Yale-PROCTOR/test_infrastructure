@@ -49,6 +49,10 @@ pub struct TopLevelOptions {
     /// Additionally, for memory, valgrind should be installed and set in PATH
     #[arg(short, long)]
     pub bench: Option<BenchMode>,
+
+    /// Complete test vectors by recording actual outputs into JSON files
+    #[arg(long, default_value = "false")]
+    pub complete_vectors: bool,
 }
 
 /// User specified benchmarking option
@@ -180,6 +184,17 @@ mod tests {
         let args = ["--", "-w", "test.json", "lib"];
         let parsed = parse_args(&args).unwrap();
         assert_eq!(parsed.write_json, Some(String::from("test.json")));
+    }
+
+    #[test]
+    fn test_complete_vectors() {
+        let args = ["--", "bin"];
+        let parsed = parse_args(&args).unwrap();
+        assert_eq!(parsed.complete_vectors, false);
+
+        let args = ["--", "--complete-vectors", "bin"];
+        let parsed = parse_args(&args).unwrap();
+        assert_eq!(parsed.complete_vectors, true);
     }
 
     #[test]

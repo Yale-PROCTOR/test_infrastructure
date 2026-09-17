@@ -403,21 +403,41 @@ fn handle_state<
     common_out: CommonOutput,
 ) -> Result<TestOutcome<S, E>, CatastrophicError> {
     if let Some(vector) = test_vector {
-        // Compare state
-        if vector.equals_expected(&state_out)? {
-            Ok(TestOutcome::Pass(common_out))
+        if vector.should_complete() {
+            let mut completed_vec = (*vector).clone();
+            completed_vec.lib_state_out = Some(state_out.to_expected_state());
+            if !completed_vec.stdout.as_ref().is_some_and(|o| o.is_regex == Some(true)) {
+                completed_vec.stdout = Some(Output {
+                    pattern: common_out.stdout.clone(),
+                    is_regex: None,
+                });
+            }
+            if !completed_vec.stderr.as_ref().is_some_and(|o| o.is_regex == Some(true)) {
+                completed_vec.stderr = Some(Output {
+                    pattern: common_out.stderr.clone(),
+                    is_regex: None,
+                });
+            }
+            completed_vec.auto_complete = None;
+
+            Ok(TestOutcome::Completed(Box::new(completed_vec), common_out))
         } else {
-            // Convert the expected state and got state out to JSON strings for better
-            // diff formatting
-            let expected_json = serde_json::to_string(&vector.lib_state_out)?;
-            let got_json = serde_json::to_string(&state_out)?;
-            Ok(TestOutcome::VectorComparisonFailed {
-                diff: String::from(format!(
-                    "Library State Mismatch. Expected:\n{}\nGot:\n{}",
-                    expected_json, got_json
-                )),
-                common_out: common_out,
-            })
+            // Compare state
+            if vector.equals_expected(&state_out)? {
+                Ok(TestOutcome::Pass(common_out))
+            } else {
+                // Convert the expected state and got state out to JSON strings for better
+                // diff formatting
+                let expected_json = serde_json::to_string(&vector.lib_state_out)?;
+                let got_json = serde_json::to_string(&state_out)?;
+                Ok(TestOutcome::VectorComparisonFailed {
+                    diff: String::from(format!(
+                        "Library State Mismatch. Expected:\n{}\nGot:\n{}",
+                        expected_json, got_json
+                    )),
+                    common_out: common_out,
+                })
+            }
         }
     } else {
         // If there's no vector there there's nothing to compare. Create a new vector with
@@ -439,6 +459,7 @@ fn handle_state<
             has_ub: false,
             note: None,
             rc: None,
+            auto_complete: None,
         };
         Ok(TestOutcome::NoCompare(Some(new_vector)))
     }
