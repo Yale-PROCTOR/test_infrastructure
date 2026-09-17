@@ -261,11 +261,14 @@ class WorkspaceManager:
         return res.stdout
 
     @classmethod
-    def write_runner_script(cls, project_dir: Path) -> Path:
+    def write_runner_script(
+        cls, project_dir: Path, auto_complete: bool = False
+    ) -> Path:
         """Generate an executable .scripts/run_tests.sh script for the workspace."""
         scripts_dir = project_dir / ".scripts"
         scripts_dir.mkdir(parents=True, exist_ok=True)
         repo_root = Path(__file__).resolve().parents[3]
+        flag = " --auto-complete" if auto_complete else ""
         content = f"""#!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd)"
@@ -273,7 +276,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TESTINFRA_REPO="{repo_root}"
 
 exec uv run --directory "$TESTINFRA_REPO" \\
-    testinfra run --project-dir "$PROJECT_DIR" "$@"
+    testinfra run --project-dir "$PROJECT_DIR"{flag} "$@"
 """
         runner_script = scripts_dir / "run_tests.sh"
         runner_script.write_text(content, encoding="utf-8")

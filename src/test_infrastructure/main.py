@@ -174,6 +174,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Output test evaluation results as serialized JSON to stdout",
     )
+    run_p.add_argument(
+        "--auto-complete",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Automatically complete expected outputs for qualifying test vectors",
+    )
     _add_strategy_options(run_p)
 
     # 3. generate subcommand (full convergence loop)
@@ -236,6 +242,12 @@ def build_parser() -> argparse.ArgumentParser:
             choices=["json", "markdown", "all"],
             default="json",
             help="Format of symbolic AST skeleton to generate (default: json)",
+        )
+        p.add_argument(
+            "--auto-complete",
+            action=argparse.BooleanOptionalAction,
+            default=True,
+            help="Automatically complete expected outputs for qualifying test vectors",
         )
         add_args_fn = getattr(factory, "add_cli_arguments", None)
         if callable(add_args_fn):
@@ -421,7 +433,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         lib_override=lib_override_path,
         vectors=vectors_path,
         collect_coverage=getattr(args, "coverage", False),
-        min_coverage=getattr(args, "min_coverage", None),
+        complete_vectors=bool(getattr(args, "auto_complete", False)),
     )
 
     strategy_kwargs = extract_strategy_kwargs(args, project_dir=project_dir)
@@ -473,6 +485,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             if config.target_kind is not None:
                 run_setup_kwargs["target_kind"] = config.target_kind
             strategy.setup_workspace(**run_setup_kwargs)
+
+            if getattr(args, "auto_complete", False) is True:
+                logger.info(
+                    "Completing test vectors in %s before running tests",
+                    project_dir,
+                )
+                ok, msg = strategy.complete_test_vectors(
+                    project_dir, timeout_s=config.timeout_s
+                )
+                if not ok:
+                    logger.warning("Vector completion encountered issues: %s", msg)
 
             logger.info(
                 "Running tests in %s using strategy '%s'",

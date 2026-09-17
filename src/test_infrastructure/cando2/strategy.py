@@ -224,6 +224,8 @@ class Cando2Strategy(TestGenStrategy):
         project_dir: Path,
         timeout_s: float,
     ) -> tuple[bool, str]:
+        if self._runner is None:
+            return True, ""
         self._last_project_dir = project_dir
         run_res = self._runner.complete_vectors(
             project_dir,

@@ -150,3 +150,12 @@ def test_write_and_remove_runner_script(tmp_path: Path) -> None:
 
     # Removing again should not raise
     WorkspaceManager.remove_runner_script(project_dir)
+
+
+def test_write_runner_script_with_auto_complete(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj_auto"
+    project_dir.mkdir()
+
+    script_path = WorkspaceManager.write_runner_script(project_dir, auto_complete=True)
+    content = script_path.read_text(encoding="utf-8")
+    assert "--auto-complete" in content

@@ -802,3 +802,127 @@ def test_main_cli_vector_timeout(tmp_path: Path, monkeypatch) -> None:
     )
     assert rc == 0
     assert captured_kwargs.get("vector_timeout_s") == 12.5
+
+
+def test_main_auto_complete_cli_flag() -> None:
+    from test_infrastructure.main import build_parser
+
+    parser = build_parser()
+    # 1. run subparser defaults to False
+    args_run = parser.parse_args(["run", "cando2", "--project-dir", "/tmp"])
+    assert args_run.auto_complete is False
+
+    args_run_optin = parser.parse_args(
+        ["run", "cando2", "--project-dir", "/tmp", "--auto-complete"]
+    )
+    assert args_run_optin.auto_complete is True
+
+    args_run_optout = parser.parse_args(
+        ["run", "cando2", "--project-dir", "/tmp", "--no-auto-complete"]
+    )
+    assert args_run_optout.auto_complete is False
+
+    # 2. generate subparser defaults to True
+    args_gen = parser.parse_args(
+        [
+            "generate",
+            "cando2",
+            "--project-dir",
+            "/tmp",
+            "--in-place",
+            "--target-kind",
+            "bin",
+        ]
+    )
+    assert args_gen.auto_complete is True
+
+    args_gen_optout = parser.parse_args(
+        [
+            "generate",
+            "cando2",
+            "--project-dir",
+            "/tmp",
+            "--in-place",
+            "--target-kind",
+            "bin",
+            "--no-auto-complete",
+        ]
+    )
+    assert args_gen_optout.auto_complete is False
+
+
+def test_main_run_read_only_by_default(tmp_path: Path, monkeypatch) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.models import EvaluationResult
+
+    project_dir = tmp_path / "run_default_readonly"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "run_default_readonly"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    completed = []
+
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "complete_test_vectors",
+        lambda self, project_dir, timeout_s: (
+            completed.append(project_dir) or True,
+            "ok",
+        ),
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, *args, **kwargs: EvaluationResult(
+            passed=True, tests_count=1, successes_count=1, summary="OK"
+        ),
+    )
+
+    rc = main(["run", "cando2", "--project-dir", str(project_dir)])
+    assert rc == 0
+    assert len(completed) == 0
+
+
+def test_main_run_with_auto_complete_flag(tmp_path: Path, monkeypatch) -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.models import EvaluationResult
+
+    project_dir = tmp_path / "run_optin_complete"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "run_optin_complete"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    completed = []
+
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "setup_workspace",
+        lambda self, *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "complete_test_vectors",
+        lambda self, project_dir, timeout_s: (
+            completed.append(project_dir) or True,
+            "ok",
+        ),
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, *args, **kwargs: EvaluationResult(
+            passed=True, tests_count=1, successes_count=1, summary="OK"
+        ),
+    )
+
+    rc = main(["run", "cando2", "--project-dir", str(project_dir), "--auto-complete"])
+    assert rc == 0
+    assert len(completed) == 1
+    assert completed[0] == project_dir

@@ -84,6 +84,8 @@ class ConvergenceLoop:
             setup_kwargs["target_kind"] = self.config.target_kind
 
         self.strategy.setup_workspace(workspace_dir, **setup_kwargs)
+        if self.config.complete_vectors:
+            WorkspaceManager.write_runner_script(workspace_dir, auto_complete=True)
         checkpoint_before_attempts = WorkspaceManager.create_checkpoint(
             workspace_dir, "testgen: harness setup"
         )
@@ -435,6 +437,8 @@ class ConvergenceLoop:
             success=success,
             iterations=iterations,
         )
+        if success:
+            WorkspaceManager.write_runner_script(workspace_dir, auto_complete=False)
         metrics_dict = session_telemetry.to_dict()
 
         run_res = TestGenRunResult(

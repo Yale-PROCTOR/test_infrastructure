@@ -525,3 +525,33 @@ def test_loop_skips_complete_test_vectors_when_disabled(tmp_path: Path) -> None:
     res = loop.run(tmp_path)
     assert res.success is True
     assert strategy.complete_called is False
+
+
+def test_loop_runner_script_auto_complete_lifecycle(tmp_path: Path) -> None:
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    strategy = MockStrategy([eval_fail, eval_pass])
+
+    runner_script = tmp_path / ".scripts" / "run_tests.sh"
+    seen_in_attempt: list[str] = []
+
+    def inspect_action(ws: Path, prompt: str) -> None:
+        if runner_script.exists():
+            seen_in_attempt.append(runner_script.read_text(encoding="utf-8"))
+
+    agent = FakeAgentBinary(action=inspect_action)
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=True),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+
+    # During attempt: agent saw --auto-complete
+    assert len(seen_in_attempt) == 1
+    assert "--auto-complete" in seen_in_attempt[0]
+
+    # After finalization on success: delivered script is clean
+    final_content = runner_script.read_text(encoding="utf-8")
+    assert "--auto-complete" not in final_content
