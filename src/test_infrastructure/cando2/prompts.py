@@ -80,10 +80,21 @@ def _build_instructions(kind: str) -> str:
      lib_fn! { name: my_init, library: LIBRARY, symbol: b"my_init", signature: InitFn }
      ```
 3. **Test Vectors (`test_vectors/*.json`) & Quality Gate**:
-   - Each vector JSON must contain `lib_state_in` (inputs) and `lib_state_out` (expected final state and `returns`).
-   - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...) covering edge cases, different input ranges, and error handling.
-   - **Quality Gate**: Leaving all test vectors as empty `{}` or default `{"lib_state_in": {}, "lib_state_out": {}}` placeholders will **FAIL** convergence verification even if tests pass.
-   - If return values or state invariants are asserted directly in `run()`, `lib_state_in` MUST still contain the parameterized input arguments and data driving the test.
+   - Each vector JSON must contain `lib_state_in` (inputs) and `lib_state_out`
+     (expected final state and `returns`).
+   - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...)
+     covering edge cases, different input ranges, and error handling.
+   - **Automatic Output Completion**: You can draft test vectors by specifying
+     `lib_state_in` and either omitting `lib_state_out` or setting
+     `"_auto_complete": true`. When tests run (e.g. via `.scripts/run_tests.sh`),
+     the harness executes the function, captures actual outputs into
+     `lib_state_out`, and seals the vector on disk.
+   - **Quality Gate**: Leaving all test vectors as empty `{}` or default
+     `{"lib_state_in": {}, "lib_state_out": {}}` placeholders will **FAIL**
+     convergence verification even if tests pass.
+   - If return values or state invariants are asserted directly in `run()`,
+     `lib_state_in` MUST still contain the parameterized input arguments and
+     data driving the test.
 """
     return """## Binary Testing with cando2 (`test_vectors/*.json`):
 1. **Vector Structure**:
@@ -92,8 +103,17 @@ def _build_instructions(kind: str) -> str:
    - `rc`: Expected exit status code (integer, default `0`).
    - `stdout`: Expected stdout assertion. NOTE: `"pattern"` defaults to an **exact string match** across the entire output. If you want substring matching or regular expressions, you MUST set `"is_regex": true` (e.g. `{"pattern": ".*expected substring.*", "is_regex": true}`).
    - `stderr`: (Optional) Expected stderr assertion (same exact-vs-regex rules as stdout).
-2. Author diverse and valid test vector JSON files in `test_vectors/` (e.g. `1.json`, `2.json`, ...).
-3. **Manual Exploration**: When manually running the candidate binary for ad-hoc CLI exploration, run `RUSTFLAGS="-A warnings" cargo run -- <args>` to prevent compiler warning noise from truncating the output.
+2. **Automatic Output Completion**:
+   - You do not need to guess exact stdout or exit codes! You can draft vectors
+     by providing only inputs (`argv`, `stdin`) with or without
+     `"_auto_complete": true`.
+   - Running `.scripts/run_tests.sh` executes the candidate binary, records the
+     ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
+3. Author diverse and valid test vector JSON files in `test_vectors/`
+   (e.g. `1.json`, `2.json`, ...).
+4. **Manual Exploration**: When manually running the candidate binary for
+   ad-hoc CLI exploration, run `RUSTFLAGS="-A warnings" cargo run -- <args>`
+   to prevent compiler warning noise from truncating the output.
 """
 
 

@@ -45,6 +45,7 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "lib_fn!" in prompt
     assert "Do NOT write monolithic unit tests" in prompt
     assert "Quality Gate" in prompt
+    assert "Automatic Output Completion" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
@@ -68,6 +69,7 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     prompt = build_cando2_prompt(tmp_path, eval_res, attempt=2)
     assert "Project Kind: `bin`" in prompt
     assert "Binary Testing with cando2" in prompt
+    assert "Automatic Output Completion" in prompt
     assert "error[E0425]: cannot find value `x`" in prompt
     assert ".scripts/run_tests.sh\n" in prompt
     assert "--coverage" not in prompt

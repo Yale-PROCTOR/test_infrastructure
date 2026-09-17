@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -257,3 +258,45 @@ def test_is_meaningful_test_vector_drafts() -> None:
     assert is_meaningful_test_vector({"lib_state_in": {}, "lib_state_out": {}}) is False
     assert is_meaningful_test_vector({"_auto_complete": True}) is False
     assert is_meaningful_test_vector({"stdout": {"pattern": "TODO_OUTPUT"}}) is False
+
+
+def test_cando2_strategy_complete_test_vectors_populates_outputs(
+    tmp_path: Path, monkeypatch
+) -> None:
+    project_dir = tmp_path / "bin_proj"
+    project_dir.mkdir()
+    vectors_dir = project_dir / "test_vectors"
+    vectors_dir.mkdir()
+
+    vector_path = vectors_dir / "2.json"
+    vector_path.write_text(
+        json.dumps(
+            {
+                "_auto_complete": True,
+                "argv": ["--count", "42"],
+                "stdin": "",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    strategy = Cando2Strategy()
+
+    def mock_run_tests(proj, **kwargs):
+        data = json.loads(vector_path.read_text(encoding="utf-8"))
+        data.pop("_auto_complete", None)
+        data["rc"] = 0
+        data["stdout"] = "Count is 42\n"
+        data["stderr"] = ""
+        vector_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return Cando2RunResult(tests=1, successes=1)
+
+    monkeypatch.setattr(strategy._runner, "run_tests", mock_run_tests)
+
+    ok, msg = strategy.complete_test_vectors(project_dir, timeout_s=30.0)
+    assert ok is True
+
+    completed_data = json.loads(vector_path.read_text(encoding="utf-8"))
+    assert "_auto_complete" not in completed_data
+    assert completed_data["rc"] == 0
+    assert completed_data["stdout"] == "Count is 42\n"

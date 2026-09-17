@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from test_infrastructure.cando2.strategy import Cando2Strategy
 from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.coverage import CoverageItem, CoverageSummary
 from test_infrastructure.core.loop import ConvergenceLoop
+from test_infrastructure.core.manifest import write_manifest
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig
 
 
@@ -256,3 +258,80 @@ def test_cando2_min_coverage_threshold_loop(tmp_path: Path, monkeypatch) -> None
     assert res.success is True
     assert res.iterations == 1
     assert res.final_evaluation.coverage_percent == 90.0
+
+
+def test_cando2_loop_convergence_with_draft_vectors(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "demo_bin"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}", encoding="utf-8")
+    write_manifest(tmp_path, strategy="cando2", target_kind="bin")
+
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+
+    def agent_draft_action(ws: Path, prompt: str) -> None:
+        v_dir = ws / "test_vectors"
+        v_dir.mkdir(exist_ok=True)
+        (v_dir / "draft.json").write_text(
+            json.dumps({"argv": ["--test"], "stdin": ""}),
+            encoding="utf-8",
+        )
+
+    agent = FakeAgentBinary(action=agent_draft_action)
+
+    def mock_complete(proj: Path, timeout_s: float) -> tuple[bool, str]:
+        v_path = proj / "test_vectors" / "draft.json"
+        if v_path.exists():
+            d = json.loads(v_path.read_text(encoding="utf-8"))
+            d["rc"] = 0
+            d["stdout"] = "test output\n"
+            d["stderr"] = ""
+            v_path.write_text(json.dumps(d), encoding="utf-8")
+        return True, "completed"
+
+    def mock_eval(
+        proj: Path, timeout_s: float, collect_coverage: bool = False
+    ) -> EvaluationResult:
+        v_path = proj / "test_vectors" / "draft.json"
+        if v_path.exists():
+            d = json.loads(v_path.read_text(encoding="utf-8"))
+            if "rc" in d:
+                return EvaluationResult(passed=True, tests_count=1, successes_count=1)
+        return EvaluationResult(passed=False, tests_count=1, failures_count=1)
+
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "complete_test_vectors",
+        lambda self, p, timeout_s: mock_complete(p, timeout_s),
+    )
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: mock_eval(p, timeout_s),
+    )
+
+    strategy = Cando2Strategy()
+    loop = ConvergenceLoop(
+        strategy=strategy,
+        agent=agent,
+        config=TestGenConfig(
+            strategy="cando2", attempts=1, timeout_s=30.0, complete_vectors=True
+        ),
+    )
+
+    res = loop.run(tmp_path)
+    assert res.success is True
+    assert res.iterations == 1
+
+    delivered_v = tmp_path / "test_vectors" / "draft.json"
+    assert delivered_v.exists()
+    final_data = json.loads(delivered_v.read_text(encoding="utf-8"))
+    assert final_data["rc"] == 0
+    assert final_data["stdout"] == "test output\n"
+    assert "_auto_complete" not in final_data
