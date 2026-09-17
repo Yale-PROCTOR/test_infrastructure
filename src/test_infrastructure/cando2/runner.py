@@ -340,6 +340,25 @@ class Cando2Runner:
         self._binrunner_exe = exe
         return exe
 
+    def complete_vectors(
+        self,
+        project_dir: Path,
+        *,
+        timeout_s: float,
+        vector_timeout_s: float | None = None,
+        bin_override: Path | None = None,
+        lib_override: Path | None = None,
+    ) -> Cando2RunResult:
+        """Executes candidate in completion mode on qualified vectors."""
+        return self.run_tests(
+            project_dir,
+            timeout_s=timeout_s,
+            vector_timeout_s=vector_timeout_s,
+            complete_vectors=True,
+            bin_override=bin_override,
+            lib_override=lib_override,
+        )
+
     def run_tests(
         self,
         project_dir: Path,
@@ -349,6 +368,7 @@ class Cando2Runner:
         collect_coverage: bool = False,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
+        complete_vectors: bool = False,
     ) -> Cando2RunResult:
         cwd = project_dir.resolve()
         layout = Cando2Layout(cwd)
@@ -577,8 +597,10 @@ class Cando2Runner:
                         str(per_vector_timeout),
                         "-v",
                         str(rel_v),
-                        subcommand,
                     ]
+                    if complete_vectors:
+                        v_cmd.append("--complete-vectors")
+                    v_cmd.append(subcommand)
 
                     try:
                         run_process_isolated(
@@ -614,8 +636,10 @@ class Cando2Runner:
                     str(report_path.resolve()),
                     "--timeout",
                     str(per_vector_timeout),
-                    subcommand,
                 ]
+                if complete_vectors:
+                    cmd.append("--complete-vectors")
+                cmd.append(subcommand)
                 try:
                     proc = run_process_isolated(
                         cmd,

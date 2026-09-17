@@ -38,7 +38,17 @@ def is_meaningful_test_vector(data: dict[str, Any]) -> bool:
         return False
 
     # 3. Fallback for custom schemas: non-empty payload outside metadata
-    metadata_keys = {"comment", "description", "name", "rc"}
+    metadata_keys = {
+        "comment",
+        "description",
+        "name",
+        "rc",
+        "note",
+        "has_ub",
+        "_auto_complete",
+        "auto_complete",
+        "_complete",
+    }
     return any(bool(v) for k, v in data.items() if k not in metadata_keys)
 
 
@@ -207,6 +217,21 @@ class Cando2Strategy(TestGenStrategy):
             coverage_percent=run_res.coverage_percent,
             coverage_summary=run_res.coverage_summary,
         )
+
+    def complete_test_vectors(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+    ) -> tuple[bool, str]:
+        self._last_project_dir = project_dir
+        run_res = self._runner.complete_vectors(
+            project_dir,
+            timeout_s=timeout_s,
+            vector_timeout_s=self._vector_timeout_s,
+            bin_override=self._bin_override,
+            lib_override=self._lib_override,
+        )
+        return run_res.ok, run_res.format_readable()
 
     @override
     def build_prompt(

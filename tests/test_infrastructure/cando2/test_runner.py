@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from test_infrastructure.cando2.models import Cando2RunResult
 from test_infrastructure.cando2.runner import (
     Cando2Runner,
     extract_compiler_errors,
@@ -556,3 +557,55 @@ def test_runner_run_tests_vector_timeout_decoupling(
     assert call2["cmd"][timeout_flag_idx] == "10"
     # overall_timeout = min(900, 10 * 2 + 60) = 80
     assert call2["kwargs"]["timeout"] == 80
+
+
+def test_run_tests_passes_complete_vectors_flag(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text('{"argv": ["-v"]}', encoding="utf-8")
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_exe = tmp_path / "fake_binrunner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_binrunner", lambda *args, **kwargs: fake_exe)
+
+    captured_cmds: list[list[str]] = []
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        captured_cmds.append(cmd)
+        report_idx = cmd.index("--output") + 1
+        rep_path = Path(cmd[report_idx])
+        rep_path.write_text(
+            json.dumps({"1.json": {"result": "Pass"}}), encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    # When complete_vectors=True, --complete-vectors must be in the CLI invocation
+    runner.run_tests(tmp_path, timeout_s=60.0, complete_vectors=True)
+    assert len(captured_cmds) == 1
+    assert "--complete-vectors" in captured_cmds[0]
+
+
+def test_runner_complete_vectors_method(tmp_path: Path, monkeypatch) -> None:
+    runner = Cando2Runner()
+    calls: list[dict[str, Any]] = []
+
+    def mock_run_tests(project_dir, **kwargs):
+        calls.append({"project_dir": project_dir, **kwargs})
+        return Cando2RunResult(tests=1, successes=1)
+
+    monkeypatch.setattr(runner, "run_tests", mock_run_tests)
+
+    res = runner.complete_vectors(tmp_path, timeout_s=45.0)
+    assert res.ok is True
+    assert len(calls) == 1
+    assert calls[0]["project_dir"] == tmp_path
+    assert calls[0]["timeout_s"] == 45.0
+    assert calls[0]["complete_vectors"] is True

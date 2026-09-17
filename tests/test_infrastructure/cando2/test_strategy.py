@@ -4,7 +4,10 @@ from pathlib import Path
 from typing import Any
 
 from test_infrastructure.cando2.models import Cando2RunResult, Cando2TestCaseFailure
-from test_infrastructure.cando2.strategy import Cando2Strategy
+from test_infrastructure.cando2.strategy import (
+    Cando2Strategy,
+    is_meaningful_test_vector,
+)
 from test_infrastructure.core.models import EvaluationResult
 
 
@@ -216,3 +219,41 @@ def test_cando2_strategy_evaluate_quality_warning(tmp_path: Path, monkeypatch) -
     eval_res = strategy.evaluate(tmp_path, timeout_s=10.0)
     assert "[WARNING: Test Vector Quality Gate Failed]" in eval_res.summary
     assert strategy.is_converged(eval_res) is False
+
+
+def test_cando2_strategy_complete_test_vectors(tmp_path: Path, monkeypatch) -> None:
+    strategy = Cando2Strategy()
+    calls: list[dict[str, Any]] = []
+
+    def mock_run_tests(project_dir, **kwargs):
+        calls.append({"project_dir": project_dir, **kwargs})
+        return Cando2RunResult(tests=2, successes=2)
+
+    monkeypatch.setattr(strategy._runner, "run_tests", mock_run_tests)
+
+    ok, summary = strategy.complete_test_vectors(tmp_path, timeout_s=30.0)
+    assert ok is True
+    assert "Total tests: 2" in summary
+    assert len(calls) == 1
+    assert calls[0]["complete_vectors"] is True
+    assert calls[0]["project_dir"] == tmp_path
+    assert calls[0]["timeout_s"] == 30.0
+
+
+def test_is_meaningful_test_vector_drafts() -> None:
+    # 1. Draft vectors with inputs only are meaningful
+    assert is_meaningful_test_vector({"argv": ["-v"]}) is True
+    assert is_meaningful_test_vector({"stdin": "test input"}) is True
+    assert is_meaningful_test_vector({"lib_state_in": {"x": 42}}) is True
+
+    # 2. Vector with _auto_complete directive but valid input is meaningful
+    assert (
+        is_meaningful_test_vector({"_auto_complete": True, "argv": ["--run"]}) is True
+    )
+
+    # 3. Empty placeholders or metadata-only vectors are NOT meaningful
+    assert is_meaningful_test_vector({}) is False
+    assert is_meaningful_test_vector({"argv": [], "stdin": ""}) is False
+    assert is_meaningful_test_vector({"lib_state_in": {}, "lib_state_out": {}}) is False
+    assert is_meaningful_test_vector({"_auto_complete": True}) is False
+    assert is_meaningful_test_vector({"stdout": {"pattern": "TODO_OUTPUT"}}) is False
