@@ -62,3 +62,11 @@ class TestGenStrategy(Protocol):
     def teardown(self, project_dir: Path) -> None:
         """Purge scaffolded test harnesses, vectors, and strategy artifacts."""
         ...
+
+    def complete_test_vectors(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+    ) -> tuple[bool, str]:
+        """Optionally complete expected outputs for qualifying test vectors."""
+        return True, ""

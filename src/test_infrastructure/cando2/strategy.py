@@ -218,6 +218,7 @@ class Cando2Strategy(TestGenStrategy):
             coverage_summary=run_res.coverage_summary,
         )
 
+    @override
     def complete_test_vectors(
         self,
         project_dir: Path,

@@ -40,6 +40,7 @@ class TestGenConfig(BaseModel):
     vectors: Path | None = None
     collect_coverage: bool = False
     min_coverage: float | None = Field(default=None, ge=0.0, le=100.0)
+    complete_vectors: bool = True
 
 
 class TestGenRunResult(BaseModel):

@@ -222,6 +222,14 @@ class ConvergenceLoop:
                 agent_result.error_message,
             )
 
+        if self.config.complete_vectors:
+            logger.info("Attempting automatic test vector output completion...")
+            comp_ok, comp_msg = self.strategy.complete_test_vectors(
+                workspace_dir, timeout_s=self.config.timeout_s
+            )
+            if not comp_ok:
+                logger.warning("Vector completion encountered issues: %s", comp_msg)
+
         new_eval = self.strategy.evaluate(
             workspace_dir,
             timeout_s=self.config.timeout_s,

@@ -18,6 +18,7 @@ class MockStrategy(TestGenStrategy):
         self.outcomes = outcomes
         self.call_count = 0
         self.setup_called = False
+        self.complete_called = False
 
     @property
     @override
@@ -70,6 +71,15 @@ class MockStrategy(TestGenStrategy):
                 return False
             return evaluation.coverage_percent >= min_coverage
         return True
+
+    @override
+    def complete_test_vectors(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+    ) -> tuple[bool, str]:
+        self.complete_called = True
+        return True, ""
 
 
 def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
@@ -481,3 +491,37 @@ def test_exhaustion_soft_success_without_coverage_configured(
     )
     res = loop.run(tmp_path)
     assert res.success is True
+
+
+def test_loop_invokes_complete_test_vectors_when_enabled(tmp_path: Path) -> None:
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    # initial -> attempt 1 pass
+    strategy = MockStrategy([eval_fail, eval_pass])
+
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=True),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+    assert strategy.complete_called is True
+
+
+def test_loop_skips_complete_test_vectors_when_disabled(tmp_path: Path) -> None:
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    # initial -> attempt 1 pass
+    strategy = MockStrategy([eval_fail, eval_pass])
+
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=False),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+    assert strategy.complete_called is False
