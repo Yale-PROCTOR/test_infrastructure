@@ -113,6 +113,35 @@ Strategies implement the `TestGenStrategy` protocol to support diverse testing p
 }
 ```
 
+#### Automatic Output Completion (Characterization Testing)
+
+`cando2` supports automated expected-output completion for draft test vectors. Agents and engineers can explore test inputs without manually computing or formatting expected stdout, exit codes, or complex Rust FFI state layouts:
+
+- **Explicit Directive**: Add `"_auto_complete": true` to any test vector JSON.
+- **Implicit Draft**: Provide inputs only (`argv`/`stdin` for binaries; `lib_state_in` for libraries) and omit expected output fields (`rc`, `stdout`, `lib_state_out`).
+
+```json
+// Draft binary vector (test_vectors/2.json)
+{
+  "_auto_complete": true,
+  "argv": ["--help"],
+  "stdin": ""
+}
+```
+
+```json
+// Draft library vector (test_vectors/2.json)
+{
+  "_auto_complete": true,
+  "lib_state_in": {
+    "arg1": 42,
+    "input_slice": [1, 2, 3]
+  }
+}
+```
+
+When tests run (either explicitly via `testinfra run --auto-complete` or automatically during agent attempts in `testinfra generate`), the harness executes the target, captures ground-truth outputs into the vector, and seals it by stripping the `_auto_complete` directive. Upon loop convergence, the delivered project's `.scripts/run_tests.sh` is finalized as a read-only executable (`chmod 0o555`) without `--auto-complete` to guarantee an immutable test oracle for downstream stages.
+
 ---
 
 ## CLI & Entry Points
@@ -124,6 +153,7 @@ The CLI provides action commands with automatic strategy resolution: `testinfra 
 ```bash
 # 1. Run tests (auto-resolves strategy from testinfra.toml; auto-scaffolds harness if missing)
 uv run testinfra run --project-dir path/to/project --coverage
+uv run testinfra run --project-dir path/to/project --auto-complete
 uv run testinfra run rstest --project-dir path/to/project --coverage
 uv run testinfra run cando2 --project-dir path/to/project --runner path/to/runner
 
@@ -182,6 +212,8 @@ Downstream consumers (such as `discipline_repair` or verification scripts) can r
 #### Common Flags:
 - `--coverage`: Enables LLVM source code coverage collection.
 - `--min-coverage <float>`: Minimum line coverage percentage required for convergence (e.g. `80.0`).
+- `--auto-complete`: Automatically completes expected outputs for qualifying test vectors during test execution (opt-in for `run`, enabled by default for `generate`).
+- `--no-auto-complete`: Disables automatic test vector completion.
 - `--run-dir <path>`: (`generate` only) Base run directory mapping to the canonical Proctor stage layout (`out/rust`, `out/artifacts`, `work`).
 - `--bin-override <path>`: Path to a custom binary executable to test against.
 - `--lib-override <path>`: Path to a custom `.rlib` / `.so` library artifact to link against.
