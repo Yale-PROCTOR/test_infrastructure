@@ -380,7 +380,8 @@ class Cando2Preparer:
                     encoding="utf-8",
                 )
 
-        WorkspaceManager.write_runner_script(self.project_dir)
+        if not (self.project_dir / ".scripts" / "run_tests.sh").exists() or overwrite:
+            WorkspaceManager.write_runner_script(self.project_dir)
 
     def generate_runner_main_rs(
         self,

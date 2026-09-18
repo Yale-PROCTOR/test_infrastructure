@@ -23,8 +23,8 @@ def is_meaningful_test_vector(data: dict[str, Any]) -> bool:
         return False
 
     # 1. Library harness: non-empty input state or output assertions
-    if "lib_state_in" in data or "lib_state_out" in data:
-        return bool(data.get("lib_state_in")) or bool(data.get("lib_state_out"))
+    if bool(data.get("lib_state_in")) or bool(data.get("lib_state_out")):
+        return True
 
     # 2. Binary harness: non-empty CLI args, stdin, or output assertions
     if any(k in data for k in ("argv", "stdin", "stdout", "stderr", "rc")):

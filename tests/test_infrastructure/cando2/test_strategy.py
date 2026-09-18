@@ -181,6 +181,18 @@ def test_is_meaningful_test_vector() -> None:
         is True
     )
     assert is_meaningful_test_vector({"stdout": {"pattern": "hello"}}) is True
+    assert (
+        is_meaningful_test_vector(
+            {
+                "argv": ["demo"],
+                "stdin": "",
+                "rc": 0,
+                "lib_state_in": None,
+                "lib_state_out": None,
+            }
+        )
+        is True
+    )
 
 
 def test_cando2_strategy_is_converged_vector_quality_gate(tmp_path: Path) -> None:

@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from test_infrastructure.cando2.strategy import Cando2Strategy
 from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.coverage import CoverageItem, CoverageSummary
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.manifest import write_manifest
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig
+
+pytestmark = pytest.mark.slow
 
 
 def test_cando2_greenfield_library_convergence(tmp_path: Path, monkeypatch) -> None:
