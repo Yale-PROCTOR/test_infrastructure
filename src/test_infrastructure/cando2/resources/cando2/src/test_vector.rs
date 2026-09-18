@@ -9,13 +9,21 @@ use {
 };
 
 /// Need a custom deserializer for `has_ub` because some of the binary tests have numbered fields
-/// while others have string fields. So we just deserialize it to a `bool` if it's present and
-/// ignore any value
+/// while others have string fields or boolean fields.
 fn deserialize_has_ub<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: Deserializer<'de>,
 {
-    Ok(serde_json::Value::deserialize(deserializer).is_ok())
+    match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::Bool(b) => Ok(b),
+        serde_json::Value::Number(n) => Ok(n.as_i64().map_or(false, |v| v != 0)),
+        serde_json::Value::String(s) => {
+            let s_lower = s.to_ascii_lowercase();
+            Ok(s_lower == "true" || s_lower == "1" || s_lower == "yes")
+        }
+        serde_json::Value::Null => Ok(false),
+        _ => Ok(false),
+    }
 }
 
 /// This type represents a single test vector defined in a JSON file.
@@ -26,29 +34,42 @@ where
 pub struct TestVector<S, E: Serialize> {
     /// Options used for BOTH library and binary tests
     /// Data to pipe to the candidate over stdin
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub stdin: Option<String>,
     /// The contents of stdout
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub stdout: Option<Output>,
     /// The contents of stderr
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub stderr: Option<Output>,
     /// Environment variables to pass to the candidate
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub env: Option<HashMap<String, String>>,
     /// Whether or not the test vector deliberately exhibits UB.
-    #[serde(default, deserialize_with = "deserialize_has_ub")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_has_ub",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     pub has_ub: bool,
     /// Freeform string for test-specific comments, unused by test runner
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 
     /// Options used ONLY for binary tests
     /// Arguments to `main`
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub argv: Option<Vec<String>>,
     /// Return code
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rc: Option<i32>,
 
     /// Options used ONLY for library tests
     /// State before invoked the symbol
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub lib_state_in: Option<S>,
     /// State after invoked the symbol
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub lib_state_out: Option<E>,
 
     /// Ephemeral directive: if present, execute candidate and record outputs.
@@ -70,6 +91,7 @@ pub struct Output {
     pub pattern: String,
     /// When true, indicates that the `pattern` field should be compiled as a regex instead
     /// of used for a direct string comparison
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub is_regex: Option<bool>,
 }
 
@@ -305,4 +327,29 @@ mod tests {
         let vec: TestVector<(), ()> = TestVector::from_json(json_str).unwrap();
         assert!(!vec.should_complete());
     }
+
+    #[test]
+    fn test_deserialize_has_ub() {
+        let v1: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": false}"#).unwrap();
+        assert!(!v1.has_ub);
+
+        let v2: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": true}"#).unwrap();
+        assert!(v2.has_ub);
+
+        let v3: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": 0}"#).unwrap();
+        assert!(!v3.has_ub);
+
+        let v4: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": 1}"#).unwrap();
+        assert!(v4.has_ub);
+
+        let v5: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": "false"}"#).unwrap();
+        assert!(!v5.has_ub);
+
+        let v6: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": "true"}"#).unwrap();
+        assert!(v6.has_ub);
+
+        let v7: TestVector<(), ()> = TestVector::from_json(r#"{}"#).unwrap();
+        assert!(!v7.has_ub);
+    }
 }
+

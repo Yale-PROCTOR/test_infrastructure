@@ -332,13 +332,15 @@ fn handle_test_outcome<
             },
             None => TestOutcome::Pass(c),
         }),
-        TestOutcome::Completed(completed_vec, c) => Ok(match c.compare(None, expected_stdout, expected_stderr)? {
-            Some(diff) => TestOutcome::VectorComparisonFailed {
-                diff,
-                common_out: c,
-            },
-            None => TestOutcome::Completed(completed_vec, c),
-        }),
+        TestOutcome::Completed(completed_vec, c) => {
+            Ok(match c.compare(None, &completed_vec.stdout, &completed_vec.stderr)? {
+                Some(diff) => TestOutcome::VectorComparisonFailed {
+                    diff,
+                    common_out: c,
+                },
+                None => TestOutcome::Completed(completed_vec, c),
+            })
+        }
         TestOutcome::VectorComparisonFailed {
             diff: current_diff,
             common_out: c,
