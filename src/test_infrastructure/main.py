@@ -433,6 +433,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         lib_override=lib_override_path,
         vectors=vectors_path,
         collect_coverage=getattr(args, "coverage", False),
+        min_coverage=getattr(args, "min_coverage", None),
         complete_vectors=bool(getattr(args, "auto_complete", False)),
     )
 

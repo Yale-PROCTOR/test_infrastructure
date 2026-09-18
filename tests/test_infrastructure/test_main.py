@@ -926,3 +926,48 @@ def test_main_run_with_auto_complete_flag(tmp_path: Path, monkeypatch) -> None:
     assert rc == 0
     assert len(completed) == 1
     assert completed[0] == project_dir
+
+
+def test_main_generate_with_min_coverage(tmp_path: Path, monkeypatch) -> None:
+    from test_infrastructure.core.loop import ConvergenceLoop
+    from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
+
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "proj"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    captured_configs = []
+
+    def mock_run(self, *args, **kwargs):
+        captured_configs.append(self.config)
+        return TestGenRunResult(
+            success=True,
+            strategy_name="rstest",
+            iterations=1,
+            final_evaluation=EvaluationResult(
+                passed=True, tests_count=1, successes_count=1, summary="OK"
+            ),
+        )
+
+    monkeypatch.setattr(ConvergenceLoop, "run", mock_run)
+
+    rc = main(
+        [
+            "generate",
+            "rstest",
+            "--project-dir",
+            str(project_dir),
+            "--target-kind",
+            "lib",
+            "--in-place",
+            "--coverage",
+            "--min-coverage",
+            "80.0",
+        ]
+    )
+    assert rc == 0
+    assert len(captured_configs) == 1
+    assert captured_configs[0].collect_coverage is True
+    assert captured_configs[0].min_coverage == 80.0
