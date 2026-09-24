@@ -27,7 +27,6 @@ def execute_setup(
     """Sets up the test harness and test vectors in the target workspace."""
     strat = strategy or build_strategy(config)
     setup_kwargs: dict[str, Any] = {
-        "project_dir": workspace_dir,
         "initial_assets": config.vectors,
         "timeout_s": config.timeout_s,
         "overwrite": overwrite,
@@ -40,7 +39,7 @@ def execute_setup(
         workspace_dir,
         config.strategy,
     )
-    strat.setup_workspace(**setup_kwargs)
+    strat.setup_workspace(workspace_dir, **setup_kwargs)
 
     if config.complete_vectors:
         WorkspaceManager.write_runner_script(workspace_dir, auto_complete=True)
@@ -55,14 +54,13 @@ def execute_run(
     strat = strategy or build_strategy(config)
 
     run_setup_kwargs: dict[str, Any] = {
-        "project_dir": workspace_dir,
         "initial_assets": config.vectors,
         "timeout_s": config.timeout_s,
         "overwrite": False,
     }
     if config.target_kind is not None:
         run_setup_kwargs["target_kind"] = config.target_kind
-    strat.setup_workspace(**run_setup_kwargs)
+    strat.setup_workspace(workspace_dir, **run_setup_kwargs)
 
     if config.complete_vectors:
         logger.info(

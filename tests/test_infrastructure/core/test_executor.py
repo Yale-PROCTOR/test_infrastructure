@@ -44,7 +44,7 @@ def test_execute_setup(tmp_path: Path, monkeypatch) -> None:
     execute_setup(cfg, tmp_path, strategy=mock_strat, overwrite=True)
 
     mock_strat.setup_workspace.assert_called_once_with(
-        project_dir=tmp_path,
+        tmp_path,
         initial_assets=None,
         timeout_s=cfg.timeout_s,
         overwrite=True,
@@ -62,7 +62,7 @@ def test_execute_run_success(tmp_path: Path) -> None:
     assert eval_res.passed is True
     assert eval_res.tests_count == 3
     mock_strat.setup_workspace.assert_called_once_with(
-        project_dir=tmp_path,
+        tmp_path,
         initial_assets=None,
         timeout_s=cfg.timeout_s,
         overwrite=False,

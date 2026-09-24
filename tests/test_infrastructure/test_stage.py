@@ -57,7 +57,12 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"strategy": "rstest", "agent": "fake", "attempts": 2},
+        config={
+            "command": "generate",
+            "strategy": "rstest",
+            "agent": "fake",
+            "attempts": 2,
+        },
     )
     stage_in.write(input_file)
 
@@ -136,7 +141,12 @@ def test_run_stage_coverage_threshold_metrics(tmp_path: Path, monkeypatch) -> No
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"strategy": "rstest", "min_coverage": 80.0, "collect_coverage": True},
+        config={
+            "command": "generate",
+            "strategy": "rstest",
+            "min_coverage": 80.0,
+            "collect_coverage": True,
+        },
     )
     stage_in.write(input_file)
 
@@ -183,7 +193,7 @@ def test_run_stage_failure_error_summary(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"strategy": "rstest", "attempts": 1},
+        config={"command": "generate", "strategy": "rstest", "attempts": 1},
     )
     stage_in.write(input_file)
 
@@ -233,6 +243,7 @@ def test_run_stage_populates_models_and_usage(tmp_path: Path, monkeypatch) -> No
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
         config={
+            "command": "generate",
             "strategy": "rstest",
             "agent": "opencode",
             "model": "opencode/x-preview-f-free",
@@ -303,7 +314,12 @@ def test_run_stage_cando2_strategy(tmp_path: Path, monkeypatch) -> None:
             test_vectors=vectors_dir,
         ),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"strategy": "cando2", "agent": "fake", "attempts": 2},
+        config={
+            "command": "generate",
+            "strategy": "cando2",
+            "agent": "fake",
+            "attempts": 2,
+        },
     )
     stage_in.write(input_file)
 
@@ -355,6 +371,7 @@ def test_run_stage_cando2_coverage_and_metrics(tmp_path: Path, monkeypatch) -> N
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
         config={
+            "command": "generate",
             "strategy": "cando2",
             "agent": "fake",
             "min_coverage": 75.0,
@@ -415,7 +432,12 @@ def test_run_stage_cando2_failure(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"strategy": "cando2", "agent": "fake", "attempts": 1},
+        config={
+            "command": "generate",
+            "strategy": "cando2",
+            "agent": "fake",
+            "attempts": 1,
+        },
     )
     stage_in.write(input_file)
 
@@ -482,7 +504,7 @@ def test_run_stage_skeleton_format_config(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj_default),
-        config={"strategy": "rstest", "agent": "fake"},
+        config={"command": "generate", "strategy": "rstest", "agent": "fake"},
     ).write(in_default)
 
     code = run_stage(in_default, out_default, agent_override=FakeAgentBinary())
@@ -500,10 +522,183 @@ def test_run_stage_skeleton_format_config(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj_all),
-        config={"strategy": "rstest", "agent": "fake", "skeleton_format": "all"},
+        config={
+            "command": "generate",
+            "strategy": "rstest",
+            "agent": "fake",
+            "skeleton_format": "all",
+        },
     ).write(in_all)
 
     code = run_stage(in_all, out_all, agent_override=FakeAgentBinary())
     assert code == 0
     assert (out_proj_all / "SKELETON.json").exists()
     assert (out_proj_all / "SKELETON.md").exists()
+
+
+def test_run_stage_default_command_is_run(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    (src_proj / "src").mkdir()
+    (src_proj / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    # No "command" in config -> defaults to "run"
+    stage_in = StageInput(
+        run_id="run-default-cmd",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"strategy": "rstest"},
+    )
+    stage_in.write(input_file)
+
+    setup_called = False
+
+    def mock_setup(self, p, **kwargs):
+        nonlocal setup_called
+        setup_called = True
+
+    monkeypatch.setattr(RstestStrategy, "setup_workspace", mock_setup)
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True, tests_count=4, successes_count=4
+        ),
+    )
+
+    code = run_stage(input_file, output_file)
+    assert code == 0
+    assert setup_called is True
+    assert output_file.exists()
+
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.error is None
+    assert stage_out.metrics.get("tests_count") == 4
+    assert stage_out.metrics.get("passed") is True
+    assert stage_out.metrics.get("converged") is True
+    assert stage_out.models == ()
+    assert stage_out.usage is None
+
+
+def test_run_stage_explicit_run_command_failure(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-explicit-fail",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"command": "run", "strategy": "rstest"},
+    )
+    stage_in.write(input_file)
+
+    monkeypatch.setattr(RstestStrategy, "setup_workspace", lambda self, p, **kw: None)
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=False, tests_count=3, failures_count=2, errors_count=1
+        ),
+    )
+
+    code = run_stage(input_file, output_file)
+    assert code == 1
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert stage_out.error is not None
+    assert "2 failure(s)" in stage_out.error
+
+
+def test_run_stage_setup_command(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-setup-cmd",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"command": "setup", "strategy": "rstest", "overwrite": True},
+    )
+    stage_in.write(input_file)
+
+    captured_overwrite = None
+
+    def mock_setup(self, p, **kwargs):
+        nonlocal captured_overwrite
+        captured_overwrite = kwargs.get("overwrite")
+
+    monkeypatch.setattr(RstestStrategy, "setup_workspace", mock_setup)
+
+    code = run_stage(input_file, output_file)
+    assert code == 0
+    assert captured_overwrite is True
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.error is None
+    assert stage_out.metrics.get("command") == "setup"
+
+
+def test_run_stage_teardown_command(tmp_path: Path, monkeypatch) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-teardown-cmd",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"command": "teardown", "strategy": "rstest"},
+    )
+    stage_in.write(input_file)
+
+    teardown_called = False
+
+    def mock_teardown(self, p):
+        nonlocal teardown_called
+        teardown_called = True
+
+    monkeypatch.setattr(RstestStrategy, "teardown", mock_teardown)
+
+    code = run_stage(input_file, output_file)
+    assert code == 0
+    assert teardown_called is True
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.error is None
+    assert stage_out.metrics.get("command") == "teardown"
