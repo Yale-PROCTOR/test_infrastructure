@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -63,6 +63,16 @@ class TestGenConfig(BaseModel):
                 data = dict(data)
                 data["complete_vectors"] = data.pop("auto_complete")
         return data
+
+    @model_validator(mode="after")
+    def _validate_command_requirements(self) -> Self:
+        if (
+            self.command == "generate"
+            and self.agent != "fake"
+            and (not self.model or not self.model.strip())
+        ):
+            raise ValueError("`model` is required when `command` is 'generate'.")
+        return self
 
     def get_strategy_kwargs(self) -> dict[str, Any]:
         """Extract keyword arguments relevant to strategy initialization."""

@@ -47,6 +47,7 @@ def test_test_gen_config_custom() -> None:
         command="generate",
         strategy="cando2",
         agent="claude-code",
+        model="claude-3-5-sonnet",
         attempts=5,
         timeout_s=150.0,
         vector_timeout_s=45.0,
@@ -56,11 +57,26 @@ def test_test_gen_config_custom() -> None:
     assert cfg.command == "generate"
     assert cfg.strategy == "cando2"
     assert cfg.agent == "claude-code"
+    assert cfg.model == "claude-3-5-sonnet"
     assert cfg.attempts == 5
     assert cfg.timeout_s == 150.0
     assert cfg.vector_timeout_s == 45.0
     assert cfg.runner == Path("/tmp/runner")
     assert cfg.cando2_path == Path("/tmp/cando2")
+
+
+def test_test_gen_config_generate_requires_model() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from test_infrastructure.core.models import TestGenConfig
+
+    with pytest.raises(ValidationError, match="`model` is required"):
+        TestGenConfig(command="generate", agent="opencode")
+
+    # Fake agent does not require model
+    cfg_fake = TestGenConfig(command="generate", agent="fake")
+    assert cfg_fake.model is None
 
 
 def test_test_gen_config_aliases_and_strategy_kwargs() -> None:

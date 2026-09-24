@@ -117,7 +117,7 @@ def test_execute_generate(tmp_path: Path, monkeypatch) -> None:
         lambda self, workspace_dir, initial_assets, artifacts_dir: expected_result,
     )
 
-    cfg = TestGenConfig(command="generate", strategy="cando2")
+    cfg = TestGenConfig(command="generate", strategy="cando2", model="test-model")
     res = execute_generate(
         cfg,
         tmp_path,

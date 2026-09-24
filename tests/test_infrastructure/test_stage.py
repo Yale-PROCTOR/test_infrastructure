@@ -144,6 +144,7 @@ def test_run_stage_coverage_threshold_metrics(tmp_path: Path, monkeypatch) -> No
         config={
             "command": "generate",
             "strategy": "rstest",
+            "agent": "fake",
             "min_coverage": 80.0,
             "collect_coverage": True,
         },
@@ -193,7 +194,12 @@ def test_run_stage_failure_error_summary(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"command": "generate", "strategy": "rstest", "attempts": 1},
+        config={
+            "command": "generate",
+            "strategy": "rstest",
+            "agent": "fake",
+            "attempts": 1,
+        },
     )
     stage_in.write(input_file)
 
@@ -702,3 +708,30 @@ def test_run_stage_teardown_command(tmp_path: Path, monkeypatch) -> None:
     assert stage_out.status == "success"
     assert stage_out.error is None
     assert stage_out.metrics.get("command") == "teardown"
+
+
+def test_run_stage_generate_missing_model_fails(tmp_path: Path) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    out_proj = tmp_path / "out_proj"
+
+    stage_in = StageInput(
+        run_id="run-missing-model",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"command": "generate", "strategy": "cando2", "agent": "opencode"},
+    )
+    stage_in.write(input_file)
+
+    code = run_stage(input_file, output_file)
+    assert code == 1
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert "`model` is required when `command` is 'generate'" in str(stage_out.error)

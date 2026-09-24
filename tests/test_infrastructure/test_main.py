@@ -206,6 +206,8 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
             str(project_dir),
             "--run-dir",
             str(run_dir),
+            "--model",
+            "test-model",
         ]
     )
     assert rc == 0
@@ -277,6 +279,8 @@ def test_main_cli_generate_with_skeleton_format_all(
             str(project_dir),
             "--run-dir",
             str(run_dir),
+            "--model",
+            "test-model",
         ]
     )
     assert rc == 0
@@ -332,6 +336,8 @@ def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
             "--project-dir",
             str(project_dir),
             "--in-place",
+            "--model",
+            "test-model",
         ]
     )
     assert rc == 0
@@ -526,6 +532,8 @@ def test_main_cli_generate_cando2(monkeypatch, tmp_path: Path) -> None:
             str(project_dir),
             "--run-dir",
             str(run_dir),
+            "--model",
+            "test-model",
         ]
     )
     assert rc == 0
@@ -965,9 +973,32 @@ def test_main_generate_with_min_coverage(tmp_path: Path, monkeypatch) -> None:
             "--coverage",
             "--min-coverage",
             "80.0",
+            "--model",
+            "test-model",
         ]
     )
     assert rc == 0
     assert len(captured_configs) == 1
     assert captured_configs[0].collect_coverage is True
     assert captured_configs[0].min_coverage == 80.0
+
+
+def test_main_cli_generate_missing_model_fails(tmp_path: Path) -> None:
+    project_dir = tmp_path / "src_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "src_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    rc = main(
+        [
+            "generate",
+            "rstest",
+            "--target-kind",
+            "lib",
+            "--project-dir",
+            str(project_dir),
+            "--in-place",
+        ]
+    )
+    assert rc == 1

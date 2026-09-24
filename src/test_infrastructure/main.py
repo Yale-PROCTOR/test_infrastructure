@@ -385,25 +385,29 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig] | N
     target_kind = resolve_target_kind(project_dir, getattr(args, "target_kind", None))
     runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
 
-    config = TestGenConfig(
-        command=args.command,
-        strategy=strategy_name,
-        target_kind=target_kind,
-        skeleton_format=getattr(args, "skeleton_format", "json"),
-        agent=getattr(args, "agent", "opencode"),
-        model=getattr(args, "model", None),
-        attempts=getattr(args, "attempts", 3),
-        timeout_s=getattr(args, "timeout", 900.0),
-        collect_coverage=getattr(args, "coverage", False),
-        min_coverage=getattr(args, "min_coverage", None),
-        complete_vectors=bool(getattr(args, "auto_complete", False)),
-        bin_override=resolve_cli_path(getattr(args, "bin_override", None)),
-        lib_override=resolve_cli_path(getattr(args, "lib_override", None)),
-        vectors=resolve_cli_path(getattr(args, "vectors", None)),
-        runner=runner_path,
-        cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
-        vector_timeout_s=getattr(args, "vector_timeout", 30.0),
-    )
+    try:
+        config = TestGenConfig(
+            command=args.command,
+            strategy=strategy_name,
+            target_kind=target_kind,
+            skeleton_format=getattr(args, "skeleton_format", "json"),
+            agent=getattr(args, "agent", "opencode"),
+            model=getattr(args, "model", None),
+            attempts=getattr(args, "attempts", 3),
+            timeout_s=getattr(args, "timeout", 900.0),
+            collect_coverage=getattr(args, "coverage", False),
+            min_coverage=getattr(args, "min_coverage", None),
+            complete_vectors=bool(getattr(args, "auto_complete", False)),
+            bin_override=resolve_cli_path(getattr(args, "bin_override", None)),
+            lib_override=resolve_cli_path(getattr(args, "lib_override", None)),
+            vectors=resolve_cli_path(getattr(args, "vectors", None)),
+            runner=runner_path,
+            cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
+            vector_timeout_s=getattr(args, "vector_timeout", 30.0),
+        )
+    except Exception as e:
+        logger.error("Configuration error: %s", e)
+        return None
     return project_dir, config
 
 
