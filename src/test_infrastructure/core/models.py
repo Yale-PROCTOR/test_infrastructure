@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EvaluationResult(BaseModel):
@@ -24,11 +24,16 @@ class EvaluationResult(BaseModel):
     coverage_summary: dict[str, Any] | None = None
 
 
+CommandKind = Literal["generate", "setup", "run", "teardown"]
+StrategyName = Literal["cando2", "rstest"]
+
+
 class TestGenConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
     __test__ = False
 
-    strategy: str = "rstest"
+    command: CommandKind = "run"
+    strategy: StrategyName = "cando2"
     target_kind: Literal["lib", "bin"] | None = None
     skeleton_format: Literal["json", "markdown", "all"] = "json"
     agent: str = "opencode"
@@ -41,6 +46,36 @@ class TestGenConfig(BaseModel):
     collect_coverage: bool = False
     min_coverage: float | None = Field(default=None, ge=0.0, le=100.0)
     complete_vectors: bool = True
+    vector_timeout_s: float = Field(default=30.0, gt=0.0)
+    runner: Path | None = None
+    cando2_path: Path | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_aliases(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            # Accept vector_timeout as alias for vector_timeout_s
+            if "vector_timeout" in data and "vector_timeout_s" not in data:
+                data = dict(data)
+                data["vector_timeout_s"] = data.pop("vector_timeout")
+            # Accept auto_complete as alias for complete_vectors
+            if "auto_complete" in data and "complete_vectors" not in data:
+                data = dict(data)
+                data["complete_vectors"] = data.pop("auto_complete")
+        return data
+
+    def get_strategy_kwargs(self) -> dict[str, Any]:
+        """Extract keyword arguments relevant to strategy initialization."""
+        kwargs: dict[str, Any] = {
+            "bin_override": self.bin_override,
+            "lib_override": self.lib_override,
+            "vector_timeout_s": self.vector_timeout_s,
+        }
+        if self.runner is not None:
+            kwargs["runner"] = self.runner
+        if self.cando2_path is not None:
+            kwargs["cando2_path"] = self.cando2_path
+        return kwargs
 
 
 class TestGenRunResult(BaseModel):

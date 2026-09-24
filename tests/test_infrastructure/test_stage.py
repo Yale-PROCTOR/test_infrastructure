@@ -57,7 +57,7 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"agent": "fake", "attempts": 2},
+        config={"strategy": "rstest", "agent": "fake", "attempts": 2},
     )
     stage_in.write(input_file)
 
@@ -116,7 +116,7 @@ def test_run_stage_unknown_strategy(tmp_path: Path) -> None:
     stage_out = StageOutput.read(output_file)
     assert stage_out.status == "failure"
     assert stage_out.error is not None
-    assert "Invalid strategy 'non_existent_strategy'" in stage_out.error
+    assert "Invalid" in stage_out.error and "strategy" in stage_out.error.lower()
 
 
 def test_run_stage_coverage_threshold_metrics(tmp_path: Path, monkeypatch) -> None:
@@ -136,7 +136,7 @@ def test_run_stage_coverage_threshold_metrics(tmp_path: Path, monkeypatch) -> No
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"min_coverage": 80.0, "collect_coverage": True},
+        config={"strategy": "rstest", "min_coverage": 80.0, "collect_coverage": True},
     )
     stage_in.write(input_file)
 
@@ -183,7 +183,7 @@ def test_run_stage_failure_error_summary(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"attempts": 1},
+        config={"strategy": "rstest", "attempts": 1},
     )
     stage_in.write(input_file)
 
@@ -232,7 +232,11 @@ def test_run_stage_populates_models_and_usage(tmp_path: Path, monkeypatch) -> No
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
-        config={"agent": "opencode", "model": "opencode/x-preview-f-free"},
+        config={
+            "strategy": "rstest",
+            "agent": "opencode",
+            "model": "opencode/x-preview-f-free",
+        },
     )
     stage_in.write(input_file)
 
@@ -478,7 +482,7 @@ def test_run_stage_skeleton_format_config(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj_default),
-        config={"agent": "fake"},
+        config={"strategy": "rstest", "agent": "fake"},
     ).write(in_default)
 
     code = run_stage(in_default, out_default, agent_override=FakeAgentBinary())
@@ -496,7 +500,7 @@ def test_run_stage_skeleton_format_config(tmp_path: Path, monkeypatch) -> None:
         stage_id="test_generation",
         inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj_all),
-        config={"agent": "fake", "skeleton_format": "all"},
+        config={"strategy": "rstest", "agent": "fake", "skeleton_format": "all"},
     ).write(in_all)
 
     code = run_stage(in_all, out_all, agent_override=FakeAgentBinary())

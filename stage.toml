@@ -16,10 +16,16 @@ rule_set     = false
 
 # Documentation only; the stage validates its own config and ignores keys it does not know.
 [config]
-strategy = { type = "string", default = "rstest", doc = "Test generation strategy (rstest)" }
-agent = { type = "string", default = "opencode", doc = "Coding agent binary to drive (opencode, claude, fake)" }
+command = { type = "string", default = "run", doc = "Action to execute: run (default, cost-safe), generate, setup, teardown" }
+strategy = { type = "string", default = "cando2", doc = "Test generation strategy (cando2, rstest)" }
+agent = { type = "string", default = "opencode", doc = "Coding agent binary to drive (opencode, claude-code, antigravity, fake)" }
+model = { type = "string", default = "", doc = "Model identifier to pass to agent" }
 attempts = { type = "integer", default = 3, doc = "Maximum iteration attempts for convergence" }
-collect_coverage = { type = "boolean", default = false, doc = "Collect LLVM source code coverage" }
-min_coverage = { type = "float", default = 0.0, doc = "Minimum line coverage percentage required for convergence" }
+collect_coverage = { type = "boolean", default = true, doc = "Collect LLVM source code coverage" }
+min_coverage = { type = "float", default = 80.0, doc = "Minimum line coverage percentage required for convergence" }
+complete_vectors = { type = "boolean", default = true, doc = "Automatically complete expected outputs for qualifying test vectors" }
+vector_timeout_s = { type = "float", default = 30.0, doc = "Timeout in seconds for individual test vectors" }
+runner = { type = "string", default = "", doc = "Path to initial cando2 library runner directory" }
+cando2_path = { type = "string", default = "", doc = "Path to custom cando2 installation or binary" }
 bin_override = { type = "string", default = "", doc = "Path to custom binary executable override" }
 lib_override = { type = "string", default = "", doc = "Path to custom library (.rlib) artifact to link against" }

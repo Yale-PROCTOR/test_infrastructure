@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from test_infrastructure.core.models import (
     EvaluationResult,
     TestGenRunResult,
@@ -27,25 +29,65 @@ def test_test_gen_config_defaults() -> None:
     from test_infrastructure.core.models import TestGenConfig
 
     cfg = TestGenConfig()
-    assert cfg.strategy == "rstest"
+    assert cfg.command == "run"
+    assert cfg.strategy == "cando2"
     assert cfg.agent == "opencode"
     assert cfg.attempts == 3
     assert cfg.timeout_s == 900.0
+    assert cfg.vector_timeout_s == 30.0
+    assert cfg.runner is None
+    assert cfg.cando2_path is None
+    assert cfg.complete_vectors is True
 
 
 def test_test_gen_config_custom() -> None:
     from test_infrastructure.core.models import TestGenConfig
 
     cfg = TestGenConfig(
-        strategy="custom",
+        command="generate",
+        strategy="cando2",
         agent="claude-code",
         attempts=5,
         timeout_s=150.0,
+        vector_timeout_s=45.0,
+        runner=Path("/tmp/runner"),
+        cando2_path=Path("/tmp/cando2"),
     )
-    assert cfg.strategy == "custom"
+    assert cfg.command == "generate"
+    assert cfg.strategy == "cando2"
     assert cfg.agent == "claude-code"
     assert cfg.attempts == 5
     assert cfg.timeout_s == 150.0
+    assert cfg.vector_timeout_s == 45.0
+    assert cfg.runner == Path("/tmp/runner")
+    assert cfg.cando2_path == Path("/tmp/cando2")
+
+
+def test_test_gen_config_aliases_and_strategy_kwargs() -> None:
+    from test_infrastructure.core.models import TestGenConfig
+    from test_infrastructure.core.registry import build_strategy
+
+    cfg = TestGenConfig.model_validate(
+        {
+            "command": "setup",
+            "strategy": "cando2",
+            "vector_timeout": 60.0,
+            "auto_complete": False,
+            "runner": "/tmp/custom_runner",
+            "cando_path": "/tmp/custom_cando",
+        }
+    )
+    assert cfg.command == "setup"
+    assert cfg.vector_timeout_s == 60.0
+    assert cfg.complete_vectors is False
+    assert cfg.runner == Path("/tmp/custom_runner")
+
+    kwargs = cfg.get_strategy_kwargs()
+    assert kwargs["vector_timeout_s"] == 60.0
+    assert kwargs["runner"] == Path("/tmp/custom_runner")
+
+    strategy = build_strategy(cfg)
+    assert strategy.name == "cando2"
 
 
 def test_test_gen_run_result() -> None:

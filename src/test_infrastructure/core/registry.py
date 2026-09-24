@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from test_infrastructure.core.protocols import TestGenStrategy
+
+if TYPE_CHECKING:
+    from test_infrastructure.core.models import TestGenConfig
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +44,11 @@ def get_strategy(name: str, **kwargs: Any) -> TestGenStrategy:
         or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
     }
     return factory(**filtered)
+
+
+def build_strategy(config: TestGenConfig) -> TestGenStrategy:
+    """Retrieve and instantiate a strategy configured via TestGenConfig."""
+    return get_strategy(config.strategy, **config.get_strategy_kwargs())
 
 
 def list_strategies() -> list[str]:
