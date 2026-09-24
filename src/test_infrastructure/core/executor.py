@@ -149,3 +149,60 @@ def execute_command(
         execute_teardown(config, workspace_dir, strategy=strategy)
         return None, True
     raise ValueError(f"Unknown command: {config.command}")
+
+
+def build_evaluation_metrics(
+    eval_res: EvaluationResult,
+    min_coverage: float | None = None,
+    converged: bool | None = None,
+    extra_metrics: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Extracts unified metrics dictionary from an EvaluationResult."""
+    metrics: dict[str, Any] = {
+        "tests_count": eval_res.tests_count,
+        "successes_count": eval_res.successes_count,
+        "failures_count": eval_res.failures_count,
+        "errors_count": eval_res.errors_count,
+        "passed": eval_res.passed,
+    }
+    if converged is not None:
+        metrics["converged"] = converged
+    if extra_metrics:
+        metrics.update(extra_metrics)
+    if eval_res.coverage_percent is not None:
+        metrics["coverage_percent"] = eval_res.coverage_percent
+    if eval_res.coverage_summary is not None:
+        metrics["coverage_summary"] = eval_res.coverage_summary
+    if min_coverage is not None and eval_res.coverage_percent is not None:
+        metrics["coverage_threshold_met"] = eval_res.coverage_percent >= min_coverage
+    return metrics
+
+
+def format_evaluation_error(
+    eval_res: EvaluationResult,
+    min_coverage: float | None = None,
+    operation: str = "Test execution",
+) -> str | None:
+    """Formats a human-readable failure summary from an EvaluationResult."""
+    if eval_res.execution_error:
+        return eval_res.execution_error
+    if min_coverage is not None and (
+        eval_res.coverage_percent is None or eval_res.coverage_percent < min_coverage
+    ):
+        return (
+            f"Coverage threshold not met: {eval_res.coverage_percent}% < "
+            f"{min_coverage}%"
+        )
+    if (
+        not eval_res.passed
+        or eval_res.failures_count > 0
+        or eval_res.errors_count > 0
+        or eval_res.compiler_errors
+    ):
+        return (
+            f"{operation} failed: "
+            f"{eval_res.failures_count} failure(s), "
+            f"{eval_res.errors_count} error(s), "
+            f"{len(eval_res.compiler_errors)} compiler error(s)"
+        )
+    return None

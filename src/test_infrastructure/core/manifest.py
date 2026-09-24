@@ -99,6 +99,24 @@ def read_project_target_kind(project_dir: Path) -> str | None:
     return manifest.target_kind if manifest else None
 
 
+def read_project_runner(project_dir: Path) -> Path | None:
+    """Reads the test runner directory declared in testinfra.toml metadata.
+
+    Returns None if missing or not declared.
+    """
+    manifest = read_manifest(project_dir)
+    if manifest:
+        runner_val = manifest.metadata.get("runner") or (
+            manifest.metadata.get("cando2", {}).get("runner")
+            if isinstance(manifest.metadata.get("cando2"), dict)
+            else None
+        )
+        if runner_val:
+            candidate = project_dir / str(runner_val)
+            return candidate.resolve()
+    return None
+
+
 def remove_manifest(project_dir: Path) -> None:
     """Removes testinfra.toml manifest from project_dir if it exists."""
     manifest_path = project_dir / MANIFEST_FILENAME

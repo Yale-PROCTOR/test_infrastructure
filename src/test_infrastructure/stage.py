@@ -3,24 +3,25 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from test_infrastructure.core.agents import AgentBinary, get_agent
 from test_infrastructure.core.executor import (
-    execute_generate,
-    execute_run,
-    execute_setup,
-    execute_teardown,
+    build_evaluation_metrics,
+    execute_command,
+    format_evaluation_error,
+)
+from test_infrastructure.core.manifest import (
+    read_project_runner,
+    read_project_target_kind,
 )
 from test_infrastructure.core.models import (
-    CommandKind,
     EvaluationResult,
     TestGenConfig,
+    TestGenRunResult,
 )
-from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.core.registry import build_strategy
 from test_infrastructure.core.workspace import WorkspaceManager, setup_logging
 from test_infrastructure.envelope import (
@@ -32,255 +33,6 @@ from test_infrastructure.envelope import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class StageContext:
-    """Execution context passed to stage command handlers."""
-
-    stage_input: StageInput
-    config: TestGenConfig
-    workspace_dir: Path
-    strategy: TestGenStrategy
-    output_path: Path
-    artifacts_dir: Path | None = None
-    raw_config: dict[str, Any] = field(default_factory=dict)
-    agent_override: AgentBinary | None = None
-
-
-def _emit_stage_output(ctx: StageContext, stage_out: StageOutput) -> int:
-    """Serializes StageOutput, logs status, and returns the exit code."""
-    stage_out.write(ctx.output_path)
-    logger.info(
-        "Stage finished with status '%s'. Output written to %s",
-        stage_out.status,
-        ctx.output_path,
-    )
-    return 0 if stage_out.status == "success" else 1
-
-
-def _emit_stage_error(ctx: StageContext, error_message: str) -> int:
-    """Emits a failure StageOutput with error message and returns 1."""
-    stage_out = StageOutput(
-        status="failure",
-        stage_id=ctx.stage_input.stage_id,
-        outputs=OutputDestinations(
-            rust_project=ctx.workspace_dir,
-            artifacts_dir=ctx.stage_input.outputs.artifacts_dir,
-        ),
-        config_used=ctx.stage_input.config,
-        error=error_message,
-    )
-    return _emit_stage_output(ctx, stage_out)
-
-
-def _build_evaluation_metrics(
-    eval_res: EvaluationResult,
-    config: TestGenConfig,
-    converged: bool | None = None,
-    extra_metrics: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Extracts unified metrics from an EvaluationResult for StageOutput."""
-    metrics: dict[str, Any] = {
-        "tests_count": eval_res.tests_count,
-        "successes_count": eval_res.successes_count,
-        "failures_count": eval_res.failures_count,
-        "errors_count": eval_res.errors_count,
-        "passed": eval_res.passed,
-    }
-    if converged is not None:
-        metrics["converged"] = converged
-    if extra_metrics:
-        metrics.update(extra_metrics)
-    if eval_res.coverage_percent is not None:
-        metrics["coverage_percent"] = eval_res.coverage_percent
-    if eval_res.coverage_summary is not None:
-        metrics["coverage_summary"] = eval_res.coverage_summary
-    if config.min_coverage is not None and eval_res.coverage_percent is not None:
-        metrics["coverage_threshold_met"] = (
-            eval_res.coverage_percent >= config.min_coverage
-        )
-    return metrics
-
-
-def handle_stage_setup(ctx: StageContext) -> int:
-    """Handles the 'setup' stage command to scaffold test harnesses."""
-    try:
-        overwrite = bool(ctx.raw_config.get("overwrite", False))
-        execute_setup(
-            ctx.config, ctx.workspace_dir, strategy=ctx.strategy, overwrite=overwrite
-        )
-        stage_out = StageOutput(
-            status="success",
-            stage_id=ctx.stage_input.stage_id,
-            outputs=OutputDestinations(
-                rust_project=ctx.workspace_dir,
-                artifacts_dir=ctx.stage_input.outputs.artifacts_dir,
-            ),
-            config_used=ctx.stage_input.config,
-            metrics={"command": "setup"},
-        )
-        return _emit_stage_output(ctx, stage_out)
-    except Exception as e:
-        logger.error("Setup failed: %s", e)
-        return _emit_stage_error(ctx, f"Setup failed: {e}")
-
-
-def handle_stage_teardown(ctx: StageContext) -> int:
-    """Handles the 'teardown' stage command to purge harness artifacts."""
-    try:
-        execute_teardown(ctx.config, ctx.workspace_dir, strategy=ctx.strategy)
-        stage_out = StageOutput(
-            status="success",
-            stage_id=ctx.stage_input.stage_id,
-            outputs=OutputDestinations(
-                rust_project=ctx.workspace_dir,
-                artifacts_dir=ctx.stage_input.outputs.artifacts_dir,
-            ),
-            config_used=ctx.stage_input.config,
-            metrics={"command": "teardown"},
-        )
-        return _emit_stage_output(ctx, stage_out)
-    except Exception as e:
-        logger.error("Teardown failed: %s", e)
-        return _emit_stage_error(ctx, f"Teardown failed: {e}")
-
-
-def handle_stage_run(ctx: StageContext) -> int:
-    """Handles the 'run' stage command to execute test suites and check convergence."""
-    try:
-        eval_res, converged = execute_run(
-            ctx.config, ctx.workspace_dir, strategy=ctx.strategy
-        )
-    except Exception as e:
-        logger.error("Test execution failed: %s", e)
-        return _emit_stage_error(ctx, f"Test execution failed: {e}")
-
-    metrics = _build_evaluation_metrics(
-        eval_res=eval_res,
-        config=ctx.config,
-        converged=converged,
-    )
-
-    status = "success" if converged else "failure"
-    err_msg = None
-    if not converged:
-        if eval_res.execution_error:
-            err_msg = eval_res.execution_error
-        elif ctx.config.min_coverage is not None and (
-            eval_res.coverage_percent is None
-            or eval_res.coverage_percent < ctx.config.min_coverage
-        ):
-            err_msg = (
-                f"Coverage threshold not met: {eval_res.coverage_percent}% < "
-                f"{ctx.config.min_coverage}%"
-            )
-        else:
-            err_msg = (
-                f"Test execution failed: "
-                f"{eval_res.failures_count} failure(s), "
-                f"{eval_res.errors_count} error(s), "
-                f"{len(eval_res.compiler_errors)} compiler error(s)"
-            )
-
-    stage_out = StageOutput(
-        status=status,
-        stage_id=ctx.stage_input.stage_id,
-        outputs=OutputDestinations(
-            rust_project=ctx.workspace_dir,
-            artifacts_dir=ctx.stage_input.outputs.artifacts_dir,
-        ),
-        config_used=ctx.stage_input.config,
-        metrics=metrics,
-        error=err_msg,
-    )
-    return _emit_stage_output(ctx, stage_out)
-
-
-def handle_stage_generate(ctx: StageContext) -> int:
-    """Handles the 'generate' stage command to run the autonomous agent loop."""
-    if ctx.agent_override is not None:
-        agent = ctx.agent_override
-    else:
-        try:
-            agent = get_agent(ctx.config.agent, model=ctx.config.model)
-        except Exception as e:
-            logger.error("Failed to initialize agent '%s': %s", ctx.config.agent, e)
-            return _emit_stage_error(ctx, f"Invalid agent '{ctx.config.agent}': {e}")
-
-    try:
-        run_result = execute_generate(
-            ctx.config,
-            ctx.workspace_dir,
-            strategy=ctx.strategy,
-            agent=agent,
-            artifacts_dir=ctx.artifacts_dir,
-        )
-    except Exception as e:
-        logger.error("Test generation failed: %s", e)
-        return _emit_stage_error(ctx, f"Test generation failed: {e}")
-
-    status = "success" if run_result.success else "failure"
-    metrics = _build_evaluation_metrics(
-        eval_res=run_result.final_evaluation,
-        config=ctx.config,
-        extra_metrics={
-            "iterations": run_result.iterations,
-            **run_result.metrics,
-        },
-    )
-
-    err_msg = None
-    if not run_result.success:
-        err_msg = run_result.final_evaluation.execution_error or (
-            f"Test generation failed: "
-            f"{run_result.final_evaluation.failures_count} failure(s), "
-            f"{run_result.final_evaluation.errors_count} error(s), "
-            f"{len(run_result.final_evaluation.compiler_errors)} compiler error(s)"
-        )
-
-    usage_summary = UsageSummary(
-        calls=run_result.metrics.get("agent_steps_count")
-        or run_result.metrics.get("tool_calls_count", 0),
-        input_tokens=run_result.metrics.get("input_tokens", 0),
-        cached_input_tokens=run_result.metrics.get("cached_read_tokens", 0),
-        output_tokens=run_result.metrics.get("output_tokens", 0),
-        reasoning_tokens=run_result.metrics.get("reasoning_tokens"),
-        cost_usd=run_result.metrics.get("cost_usd"),
-    )
-    models_info = (
-        (
-            ModelInfo(
-                provider=ctx.config.agent,
-                model=ctx.config.model or ctx.config.agent,
-            ),
-        )
-        if ctx.config.agent != "fake"
-        else ()
-    )
-
-    stage_out = StageOutput(
-        status=status,
-        stage_id=ctx.stage_input.stage_id,
-        outputs=OutputDestinations(
-            rust_project=ctx.workspace_dir,
-            artifacts_dir=ctx.stage_input.outputs.artifacts_dir,
-        ),
-        config_used=ctx.stage_input.config,
-        models=models_info,
-        usage=usage_summary,
-        metrics=metrics,
-        error=err_msg,
-    )
-    return _emit_stage_output(ctx, stage_out)
-
-
-STAGE_HANDLERS: dict[CommandKind, Callable[[StageContext], int]] = {
-    "setup": handle_stage_setup,
-    "teardown": handle_stage_teardown,
-    "run": handle_stage_run,
-    "generate": handle_stage_generate,
-}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -308,6 +60,136 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def build_stage_config(stage_input: StageInput) -> TestGenConfig:
+    """Builds and validates TestGenConfig from StageInput and project manifest."""
+    raw_config = dict(stage_input.config)
+    if stage_input.framework.timeout_s is not None:
+        raw_config["timeout_s"] = float(stage_input.framework.timeout_s)
+    if stage_input.inputs.test_package is not None and "runner" not in raw_config:
+        raw_config["runner"] = stage_input.inputs.test_package
+    if stage_input.inputs.test_vectors is not None and "vectors" not in raw_config:
+        raw_config["vectors"] = stage_input.inputs.test_vectors
+
+    # Project manifest fallbacks for runner and target_kind
+    src_rust = stage_input.inputs.rust_project
+    if src_rust and src_rust.exists():
+        if "runner" not in raw_config:
+            runner_from_manifest = read_project_runner(src_rust)
+            if runner_from_manifest:
+                raw_config["runner"] = runner_from_manifest
+        if "target_kind" not in raw_config:
+            target_kind_from_manifest = read_project_target_kind(src_rust)
+            if target_kind_from_manifest:
+                raw_config["target_kind"] = target_kind_from_manifest
+
+    return TestGenConfig.model_validate(raw_config)
+
+
+def build_stage_output(
+    stage_input: StageInput,
+    config: TestGenConfig,
+    workspace_dir: Path,
+    result: EvaluationResult | TestGenRunResult | None,
+    success: bool,
+) -> StageOutput:
+    """Constructs the standard Proctor StageOutput envelope from execution results."""
+    status = "success" if success else "failure"
+    metrics: dict[str, Any] = {}
+    err_msg: str | None = None
+    models: tuple[ModelInfo, ...] = ()
+    usage: UsageSummary | None = None
+
+    if config.command in ("setup", "teardown"):
+        metrics = {"command": config.command}
+
+    elif config.command == "run":
+        assert isinstance(result, EvaluationResult)
+        metrics = build_evaluation_metrics(
+            result, min_coverage=config.min_coverage, converged=success
+        )
+        if not success:
+            err_msg = format_evaluation_error(
+                result, min_coverage=config.min_coverage, operation="Test execution"
+            )
+
+    elif config.command == "generate":
+        assert isinstance(result, TestGenRunResult)
+        metrics = build_evaluation_metrics(
+            result.final_evaluation,
+            min_coverage=config.min_coverage,
+            extra_metrics={"iterations": result.iterations, **result.metrics},
+        )
+        if not success:
+            err_msg = format_evaluation_error(
+                result.final_evaluation,
+                min_coverage=config.min_coverage,
+                operation="Test generation",
+            )
+        usage = UsageSummary(
+            calls=result.metrics.get("agent_steps_count")
+            or result.metrics.get("tool_calls_count", 0),
+            input_tokens=result.metrics.get("input_tokens", 0),
+            cached_input_tokens=result.metrics.get("cached_read_tokens", 0),
+            output_tokens=result.metrics.get("output_tokens", 0),
+            reasoning_tokens=result.metrics.get("reasoning_tokens"),
+            cost_usd=result.metrics.get("cost_usd"),
+        )
+        if config.agent != "fake":
+            models = (
+                ModelInfo(
+                    provider=config.agent,
+                    model=config.model or config.agent,
+                ),
+            )
+
+    return StageOutput(
+        status=status,
+        stage_id=stage_input.stage_id,
+        outputs=OutputDestinations(
+            rust_project=workspace_dir,
+            artifacts_dir=stage_input.outputs.artifacts_dir,
+        ),
+        config_used=stage_input.config,
+        models=models,
+        usage=usage,
+        metrics=metrics,
+        error=err_msg,
+    )
+
+
+def _emit_stage_output(output_path: Path, stage_out: StageOutput) -> int:
+    """Serializes StageOutput, logs status, and returns the exit code."""
+    stage_out.write(output_path)
+    logger.info(
+        "Stage finished with status '%s'. Output written to %s",
+        stage_out.status,
+        output_path,
+    )
+    return 0 if stage_out.status == "success" else 1
+
+
+def _emit_stage_error(
+    stage_id: str,
+    output_path: Path,
+    error: str,
+    workspace_dir: Path | None = None,
+    artifacts_dir: Path | None = None,
+    config_used: dict[str, Any] | None = None,
+) -> int:
+    """Emits a failure StageOutput with error message and returns 1."""
+    stage_out = StageOutput(
+        status="failure",
+        stage_id=stage_id,
+        outputs=OutputDestinations(
+            rust_project=workspace_dir,
+            artifacts_dir=artifacts_dir,
+        ),
+        config_used=config_used or {},
+        error=error,
+    )
+    return _emit_stage_output(output_path, stage_out)
+
+
 def run_stage(
     input_path: Path,
     output_path: Path,
@@ -321,43 +203,29 @@ def run_stage(
         stage_input = StageInput.read(input_path)
     except Exception as e:
         logger.error("Failed to read stage input from %s: %s", input_path, e)
-        StageOutput(
-            status="failure",
-            stage_id="test_generation",
-            error=f"Invalid stage_input.json: {e}",
-        ).write(output_path)
-        return 1
+        return _emit_stage_error(
+            "test_generation", output_path, f"Invalid stage_input.json: {e}"
+        )
 
     src_rust = stage_input.inputs.rust_project
     if src_rust is None or not src_rust.exists():
         logger.error("Input rust_project is missing: %s", src_rust)
-        StageOutput(
-            status="failure",
-            stage_id=stage_input.stage_id,
-            error=f"Input rust_project does not exist: {src_rust}",
-        ).write(output_path)
-        return 1
-
-    raw_config = dict(stage_input.config)
-    if stage_input.framework.timeout_s is not None:
-        raw_config["timeout_s"] = float(stage_input.framework.timeout_s)
-    if stage_input.inputs.test_package is not None and "runner" not in raw_config:
-        raw_config["runner"] = stage_input.inputs.test_package
-    if stage_input.inputs.test_vectors is not None and "vectors" not in raw_config:
-        raw_config["vectors"] = stage_input.inputs.test_vectors
+        return _emit_stage_error(
+            stage_input.stage_id,
+            output_path,
+            f"Input rust_project does not exist: {src_rust}",
+        )
 
     try:
-        config = TestGenConfig.model_validate(raw_config)
+        config = build_stage_config(stage_input)
     except Exception as e:
         logger.error("Failed to validate stage configuration: %s", e)
-        StageOutput(
-            status="failure",
-            stage_id=stage_input.stage_id,
-            error=f"Invalid stage configuration: {e}",
-        ).write(output_path)
-        return 1
+        return _emit_stage_error(
+            stage_input.stage_id,
+            output_path,
+            f"Invalid stage configuration: {e}",
+        )
 
-    # Determine destination workspace directory
     dst_rust = stage_input.outputs.rust_project
     if dst_rust is None:
         if stage_input.framework.workdir is not None:
@@ -373,53 +241,73 @@ def run_stage(
         )
     except Exception as e:
         logger.error("Failed to stage project workspace: %s", e)
-        StageOutput(
-            status="failure",
-            stage_id=stage_input.stage_id,
-            error=f"Failed to stage project workspace: {e}",
-        ).write(output_path)
-        return 1
+        return _emit_stage_error(
+            stage_input.stage_id,
+            output_path,
+            f"Failed to stage project workspace: {e}",
+        )
 
     try:
         strategy = build_strategy(config)
     except Exception as e:
         logger.error("Failed to initialize strategy '%s': %s", config.strategy, e)
-        StageOutput(
-            status="failure",
-            stage_id=stage_input.stage_id,
-            error=f"Invalid strategy '{config.strategy}': {e}",
-        ).write(output_path)
-        return 1
+        return _emit_stage_error(
+            stage_input.stage_id,
+            output_path,
+            f"Invalid strategy '{config.strategy}': {e}",
+        )
 
     artifacts_dir = stage_input.outputs.artifacts_dir
     if artifacts_dir is None and stage_input.framework.workdir is not None:
         artifacts_dir = stage_input.framework.workdir / "artifacts"
 
-    handler = STAGE_HANDLERS.get(config.command)
-    if handler is None:
-        StageOutput(
-            status="failure",
-            stage_id=stage_input.stage_id,
-            outputs=OutputDestinations(
-                rust_project=workspace_dir,
-                artifacts_dir=stage_input.outputs.artifacts_dir,
-            ),
-            config_used=stage_input.config,
-            error=f"Unsupported command '{config.command}'",
-        ).write(output_path)
-        return 1
+    agent = None
+    if config.command == "generate":
+        if agent_override is not None:
+            agent = agent_override
+        else:
+            try:
+                agent = get_agent(config.agent, model=config.model)
+            except Exception as e:
+                logger.error("Failed to initialize agent '%s': %s", config.agent, e)
+                return _emit_stage_error(
+                    stage_input.stage_id,
+                    output_path,
+                    f"Invalid agent '{config.agent}': {e}",
+                    workspace_dir=workspace_dir,
+                    artifacts_dir=artifacts_dir,
+                    config_used=stage_input.config,
+                )
 
-    ctx = StageContext(
+    try:
+        overwrite = bool(stage_input.config.get("overwrite", False))
+        result, success = execute_command(
+            config=config,
+            workspace_dir=workspace_dir,
+            strategy=strategy,
+            agent=agent,
+            artifacts_dir=artifacts_dir,
+            overwrite=overwrite,
+        )
+    except Exception as e:
+        logger.error("%s failed: %s", config.command.capitalize(), e)
+        return _emit_stage_error(
+            stage_input.stage_id,
+            output_path,
+            f"{config.command.capitalize()} failed: {e}",
+            workspace_dir=workspace_dir,
+            artifacts_dir=artifacts_dir,
+            config_used=stage_input.config,
+        )
+
+    stage_out = build_stage_output(
         stage_input=stage_input,
         config=config,
         workspace_dir=workspace_dir,
-        strategy=strategy,
-        output_path=output_path,
-        artifacts_dir=artifacts_dir,
-        raw_config=raw_config,
-        agent_override=agent_override,
+        result=result,
+        success=success,
     )
-    return handler(ctx)
+    return _emit_stage_output(output_path, stage_out)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

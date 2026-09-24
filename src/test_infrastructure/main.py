@@ -9,25 +9,24 @@ from pathlib import Path
 from typing import Literal
 
 from test_infrastructure.core.agents import get_agent
-from test_infrastructure.core.executor import (
-    execute_generate,
-    execute_run,
-    execute_setup,
-    execute_teardown,
-)
+from test_infrastructure.core.executor import execute_command
 from test_infrastructure.core.manifest import (
-    read_manifest,
+    read_project_runner,
     read_project_strategy,
     read_project_target_kind,
 )
-from test_infrastructure.core.models import StrategyName, TestGenConfig
+from test_infrastructure.core.models import (
+    EvaluationResult,
+    StrategyName,
+    TestGenConfig,
+    TestGenRunResult,
+)
 from test_infrastructure.core.registry import get_strategy_factories
 from test_infrastructure.core.workspace import (
     WorkspaceManager,
     redirect_streams,
     setup_logging,
 )
-from test_infrastructure.stage import run_stage
 
 logger = logging.getLogger(__name__)
 
@@ -278,31 +277,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_strategy_options(teardown_p)
 
-    # 5. stage subcommand (Proctor envelope)
-    stage_p = subparsers.add_parser(
-        "stage",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        help="Run test generation stage via Proctor envelope (stage_input.json)",
-    )
-    stage_p.add_argument(
-        "--debug",
-        action="store_true",
-        help="Enable debug logging",
-    )
-    stage_p.add_argument(
-        "--input",
-        type=Path,
-        required=True,
-        help="Path to stage_input.json",
-    )
-    stage_p.add_argument(
-        "--output",
-        type=Path,
-        required=True,
-        help="Path to stage_output.json",
-    )
-
-    # 6. skeleton subcommand (extract symbolic project skeleton)
+    # 5. skeleton subcommand (extract symbolic project skeleton)
     skeleton_p = subparsers.add_parser(
         "skeleton",
         parents=[project_parser],
@@ -335,16 +310,7 @@ def resolve_runner(
     """Resolves runner directory from argument or project manifest."""
     if requested_runner:
         return resolve_cli_path(requested_runner)
-    manifest = read_manifest(project_dir)
-    if manifest:
-        runner_val = manifest.metadata.get("runner") or (
-            manifest.metadata.get("cando2", {}).get("runner")
-            if isinstance(manifest.metadata.get("cando2"), dict)
-            else None
-        )
-        if runner_val:
-            return resolve_cli_path(project_dir / str(runner_val))
-    return None
+    return read_project_runner(project_dir)
 
 
 def resolve_strategy_name(
@@ -382,16 +348,6 @@ def resolve_target_kind(
     return None
 
 
-def handle_stage(args: argparse.Namespace) -> int:
-    """Handles the 'stage' subcommand by delegating to run_stage()."""
-    input_path = resolve_cli_path(args.input)
-    output_path = resolve_cli_path(args.output)
-    if not input_path or not output_path:
-        logger.error("Invalid input or output path for stage")
-        return 1
-    return run_stage(input_path, output_path)
-
-
 def handle_skeleton(args: argparse.Namespace) -> int:
     """Handles the 'skeleton' subcommand to extract symbolic project AST."""
     project_dir = resolve_cli_path(args.project_dir)
@@ -413,97 +369,90 @@ def handle_skeleton(args: argparse.Namespace) -> int:
         return 1
 
 
-def handle_setup(args: argparse.Namespace) -> int:
-    """Handles the 'setup' subcommand to scaffold test harnesses."""
+def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig] | None:
+    """Validates CLI paths, resolves manifest defaults, and constructs TestGenConfig."""
     project_dir = resolve_cli_path(args.project_dir)
     if not project_dir or not project_dir.exists():
         logger.error("Project directory does not exist: %s", project_dir)
-        return 1
+        return None
 
-    strategy_name = resolve_strategy_name(project_dir, args.strategy, "setup")
+    strategy_name = resolve_strategy_name(
+        project_dir, getattr(args, "strategy", None), args.command
+    )
     if not strategy_name:
-        return 1
+        return None
 
-    target_kind = resolve_target_kind(project_dir, args.target_kind)
+    target_kind = resolve_target_kind(project_dir, getattr(args, "target_kind", None))
     runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
 
     config = TestGenConfig(
-        command="setup",
+        command=args.command,
         strategy=strategy_name,
         target_kind=target_kind,
-        timeout_s=args.timeout,
-        bin_override=resolve_cli_path(args.bin_override),
-        lib_override=resolve_cli_path(args.lib_override),
-        vectors=resolve_cli_path(args.vectors),
+        skeleton_format=getattr(args, "skeleton_format", "json"),
+        agent=getattr(args, "agent", "opencode"),
+        model=getattr(args, "model", None),
+        attempts=getattr(args, "attempts", 3),
+        timeout_s=getattr(args, "timeout", 900.0),
+        collect_coverage=getattr(args, "coverage", False),
+        min_coverage=getattr(args, "min_coverage", None),
+        complete_vectors=bool(getattr(args, "auto_complete", False)),
+        bin_override=resolve_cli_path(getattr(args, "bin_override", None)),
+        lib_override=resolve_cli_path(getattr(args, "lib_override", None)),
+        vectors=resolve_cli_path(getattr(args, "vectors", None)),
         runner=runner_path,
         cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
         vector_timeout_s=getattr(args, "vector_timeout", 30.0),
     )
-    try:
-        execute_setup(config, project_dir, overwrite=args.overwrite)
+    return project_dir, config
+
+
+def render_cli_output(
+    config: TestGenConfig,
+    result: EvaluationResult | TestGenRunResult | None,
+    success: bool,
+    args: argparse.Namespace,
+) -> int:
+    """Renders execution results to terminal/logs and returns the process exit code."""
+    if config.command == "setup":
         logger.info("Successfully set up test harness.")
         return 0
-    except Exception as e:
-        logger.error("Setup failed: %s", e, exc_info=args.debug)
-        return 1
 
+    if config.command == "teardown":
+        logger.info("Teardown completed successfully.")
+        return 0
 
-def handle_run(args: argparse.Namespace) -> int:
-    """Handles the 'run' subcommand to execute test suites and check convergence."""
-    project_dir = resolve_cli_path(args.project_dir)
-    if not project_dir or not project_dir.exists():
-        logger.error("Project directory does not exist: %s", project_dir)
-        return 1
-
-    strategy_name = resolve_strategy_name(project_dir, args.strategy, "run")
-    if not strategy_name:
-        return 1
-
-    target_kind = resolve_target_kind(project_dir, args.target_kind)
-    runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
-
-    config = TestGenConfig(
-        command="run",
-        strategy=strategy_name,
-        target_kind=target_kind,
-        timeout_s=args.timeout,
-        collect_coverage=args.coverage,
-        min_coverage=args.min_coverage,
-        complete_vectors=bool(args.auto_complete),
-        bin_override=resolve_cli_path(args.bin_override),
-        lib_override=resolve_cli_path(args.lib_override),
-        vectors=resolve_cli_path(args.vectors),
-        runner=runner_path,
-        cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
-        vector_timeout_s=getattr(args, "vector_timeout", 30.0),
-    )
-    try:
-        eval_res, converged = execute_run(config, project_dir)
-        if args.json:
-            print(eval_res.model_dump_json(indent=2))
+    if config.command == "run":
+        assert isinstance(result, EvaluationResult)
+        if getattr(args, "json", False):
+            print(result.model_dump_json(indent=2))
         else:
-            print(eval_res.summary)
-        return 0 if converged else 1
-    except Exception as e:
-        logger.error("Test execution failed: %s", e, exc_info=args.debug)
+            print(result.summary)
+        return 0 if success else 1
+
+    if config.command == "generate":
+        assert isinstance(result, TestGenRunResult)
+        print(result.final_evaluation.summary)
+        if not success:
+            logger.error("Test generation did not converge.")
+            return 1
+        logger.info(
+            "Test generation successfully converged in %d iteration(s)!",
+            result.iterations,
+        )
+        return 0
+
+    return 0 if success else 1
+
+
+def run_cli_command(args: argparse.Namespace) -> int:
+    """Executes a command (setup, run, generate, teardown) via execute_command."""
+    resolved = build_cli_config(args)
+    if not resolved:
         return 1
+    project_dir, config = resolved
 
-
-def handle_generate(args: argparse.Namespace) -> int:
-    """Handles the 'generate' subcommand to run the autonomous test generation loop."""
-    project_dir = resolve_cli_path(args.project_dir)
-    if not project_dir or not project_dir.exists():
-        logger.error("Project directory does not exist: %s", project_dir)
-        return 1
-
-    strategy_name = resolve_strategy_name(project_dir, args.strategy, "generate")
-    if not strategy_name:
-        return 1
-
-    target_kind = resolve_target_kind(project_dir, args.target_kind)
-    runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
-
-    run_dir_path = resolve_cli_path(args.run_dir)
+    run_dir_path = resolve_cli_path(getattr(args, "run_dir", None))
     if run_dir_path is not None:
         out_rust = run_dir_path / "out" / "rust"
         out_artifacts = run_dir_path / "out" / "artifacts"
@@ -516,103 +465,62 @@ def handle_generate(args: argparse.Namespace) -> int:
         out_rust = None
         target_artifacts = None
 
-    config = TestGenConfig(
-        command="generate",
-        strategy=strategy_name,
-        target_kind=target_kind,
-        skeleton_format=args.skeleton_format,
-        agent=args.agent,
-        model=args.model,
-        attempts=args.attempts,
-        timeout_s=args.timeout,
-        collect_coverage=args.coverage,
-        min_coverage=args.min_coverage,
-        complete_vectors=bool(args.auto_complete),
-        bin_override=resolve_cli_path(args.bin_override),
-        lib_override=resolve_cli_path(args.lib_override),
-        vectors=resolve_cli_path(args.vectors),
-        runner=runner_path,
-        cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
-        vector_timeout_s=getattr(args, "vector_timeout", 30.0),
-    )
-
-    def _do_generate() -> int:
-        if out_rust is not None:
-            target_workspace = WorkspaceManager.stage_project(
-                project_dir, out_rust, skeleton_format=args.skeleton_format
+    def _execute() -> int:
+        target_workspace = (
+            WorkspaceManager.stage_project(
+                project_dir, out_rust, skeleton_format=config.skeleton_format
             )
-        else:
-            target_workspace = project_dir
-
-        logger.info(
-            "Running test generation loop on %s with strategy '%s' and agent '%s'",
-            target_workspace,
-            config.strategy,
-            config.agent,
+            if out_rust is not None
+            else project_dir
         )
-        try:
-            agent = get_agent(config.agent, model=config.model)
-            res = execute_generate(
-                config,
+
+        agent = None
+        if config.command == "generate":
+            logger.info(
+                "Running test generation loop on %s with strategy '%s' and agent '%s'",
                 target_workspace,
+                config.strategy,
+                config.agent,
+            )
+            agent = get_agent(config.agent, model=config.model)
+
+        try:
+            overwrite = bool(getattr(args, "overwrite", False))
+            result, success = execute_command(
+                config=config,
+                workspace_dir=target_workspace,
                 agent=agent,
                 artifacts_dir=target_artifacts,
+                overwrite=overwrite,
             )
-            print(res.final_evaluation.summary)
-            if not res.success:
-                logger.error("Test generation did not converge.")
-                return 1
-            logger.info(
-                "Test generation successfully converged in %d iteration(s)!",
-                res.iterations,
-            )
-            return 0
+            return render_cli_output(config, result, success, args)
         except Exception as e:
-            logger.error("Test generation failed: %s", e, exc_info=args.debug)
+            action_name = {
+                "setup": "Setup",
+                "run": "Test execution",
+                "generate": "Test generation",
+                "teardown": "Teardown",
+            }.get(config.command, config.command.capitalize())
+            logger.error(
+                "%s failed: %s",
+                action_name,
+                e,
+                exc_info=args.debug,
+            )
             return 1
 
     if target_artifacts is not None:
         with redirect_streams(target_artifacts / "testinfra.log"):
-            return _do_generate()
-    return _do_generate()
-
-
-def handle_teardown(args: argparse.Namespace) -> int:
-    """Handles the 'teardown' subcommand to clean up test harness artifacts."""
-    project_dir = resolve_cli_path(args.project_dir)
-    if not project_dir or not project_dir.exists():
-        logger.error("Project directory does not exist: %s", project_dir)
-        return 1
-
-    strategy_name = resolve_strategy_name(project_dir, args.strategy, "teardown")
-    if not strategy_name:
-        return 1
-
-    runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
-
-    config = TestGenConfig(
-        command="teardown",
-        strategy=strategy_name,
-        runner=runner_path,
-        cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
-        vector_timeout_s=getattr(args, "vector_timeout", 30.0),
-    )
-    try:
-        execute_teardown(config, project_dir)
-        logger.info("Teardown completed successfully.")
-        return 0
-    except Exception as e:
-        logger.error("Teardown failed: %s", e, exc_info=args.debug)
-        return 1
+            return _execute()
+    return _execute()
 
 
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
-    "stage": handle_stage,
     "skeleton": handle_skeleton,
-    "setup": handle_setup,
-    "run": handle_run,
-    "generate": handle_generate,
-    "teardown": handle_teardown,
+    "setup": run_cli_command,
+    "run": run_cli_command,
+    "generate": run_cli_command,
+    "teardown": run_cli_command,
 }
 
 
