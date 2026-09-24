@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+from test_infrastructure.core.agents.fake import FakeAgentBinary
+from test_infrastructure.core.executor import (
+    execute_command,
+    execute_generate,
+    execute_run,
+    execute_setup,
+    execute_teardown,
+)
+from test_infrastructure.core.models import (
+    EvaluationResult,
+    TestGenConfig,
+    TestGenRunResult,
+)
+
+
+def _make_mock_strategy(name: str = "cando2") -> MagicMock:
+    strat = MagicMock()
+    strat.name = name
+    strat.evaluate.return_value = EvaluationResult(
+        passed=True, tests_count=3, successes_count=3
+    )
+    strat.is_converged.return_value = True
+    strat.complete_test_vectors.return_value = (True, "all completed")
+    return strat
+
+
+def test_execute_setup(tmp_path: Path, monkeypatch) -> None:
+    mock_strat = _make_mock_strategy()
+    written_scripts: list[Path] = []
+    from test_infrastructure.core.workspace import WorkspaceManager
+
+    monkeypatch.setattr(
+        WorkspaceManager,
+        "write_runner_script",
+        lambda ws, auto_complete: written_scripts.append(ws),
+    )
+
+    cfg = TestGenConfig(command="setup", strategy="cando2", complete_vectors=True)
+    execute_setup(cfg, tmp_path, strategy=mock_strat, overwrite=True)
+
+    mock_strat.setup_workspace.assert_called_once_with(
+        project_dir=tmp_path,
+        initial_assets=None,
+        timeout_s=cfg.timeout_s,
+        overwrite=True,
+    )
+    assert tmp_path in written_scripts
+
+
+def test_execute_run_success(tmp_path: Path) -> None:
+    mock_strat = _make_mock_strategy()
+    cfg = TestGenConfig(command="run", strategy="cando2", complete_vectors=True)
+
+    eval_res, converged = execute_run(cfg, tmp_path, strategy=mock_strat)
+
+    assert converged is True
+    assert eval_res.passed is True
+    assert eval_res.tests_count == 3
+    mock_strat.setup_workspace.assert_called_once_with(
+        project_dir=tmp_path,
+        initial_assets=None,
+        timeout_s=cfg.timeout_s,
+        overwrite=False,
+    )
+    mock_strat.complete_test_vectors.assert_called_once_with(
+        tmp_path, timeout_s=cfg.timeout_s
+    )
+    mock_strat.evaluate.assert_called_once_with(
+        tmp_path, timeout_s=cfg.timeout_s, collect_coverage=False
+    )
+    mock_strat.is_converged.assert_called_once_with(eval_res, min_coverage=None)
+
+
+def test_execute_run_not_converged(tmp_path: Path) -> None:
+    mock_strat = _make_mock_strategy()
+    mock_strat.is_converged.return_value = False
+    mock_strat.evaluate.return_value = EvaluationResult(
+        passed=False, tests_count=3, failures_count=1
+    )
+    cfg = TestGenConfig(
+        command="run",
+        strategy="cando2",
+        complete_vectors=False,
+        collect_coverage=True,
+    )
+
+    eval_res, converged = execute_run(cfg, tmp_path, strategy=mock_strat)
+
+    assert converged is False
+    assert eval_res.passed is False
+    mock_strat.complete_test_vectors.assert_not_called()
+    mock_strat.evaluate.assert_called_once_with(
+        tmp_path, timeout_s=cfg.timeout_s, collect_coverage=True
+    )
+
+
+def test_execute_generate(tmp_path: Path, monkeypatch) -> None:
+    mock_strat = _make_mock_strategy()
+    fake_agent = FakeAgentBinary()
+    expected_result = TestGenRunResult(
+        success=True,
+        strategy_name="cando2",
+        iterations=1,
+        final_evaluation=EvaluationResult(passed=True, tests_count=2),
+    )
+
+    from test_infrastructure.core.loop import ConvergenceLoop
+
+    monkeypatch.setattr(
+        ConvergenceLoop,
+        "run",
+        lambda self, workspace_dir, initial_assets, artifacts_dir: expected_result,
+    )
+
+    cfg = TestGenConfig(command="generate", strategy="cando2")
+    res = execute_generate(
+        cfg,
+        tmp_path,
+        strategy=mock_strat,
+        agent=fake_agent,
+        artifacts_dir=tmp_path / "artifacts",
+    )
+
+    assert res == expected_result
+    assert res.success is True
+
+
+def test_execute_teardown(tmp_path: Path) -> None:
+    mock_strat = _make_mock_strategy()
+    cfg = TestGenConfig(command="teardown", strategy="cando2")
+
+    execute_teardown(cfg, tmp_path, strategy=mock_strat)
+    mock_strat.teardown.assert_called_once_with(tmp_path)
+
+
+def test_execute_command_dispatch(tmp_path: Path) -> None:
+    mock_strat = _make_mock_strategy()
+
+    # 1. setup
+    cfg_setup = TestGenConfig(command="setup", strategy="cando2")
+    res, ok = execute_command(cfg_setup, tmp_path, strategy=mock_strat)
+    assert res is None
+    assert ok is True
+
+    # 2. run
+    cfg_run = TestGenConfig(command="run", strategy="cando2")
+    res, ok = execute_command(cfg_run, tmp_path, strategy=mock_strat)
+    assert isinstance(res, EvaluationResult)
+    assert ok is True
+
+    # 3. teardown
+    cfg_teardown = TestGenConfig(command="teardown", strategy="cando2")
+    res, ok = execute_command(cfg_teardown, tmp_path, strategy=mock_strat)
+    assert res is None
+    assert ok is True
