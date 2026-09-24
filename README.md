@@ -1,51 +1,230 @@
 # Proctor Testing Infrastructure
 
-The **Testing Infrastructure** platform for the Proctor C-to-Rust translation pipeline. It provides harness scaffolding, test execution, code coverage profiling, and autonomous test oracle synthesis for translated Rust projects prior to or alongside subsequent pipeline stages.
+The **Testing Infrastructure** platform for the Proctor C-to-Rust translation pipeline. It synthesizes, scaffolds, and validates test oracles and harnesses for translated Rust projects prior to or alongside subsequent pipeline stages.
 
-The platform operates around a **generic, pluggable multi-strategy architecture** with two primary modes:
-- **Deterministic Evaluation & Scaffolding**: Prepares test harnesses, executes test suites, and evaluates outcomes and code coverage without invoking LLMs.
-- **Autonomous Synthesis Loop**: Drives an external coding agent CLI (e.g. OpenCode, Claude Code) through a transactional git loop until tests converge, coverage criteria are satisfied, or the attempt budget is exhausted.
+The platform operates around a **generic, pluggable multi-strategy architecture** supporting two primary modes:
+- **Deterministic Evaluation & Scaffolding**: Prepares test harnesses, executes test suites, and evaluates outcomes and code coverage deterministically without invoking LLMs.
+- **Autonomous Synthesis Loop**: Drives an external coding agent CLI through a transactional git loop until tests converge, coverage criteria are satisfied, or the attempt budget is exhausted.
 
 ---
 
-## Contract & Interface
+## Prerequisites & Installation
 
-- **Inputs**: Input Rust project (**read-only**), optional initial test vectors / package, and stage configuration.
+### Requirements
+- **Python**: `>= 3.13`, managed with [`uv`](https://github.com/astral-sh/uv)
+- **Rust Toolchain**: `cargo`, `rustc`
+- **Testing & Coverage Tools**:
+  - `cargo-nextest` (required for `rstest` strategy)
+  - `cargo-llvm-cov` (required for code coverage collection)
+- **Coding Agent CLI** (for autonomous generation mode):
+  - Agent binary installed on `PATH` (e.g., `opencode`, `claude`)
+
+### Setup
+```bash
+# Clone and install dependencies
+uv sync
+
+# (Optional) Install development pre-commit hooks
+uv run pre-commit install --hook-type pre-commit --hook-type pre-push
+```
+
+---
+
+## CLI Usage (`testinfra`)
+
+The developer CLI provides action commands with automatic strategy resolution:
+```bash
+testinfra <command> [strategy] [options]
+```
+
+### Core Subcommands
+
+#### 1. `run`
+Executes tests, auto-resolving strategy and target kind from `testinfra.toml` if omitted. If the test harness has not yet been set up, `run` automatically scaffolds it first.
+```bash
+# Run tests using manifest-defined strategy
+uv run testinfra run --project-dir path/to/project
+
+# Run tests with code coverage collection
+uv run testinfra run --project-dir path/to/project --coverage
+
+# Run tests and auto-complete expected outputs for draft test vectors
+uv run testinfra run --project-dir path/to/project --auto-complete
+
+# Explicitly specify strategy and runner
+uv run testinfra run cando2 --project-dir path/to/project --runner path/to/runner
+uv run testinfra run rstest --project-dir path/to/project
+```
+
+#### 2. `generate`
+Runs the autonomous synthesis loop with an external coding agent to iteratively implement and repair tests until convergence.
+```bash
+# Isolated staged execution (recommended)
+uv run testinfra generate cando2 \
+  --project-dir path/to/project \
+  --run-dir path/to/run_dir \
+  --target-kind lib \
+  --agent opencode \
+  --model <model-name> \
+  --attempts 3 \
+  --min-coverage 80.0
+
+# In-place execution directly modifying project directory
+uv run testinfra generate cando2 \
+  --project-dir path/to/project \
+  --in-place \
+  --target-kind lib \
+  --agent opencode \
+  --model <model-name> \
+  --attempts 3
+```
+
+#### 3. `setup`
+Scaffolds harnesses, dev-dependencies, runner crates, starter test vectors, and writes the `testinfra.toml` manifest.
+```bash
+uv run testinfra setup cando2 --project-dir path/to/project
+uv run testinfra setup rstest --project-dir path/to/project
+
+# Force overwrite existing harness files
+uv run testinfra setup cando2 --project-dir path/to/project --overwrite
+```
+
+#### 4. `teardown`
+Restores `Cargo.toml` and cleans up scaffolded test files, runner crates, test vectors, and `testinfra.toml`. Auto-resolves the strategy from `testinfra.toml` if omitted.
+```bash
+uv run testinfra teardown --project-dir path/to/project
+uv run testinfra teardown cando2 --project-dir path/to/project
+```
+
+#### 5. `skeleton`
+Extracts a symbolic AST summary of exported FFI functions, signatures, structs, enums, type aliases, constants, and CLI patterns.
+```bash
+# Extract default JSON skeleton to <project-dir>/SKELETON.json
+uv run testinfra skeleton --project-dir path/to/project
+
+# Extract Markdown summary to <project-dir>/SKELETON.md
+uv run testinfra skeleton --project-dir path/to/project --format markdown
+
+# Extract both JSON and Markdown
+uv run testinfra skeleton --project-dir path/to/project --format all
+
+# Custom output destination
+uv run testinfra skeleton --project-dir path/to/project --output path/to/custom.json
+```
+
+## Proctor Stage Contract (`testinfra-stage`)
+
+`testinfra-stage` is the dedicated entrypoint for executing test infrastructure tasks under the Proctor pipeline orchestrator contract (declared in `stage.toml` with `exec = ["testinfra-stage"]`).
+
+```bash
+uv run testinfra-stage --input stage_input.json --output stage_output.json [--debug]
+```
+
+### Stage Contract & Lifecycle
+- **Inputs**:
+  - `inputs.rust_project`: Input Rust project (**read-only**). The source project is never modified directly.
+  - `inputs.c_project` *(optional)*: Reference C codebase.
+  - `inputs.test_package` *(optional)*: Pre-existing test vectors or test package.
 - **Outputs**:
-  - **`outputs.rust_project`**: A Cargo-buildable, test-passing Rust project with scaffolded harnesses, test vectors, and a symbolic AST interface summary (`SKELETON.md`).
-  - **`outputs.artifacts_dir`**: Evidence hierarchy containing attempt logs, prompts, patches, and coverage reports.
-  - **`stage_output.json`**: Proctor stage envelope containing execution status (`success`, `failure`, `skipped`), metrics, and error diagnostics.
+  - `outputs.rust_project`: Staged, Cargo-buildable Rust project with scaffolded harness, test vectors, standalone runner script (`.scripts/run_tests.sh`), and AST skeleton.
+  - `outputs.artifacts_dir`: Persistent directory containing attempt logs, trajectories, coverage, and summaries.
+  - `stage_output.json`: Standardized Proctor stage envelope containing execution status (`success`, `failure`, `skipped`), structured metrics, and error diagnostics.
 
-The platform operates on **one project per invocation**. Benchmark orchestration is handled by the upstream pipeline driver.
+### Supported Commands in Stage Configuration
+
+The stage configuration (`stage_input.json::config.command`) supports 4 unified actions:
+- **`"run"`** *(default)*: Runs test suites and evaluates convergence/coverage without invoking coding agents. Automatically scaffolds the harness if missing.
+- **`"generate"`**: Runs the iterative autonomous synthesis loop with a coding agent.
+- **`"setup"`**: Scaffolds test harness and starter vectors, then delivers the staged project.
+- **`"teardown"`**: Cleans up scaffolded harness and test artifacts.
+
+### Sample `stage_input.json`
+```json
+{
+  "run_id": "eval-run-001",
+  "stage_id": "test_generation",
+  "inputs": {
+    "rust_project": "path/to/translated_rust"
+  },
+  "outputs": {
+    "rust_project": "path/to/output_rust",
+    "artifacts_dir": "path/to/artifacts"
+  },
+  "config": {
+    "command": "generate",
+    "strategy": "cando2",
+    "agent": "opencode",
+    "model": "<model-name>",
+    "attempts": 3,
+    "collect_coverage": true,
+    "min_coverage": 80.0
+  }
+}
+```
 
 ---
 
-## Execution Lifecycle
-
-The core engine executes a standardized lifecycle across all testing strategies:
-
-1. **Workspace Staging**: Copies the input project into an isolated workspace with git tracking. The source project is never modified directly.
-2. **Harness Scaffolding**: Configures strategy-specific harnesses, starter test vectors, and dev-dependencies.
-3. **Baseline Evaluation**: Runs initial test suites and coverage analysis. If tests already pass and satisfy criteria, the run completes immediately at **Iteration 0**.
-4. **Iterative Refinement Loop**: For each attempt up to the budget:
-   - **Prompt Construction**: Synthesizes a prompt containing compiler diagnostics, failing test feedback, and target specifications. Prompts are passed to coding agents via dedicated prompt-file attachments (`-f`) to prevent OS kernel argument limits (`ARG_MAX`).
-   - **Agent Invocation**: Executes the coding agent CLI to implement or repair tests, harness runners, and vectors.
-   - **Evaluation**: Re-runs tests and collects structured results and LLVM coverage.
-   - **Evidence Recording**: Captures attempt logs, prompts, trajectories, patches, and test evaluations.
-   - **Convergence Check**: If all tests pass and coverage thresholds are met, commits the solution and terminates successfully. Otherwise, records a checkpoint and continues.
-5. **Delivery**: Emits the final passing Rust project, run summaries, and the Proctor stage envelope (`stage_output.json`).
-
----
-
-## Testing Strategies
+## Testing Strategies & Test Vector Formats
 
 Strategies implement the `TestGenStrategy` protocol to support diverse testing paradigms:
 
-### 1. `rstest` (Parameterized Integration Tests)
-- **Target Support**: Automatically adapts to executable (`bin`) or library (`lib`) targets.
-- **Data-Driven Tests**: Parameterized integration tests driven by standalone JSON test vector files (`tests/test_vectors/*.json`).
-- **Runner & Coverage**: Executes suites via `cargo nextest` with JUnit XML outcome parsing and collects source-level coverage via `cargo llvm-cov`.
-- **Overrides**: Supports overriding binary drivers (`--bin-override`) or linking against pre-compiled library crates (`--lib-override`).
+### 1. `cando2` (Primary / Default Strategy)
+
+`cando2` provides a dynamic multi-variant harness for testing C-to-Rust translated code:
+
+- **Binary Targets (`bin`)**:
+  - Executed via the built-in generic `cando_binrunner`.
+  - Driven by JSON vectors located in `test_vectors/*.json`.
+- **Library Targets (`lib`)**:
+  - Compiles the target crate with dynamic C ABI linkage (`cdylib` / `rlib`).
+  - Scaffolds an isolated `runner/` crate implementing the `cando2::harness!` and `lib_fn!` macros.
+  - Dynamically loads and tests candidate functions with process isolation (`procspawn`).
+- **Starter Scaffolding**:
+  - Automatically synthesizes a compiling initial runner template (`runner/src/main.rs`) and starter vectors using symbolic AST analysis.
+
+#### Test Vector JSON Schemas & Output Completion (`cando2`)
+
+`cando2` test vectors define inputs and expected outputs. During test exploration or synthesis, outputs can be automatically captured from ground-truth executions via characterization testing:
+- **Explicit Auto-Complete**: Include `"_auto_complete": true` in the vector JSON.
+- **Implicit Draft**: Provide inputs only and omit expected output fields (`rc`, `stdout`, `lib_state_out`).
+
+When executed with `--auto-complete` (enabled by default during `generate`), the runner executes the target, captures ground-truth outputs into the vector, and strips `"_auto_complete"` to seal the oracle. Upon convergence, `.scripts/run_tests.sh` is finalized as a read-only executable (`chmod 0o555`) without `--auto-complete` to guarantee an immutable test oracle.
+
+**Binary Target (`test_vectors/*.json`):**
+```json
+{
+  "_auto_complete": false,
+  "argv": ["arg1", "arg2"],
+  "stdin": "input string\n",
+  "stdout": "expected output\n",
+  "stderr": "",
+  "rc": 0
+}
+```
+
+**Library Target (`test_vectors/*.json`):**
+```json
+{
+  "_auto_complete": false,
+  "lib_state_in": {
+    "arg1": 42,
+    "input_slice": [1, 2, 3]
+  },
+  "lib_state_out": {
+    "returns": 0,
+    "input_slice": [1, 2, 3]
+  }
+}
+```
+
+---
+
+### 2. `rstest` (Parameterized Integration Tests)
+
+`rstest` provides parameterized integration tests driven by `cargo nextest`:
+- **Target Support**: Automatically detects and adapts to executable (`bin`) or library (`lib`) targets.
+- **Harness Layout**: Integration test suites located in `tests/int_tests.rs` driven by JSON vectors in `tests/test_vectors/*.json`.
+- **Outcome Parsing**: Executes suites via `cargo nextest` with JUnit XML parsing.
 
 #### Test Vector JSON Schemas (`rstest`)
 
@@ -74,217 +253,87 @@ Strategies implement the `TestGenStrategy` protocol to support diverse testing p
 
 ---
 
-### 2. `cando2` (Dynamic Multi-Variant Harness & Binary Driver)
-- **Binary Targets (`bin`)**:
-  - Automatically executed via the built-in generic `cando_binrunner`.
-  - Driven by JSON vectors located in `test_vectors/*.json`.
-- **Library Targets (`lib`)**:
-  - Compiles the target as a dynamic C ABI library (`cdylib` / `rlib`).
-  - Scaffolds a standalone `runner/` crate implementing the `cando2::harness!` and `lib_fn!` macros.
-  - Dynamically loads and tests candidate functions with process isolation (`procspawn`).
-- **Overrides & Bootstrapping**:
-  - Accepts existing runner directories (`--runner <path>`) and external vector suites (`--vectors <path>`).
-  - Automatically generates starter harness templates (`runner/src/main.rs`) and initial vectors during autonomous greenfield synthesis.
+## Deliverables & Project Metadata
 
-#### Test Vector JSON Schemas (`cando2`)
+Scaffolded and delivered Rust projects (`outputs.rust_project`) are self-contained and self-describing through three standardized deliverables:
 
-**Binary Target (`1.json`):**
-```json
-{
-  "argv": ["arg1", "arg2"],
-  "stdin": "input string",
-  "stdout": "expected output",
-  "stderr": "",
-  "rc": 0
-}
-```
-
-**Library Target (`1.json`):**
-```json
-{
-  "lib_state_in": {
-    "arg1": 42,
-    "input_slice": [1, 2, 3]
-  },
-  "lib_state_out": {
-    "returns": 0,
-    "input_slice": [1, 2, 3]
-  }
-}
-```
-
-#### Automatic Output Completion (Characterization Testing)
-
-`cando2` supports automated expected-output completion for draft test vectors. Agents and engineers can explore test inputs without manually computing or formatting expected stdout, exit codes, or complex Rust FFI state layouts:
-
-- **Explicit Directive**: Add `"_auto_complete": true` to any test vector JSON.
-- **Implicit Draft**: Provide inputs only (`argv`/`stdin` for binaries; `lib_state_in` for libraries) and omit expected output fields (`rc`, `stdout`, `lib_state_out`).
-
-```json
-// Draft binary vector (test_vectors/2.json)
-{
-  "_auto_complete": true,
-  "argv": ["--help"],
-  "stdin": ""
-}
-```
-
-```json
-// Draft library vector (test_vectors/2.json)
-{
-  "_auto_complete": true,
-  "lib_state_in": {
-    "arg1": 42,
-    "input_slice": [1, 2, 3]
-  }
-}
-```
-
-When tests run (either explicitly via `testinfra run --auto-complete` or automatically during agent attempts in `testinfra generate`), the harness executes the target, captures ground-truth outputs into the vector, and seals it by stripping the `_auto_complete` directive. Upon loop convergence, the delivered project's `.scripts/run_tests.sh` is finalized as a read-only executable (`chmod 0o555`) without `--auto-complete` to guarantee an immutable test oracle for downstream stages.
-
----
-
-## CLI & Entry Points
-
-### 1. `testinfra` -- Development CLI
-
-The CLI provides action commands with automatic strategy resolution: `testinfra <action> [strategy] [options]`.
-
-```bash
-# 1. Run tests (auto-resolves strategy from testinfra.toml; auto-scaffolds harness if missing)
-uv run testinfra run --project-dir path/to/project --coverage
-uv run testinfra run --project-dir path/to/project --auto-complete
-uv run testinfra run rstest --project-dir path/to/project --coverage
-uv run testinfra run cando2 --project-dir path/to/project --runner path/to/runner
-
-# 2. Explicitly scaffold test harness in a project
-uv run testinfra setup rstest --project-dir path/to/project
-uv run testinfra setup cando2 --project-dir path/to/project
-
-# 3. Autonomous test generation loop with an agent
-uv run testinfra generate rstest \
-  --project-dir path/to/project \
-  --run-dir path/to/run_dir \
-  --agent opencode \
-  --attempts 3 \
-  --min-coverage 80.0
-
-uv run testinfra generate cando2 \
-  --project-dir path/to/project \
-  --run-dir path/to/run_dir \
-  --agent opencode \
-  --attempts 3 \
-  --min-coverage 80.0
-
-# 4. Teardown test harness and purge scaffolding artifacts (auto-resolves strategy if omitted)
-uv run testinfra teardown --project-dir path/to/project
-uv run testinfra teardown cando2 --project-dir path/to/project
-
-# 5. Extract symbolic project skeleton and interface summary (default: SKELETON.json)
-uv run testinfra skeleton --project-dir path/to/project
-uv run testinfra skeleton --project-dir path/to/project --format markdown
-uv run testinfra skeleton --project-dir path/to/project --format all
-uv run testinfra skeleton --project-dir path/to/project --output path/to/custom.json
-```
-
-#### Self-Describing Deliverables (`testinfra.toml`, `SKELETON.json`, `SKELETON.md`)
-
-Whenever `testinfra setup`, `stage`, or `generate` configures a project, it writes:
-- `testinfra.toml`: Manifest recording the chosen strategy and version.
-- `SKELETON.json` / `SKELETON.md`: Detailed symbolic AST interface summary (exported FFI functions, signatures, callees, structs, enums, constants, type aliases, and CLI patterns) preserved for downstream pipeline stages and machine querying.
-
+### 1. `testinfra.toml` (Strategy Manifest)
+Whenever a test harness is configured (via `run`, `generate`, `setup`, or `testinfra-stage`), a `testinfra.toml` manifest is written to the project root:
 ```toml
 # testinfra.toml
-strategy = "rstest"
+strategy = "cando2"
+target_kind = "lib"
 version = "0.1.0"
+runner = "runner"
 ```
 
-Downstream consumers (such as `discipline_repair` or verification scripts) can run `testinfra run --project-dir <path>` without needing out-of-band strategy flags.
+### 2. `SKELETON.json` / `SKELETON.md` (Symbolic AST Summary)
+Whenever a project workspace is staged (`testinfra-stage` or `testinfra generate --run-dir`), or when explicitly running `testinfra skeleton`, the tree-sitter analyzer extracts:
+- **`SKELETON.json`** *(default)*: Structured machine-queryable AST summary of exported FFI functions, signatures, parameters, callees, structs, enums, constants, type aliases, and CLI patterns.
+- **`SKELETON.md`**: Human- and LLM-readable Markdown interface summary.
 
-#### Core Actions:
-- `run`: Runs tests (auto-resolving strategy from `testinfra.toml` if omitted; auto-scaffolding harness if missing) and outputs formatted results and optional coverage.
-- `setup`: Scaffolds harnesses, dev-dependencies, runner crates, starter test vectors, and writes `testinfra.toml` (`--overwrite` to force-reset).
-- `generate`: Runs the autonomous synthesis loop with an external coding agent.
-- `teardown`: Restores `Cargo.toml` and cleans up scaffolded test files and `testinfra.toml` (auto-resolving strategy from `testinfra.toml` if omitted).
-- `skeleton`: Extracts a symbolic AST summary of exported FFI functions, structs, types, callees, and CLI entry points to `SKELETON.md`.
-- `stage`: Executes test generation under the Proctor orchestrator contract.
+Coding agents and downstream stages use the skeleton to query available functions, signatures, and types without needing to manually inspect entire source trees.
 
-#### Common Flags:
-- `--coverage`: Enables LLVM source code coverage collection.
-- `--min-coverage <float>`: Minimum line coverage percentage required for convergence (e.g. `80.0`).
-- `--auto-complete`: Automatically completes expected outputs for qualifying test vectors during test execution (opt-in for `run`, enabled by default for `generate`).
-- `--no-auto-complete`: Disables automatic test vector completion.
-- `--run-dir <path>`: (`generate` only) Base run directory mapping to the canonical Proctor stage layout (`out/rust`, `out/artifacts`, `work`).
-- `--bin-override <path>`: Path to a custom binary executable to test against.
-- `--lib-override <path>`: Path to a custom `.rlib` / `.so` library artifact to link against.
-- `--vectors <path>`: Path to initial test vector directory.
-- `--runner <path>`: (`cando2` only) Path to a custom runner crate.
+### 3. `.scripts/run_tests.sh` (Immutable Test Oracle Executable)
+Every configured project contains a standardized, executable test runner script at `.scripts/run_tests.sh`:
+- **Seamless Downstream Integration**: Subsequent Proctor pipeline stages can run the test suite directly without needing out-of-band flags or strategy knowledge:
+  ```bash
+  # Execute tests and check outcomes
+  ./.scripts/run_tests.sh
+
+  # Execute tests with LLVM code coverage collection
+  ./.scripts/run_tests.sh --coverage
+  ```
+  The script automatically invokes `testinfra run` with the project directory and pre-configured strategy.
+- **Oracle Immutability**: During autonomous test generation, upon loop convergence, `.scripts/run_tests.sh` is finalized as a read-only executable (`chmod 0o555`) and auto-completion directives are stripped, freezing the test suite as an immutable oracle that downstream repair agents cannot modify.
 
 ---
 
-### 2. `testinfra-stage` -- Proctor Stage Contract
+## Autonomous Loop & Evidence Hierarchy
 
-```bash
-uv run testinfra-stage --input stage_input.json --output stage_output.json
-```
+### Transactional Workspace Management
+To guarantee clean rollbacks and prevent destructive edits:
+1. The input project is copied to an isolated workspace directory with git tracking initialized.
+2. At the start of each iteration attempt, a git checkpoint is recorded.
+3. If an agent attempt fails to compile, breaks tests, or regresses coverage, the workspace can be reverted cleanly to the last checkpoint.
+4. Only when all tests pass and coverage criteria are met is the final solution committed and delivered.
 
-#### Sample `stage_input.json` configuration:
-```json
-{
-  "run_id": "eval-run-001",
-  "stage_id": "test_generation",
-  "inputs": {
-    "rust_project": "path/to/translated_rust"
-  },
-  "outputs": {
-    "rust_project": "path/to/output_rust",
-    "artifacts_dir": "path/to/artifacts"
-  },
-  "config": {
-    "strategy": "cando2",
-    "agent": "opencode",
-    "attempts": 3,
-    "collect_coverage": true,
-    "min_coverage": 80.0
-  }
-}
-```
-
-Emits `stage_output.json` conforming to the Proctor stage envelope contract with execution status, structured metrics, and output artifact paths.
-
----
-
-## Evidence & Artifacts Hierarchy
-
-Structured evidence is automatically persisted in the specified artifacts directory (`<run_dir>/out/artifacts/` or `outputs.artifacts_dir`):
-
+### Evidence Directory Hierarchy
+Detailed execution evidence is recorded in `outputs.artifacts_dir` (or `<run_dir>/out/artifacts/`):
 ```text
 artifacts_dir/
-├── summary.json                    # Overall testinfra run metrics, status & telemetry
-├── coverage.json                   # LLVM code coverage breakdown (if enabled)
+├── summary.json                    # Overall run metrics, status, iterations & telemetry
+├── coverage.json                   # LLVM source code coverage breakdown (if enabled)
 └── attempts/
     ├── attempt_1/
-    │   ├── prompt.md               # Prompt provided to the agent
+    │   ├── prompt.md               # Context-aware prompt provided to the agent
     │   ├── agent.jsonl             # Raw agent JSON event stream
-    │   ├── agent.log               # Rendered human-readable agent trajectory
-    │   ├── evaluation.txt          # Test suite runner feedback
-    │   └── patch.diff              # Git patch of agent edits
+    │   ├── agent.log               # Human-readable agent trajectory log
+    │   ├── evaluation.txt          # Test runner feedback and compiler diagnostics
+    │   └── patch.diff              # Git diff of edits made during this attempt
     └── attempt_2/
         └── ...
 ```
 
 ---
 
-## Setup & Requirements
+## Development & Testing
 
-Python >= 3.13, managed with `uv`.
+Python dependencies and tools are managed via `uv`.
 
 ```bash
-uv sync
-uv run pre-commit install --hook-type pre-commit --hook-type pre-push
-```
+# Format code
+uv run ruff format src/test_infrastructure tests/test_infrastructure
 
-### Requirements:
-- **Rust Toolchain**: `cargo`, `rustc`
-- **Coding Agent CLI**: Coding agent binary on `PATH` (e.g. `opencode`, `claude`)
-- **Coverage & Nextest Tools**: `cargo-nextest`, `cargo-llvm-cov`
+# Lint code and apply autofixes
+uv run ruff check --fix src/test_infrastructure tests/test_infrastructure
+
+# Static type checking
+uv run ty check src/test_infrastructure tests/test_infrastructure
+
+# Run unit tests
+uv run pytest tests/test_infrastructure -q
+
+# Run slow integration tests
+uv run pytest tests/test_infrastructure -m slow
+```
