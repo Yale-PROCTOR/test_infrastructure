@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import abc
 import sys
 from pathlib import Path
 from typing import override
 
+import pytest
+
 from test_infrastructure.core.agents.base import (
+    AgentBinary,
     BaseAgentBinary,
     run_agent_subprocess,
 )
@@ -59,8 +63,17 @@ def test_base_agent_run_lifecycle(tmp_path: Path) -> None:
             return ""
 
     agent = DummyAgent()
+    assert isinstance(agent, AgentBinary)
+    assert isinstance(agent, BaseAgentBinary)
+    assert issubclass(BaseAgentBinary, AgentBinary)
+    assert issubclass(AgentBinary, abc.ABC)
     res = agent.run(tmp_path, "TestPromptLifecycle", timeout_s=5.0)
     assert res.success is True
     assert "Read: TestPromptLifecycle" in res.stdout
     # Verify .agent_prompt.md was unlinked after run
     assert not (tmp_path / ".agent_prompt.md").exists()
+
+
+def test_agent_binary_abstract_cannot_instantiate() -> None:
+    with pytest.raises(TypeError, match="Can't instantiate abstract class AgentBinary"):
+        AgentBinary()  # type: ignore[abstract]

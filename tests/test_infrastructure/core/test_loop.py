@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Literal, override
+from typing import Any, Literal, override
 
 from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.loop import ConvergenceLoop
@@ -24,6 +24,11 @@ class MockStrategy(TestGenStrategy):
     @override
     def name(self) -> str:
         return "mock"
+
+    @classmethod
+    @override
+    def add_cli_arguments(cls, parser: Any) -> None:
+        pass
 
     @override
     def setup_workspace(
@@ -80,6 +85,10 @@ class MockStrategy(TestGenStrategy):
     ) -> tuple[bool, str]:
         self.complete_called = True
         return True, ""
+
+    @override
+    def teardown(self, project_dir: Path) -> None:
+        pass
 
 
 def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:

@@ -166,7 +166,7 @@ The stage configuration (`stage_input.json::config.command`) supports 4 unified 
 
 ## Testing Strategies & Test Vector Formats
 
-Strategies implement the `TestGenStrategy` protocol to support diverse testing paradigms:
+Strategies implement the `TestGenStrategy` abstract base class to support diverse testing paradigms:
 
 ### 1. `cando2` (Primary / Default Strategy)
 

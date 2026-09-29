@@ -7,7 +7,7 @@ import subprocess
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import override
 
 from pydantic import BaseModel, ConfigDict
 
@@ -44,12 +44,14 @@ class AgentExecutionResult(BaseModel):
     error_message: str = ""
 
 
-class AgentBinary(Protocol):
-    """Protocol for coding agent binary execution."""
+class AgentBinary(abc.ABC):
+    """Abstract base class for coding agent binary execution."""
 
     @property
+    @abc.abstractmethod
     def name(self) -> str: ...
 
+    @abc.abstractmethod
     def run(
         self,
         workspace_dir: Path,
@@ -57,8 +59,10 @@ class AgentBinary(Protocol):
         timeout_s: float,
     ) -> AgentExecutionResult: ...
 
+    @abc.abstractmethod
     def parse_trajectory(self, stdout: str) -> tuple[str, AgentMetrics]: ...
 
+    @abc.abstractmethod
     def summarise_events(self, stdout: str) -> str: ...
 
 
@@ -134,11 +138,12 @@ def run_agent_subprocess(
         )
 
 
-class BaseAgentBinary(abc.ABC):
+class BaseAgentBinary(AgentBinary):
     """Abstract base class for coding agents managing prompt lifecycle."""
 
     @property
     @abc.abstractmethod
+    @override
     def name(self) -> str:
         """Display name of the coding agent."""
 
@@ -160,13 +165,16 @@ class BaseAgentBinary(abc.ABC):
         """Construct the CLI argument list for invocation."""
 
     @abc.abstractmethod
+    @override
     def parse_trajectory(self, stdout: str) -> tuple[str, AgentMetrics]:
         """Parse raw agent output into a human-readable log and telemetry."""
 
     @abc.abstractmethod
+    @override
     def summarise_events(self, stdout: str) -> str:
         """Condense event stream into a one-line summary."""
 
+    @override
     def run(
         self,
         workspace_dir: Path,

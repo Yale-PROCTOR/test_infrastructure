@@ -1,26 +1,30 @@
 from __future__ import annotations
 
+import abc
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 from test_infrastructure.core.models import EvaluationResult
 
 
-class TestGenStrategy(Protocol):
-    """Protocol implemented by each test generation variant."""
+class TestGenStrategy(abc.ABC):
+    """Abstract base class implemented by each test generation variant."""
 
     __test__: bool = False
 
     @property
+    @abc.abstractmethod
     def name(self) -> str:
         """Name of the strategy."""
         ...
 
     @classmethod
+    @abc.abstractmethod
     def add_cli_arguments(cls, parser: Any) -> None:
         """Register strategy-specific CLI arguments onto the given parser/group."""
         ...
 
+    @abc.abstractmethod
     def setup_workspace(
         self,
         project_dir: Path,
@@ -32,6 +36,7 @@ class TestGenStrategy(Protocol):
         """Scaffold dependencies, harness templates, and initial test vectors."""
         ...
 
+    @abc.abstractmethod
     def evaluate(
         self,
         project_dir: Path,
@@ -41,6 +46,7 @@ class TestGenStrategy(Protocol):
         """Execute the test suite, parsing results into counts & feedback."""
         ...
 
+    @abc.abstractmethod
     def build_prompt(
         self,
         project_dir: Path,
@@ -51,6 +57,7 @@ class TestGenStrategy(Protocol):
         """Render the prompt for the coding agent."""
         ...
 
+    @abc.abstractmethod
     def is_converged(
         self,
         evaluation: EvaluationResult,
@@ -59,6 +66,7 @@ class TestGenStrategy(Protocol):
         """Determine if all tests pass and coverage criteria are satisfied."""
         ...
 
+    @abc.abstractmethod
     def teardown(self, project_dir: Path) -> None:
         """Purge scaffolded test harnesses, vectors, and strategy artifacts."""
         ...

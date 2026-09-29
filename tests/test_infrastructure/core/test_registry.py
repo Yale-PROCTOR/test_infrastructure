@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import abc
 from pathlib import Path
-from typing import Literal, override
+from typing import Any, Literal, override
 
 import pytest
 
@@ -20,6 +21,11 @@ class DummyStrategy(TestGenStrategy):
     @override
     def name(self) -> str:
         return "dummy"
+
+    @classmethod
+    @override
+    def add_cli_arguments(cls, parser: Any) -> None:
+        pass
 
     @override
     def setup_workspace(
@@ -104,3 +110,11 @@ def test_custom_strategy_registration() -> None:
     strat = get_strategy("dummy")
     assert isinstance(strat, DummyStrategy)
     assert strat.name == "dummy"
+
+
+def test_strategy_abstract_cannot_instantiate() -> None:
+    assert issubclass(TestGenStrategy, abc.ABC)
+    with pytest.raises(
+        TypeError, match="Can't instantiate abstract class TestGenStrategy"
+    ):
+        TestGenStrategy()  # type: ignore[abstract]
