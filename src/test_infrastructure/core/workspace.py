@@ -274,9 +274,9 @@ class WorkspaceManager:
         flag = " --auto-complete" if auto_complete else ""
         content = f"""#!/usr/bin/env bash
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd)"
-PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-TESTINFRA_REPO="{repo_root}"
+SCRIPT_DIR="$(dirname "$(realpath "${{BASH_SOURCE[0]}}")")"
+PROJECT_DIR="$(realpath "$SCRIPT_DIR/..")"
+TESTINFRA_REPO="${{PROCTOR_TESTINFRA_ROOT:-{repo_root}}}"
 
 exec uv run --directory "$TESTINFRA_REPO" \\
     testinfra run --project-dir "$PROJECT_DIR"{flag} "$@"

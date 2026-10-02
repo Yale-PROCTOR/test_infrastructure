@@ -142,6 +142,9 @@ def test_write_and_remove_runner_script(tmp_path: Path) -> None:
     assert script_path.is_file()
     assert (script_path.stat().st_mode & 0o111) != 0  # Executable
     content = script_path.read_text(encoding="utf-8")
+    assert 'SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"' in content
+    assert 'PROJECT_DIR="$(realpath "$SCRIPT_DIR/..")"' in content
+    assert 'TESTINFRA_REPO="${PROCTOR_TESTINFRA_ROOT:-' in content
     assert "testinfra run --project-dir" in content
 
     WorkspaceManager.remove_runner_script(project_dir)
