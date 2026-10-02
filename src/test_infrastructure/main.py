@@ -429,7 +429,7 @@ def render_cli_output(
     if config.command == "run":
         assert isinstance(result, EvaluationResult)
         if getattr(args, "json", False):
-            print(result.model_dump_json(indent=2))
+            print(result.model_dump_json())
         else:
             print(result.summary)
         return 0 if success else 1

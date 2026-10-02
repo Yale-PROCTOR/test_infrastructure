@@ -109,6 +109,9 @@ def test_main_cli_run_json(monkeypatch, tmp_path: Path, capsys) -> None:
     rc = main(["run", "rstest", "--project-dir", str(project_dir), "--json"])
     assert rc == 0
     captured = capsys.readouterr()
+    # Output should be compact, unindented JSON
+    assert "\n " not in captured.out
+    assert captured.out.strip().count("\n") == 0
     import json
 
     data = json.loads(captured.out)
@@ -147,6 +150,8 @@ def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
     rc = main(["run", "rstest", "--project-dir", str(project_dir), "--json"])
     assert rc == 1
     captured = capsys.readouterr()
+    assert "\n " not in captured.out
+    assert captured.out.strip().count("\n") == 0
     import json
 
     data = json.loads(captured.out)
@@ -154,6 +159,59 @@ def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
     assert data["failures_count"] == 1
     assert len(data["failing_testcases"]) == 1
     assert data["failing_testcases"][0]["name"] == "fail1"
+
+
+def test_main_cli_run_json_output_parseable(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    """Validate that --json stdout parses with json.loads without error."""
+    import json
+
+    from test_infrastructure.core.models import EvaluationResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "parseable_json_proj"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "parseable_json_proj"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+
+    expected_eval = EvaluationResult(
+        passed=True,
+        tests_count=4,
+        successes_count=4,
+        failures_count=0,
+        summary="All tests passed",
+    )
+
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: expected_eval,
+    )
+
+    rc = main(["run", "rstest", "--project-dir", str(project_dir), "--json"])
+    assert rc == 0
+
+    captured = capsys.readouterr()
+    # Ensure stdout is unindented and on a single line
+    assert "\n " not in captured.out
+    assert captured.out.strip().count("\n") == 0
+
+    # Parse JSON output from stdout without error
+    data = json.loads(captured.out)
+    assert isinstance(data, dict)
+    assert data["passed"] is True
+    assert data["tests_count"] == 4
+    assert data["successes_count"] == 4
+    assert data["failures_count"] == 0
+    assert data["summary"] == "All tests passed"
 
 
 def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
