@@ -76,6 +76,7 @@ def _build_lib_instructions(crate_name: str) -> str:
    - **Declare only needed fields**: `LibState` uses `#[serde(default)]`. Inspect 1 vector file, declare the fields you actually use (e.g. `primary_values: Vec<i64>`, `insert_value: i64`, `target_index: usize`, `size: usize`). Serde automatically ignores all other fields.
    - In `test_lib_interface`, instantiate the library object, call the corresponding library functions with `vector.lib_state_in`, and assert on `vector.lib_state_out`.
 3. Create JSON test vectors in `tests/test_vectors/*.json` covering valid inputs, edge cases, and expected outputs.
+   - **Relocatable Oracles**: Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
 4. **Direct Unit Tests (`#[test]`)**:
    - You can also write direct Rust `#[test]` functions inside `tests/int_tests.rs` (or `tests/api_tests.rs`) to directly call library functions (e.g. new, add, remove, filter, sort, iterators) and reach target coverage quickly.
    - **In-Tree Debugging**: If you need to print debug traces or verify library behavior, author `#[test]` functions directly in `tests/int_tests.rs` with `println!` and execute `cargo nextest run --test int_tests <test_name> --nocapture`.
@@ -95,7 +96,10 @@ def _build_bin_instructions(crate_name: str) -> str:
 1. Inspect the CLI behavior and source code in `src/` (such as `src/main.rs`).
 2. **Initial Test Vectors Setup**: The proc macro `#[files("tests/test_vectors/**/*.json")]` requires at least one `.json` vector file in `tests/test_vectors/` to compile. Start by creating initial JSON test vectors in `tests/test_vectors/*.json` (e.g. `01_help.json`, `02_no_args.json`) or author direct `#[test]` functions in `tests/int_tests.rs`.
 3. Author JSON test vectors in `tests/test_vectors/*.json` specifying `argv`, `stdin`, `stdout`, `stderr`, and `rc`.
-   - **Relocatable Oracles**: Tests must remain passing if the project is copied elsewhere. If CLI output prints `argv[0]`, usage banners with binary paths, or file paths, use regex patterns or avoid hardcoding absolute paths.
+   - **Relocatable Oracles (CRITICAL)**: Tests must remain passing if the project is copied elsewhere.
+     - Never hardcode absolute filesystem paths, current working directory (`pwd`), or binary path invocations (`argv[0]`) into exact-match patterns.
+     - If CLI output prints `argv[0]`, usage banners with binary paths, or file paths, use `"is_regex": true` with path wildcards (e.g. `{{"pattern": "(?s)^Usage: \\\\S+ \\\\[options\\\\].*$", "is_regex": true}}`).
+     - *Note on Relocation Verification*: Our test pipeline automatically validates that tests pass in an isolated sibling directory before declaring success.
 4. Ensure `tests/int_tests.rs` runs correctly with `cargo nextest run`.
 5. **In-Tree Debugging**: If you need to inspect binary behavior, run the binary directly (e.g. `cargo run --bin {crate_name} -- ...`) or run `cargo nextest run --test int_tests <test_name> --nocapture`.
 6. **Direct Unit Tests (`#[test]`)**: You can also author direct Rust `#[test]` functions inside `tests/int_tests.rs` calling exported crate functions to reach target coverage quickly.
