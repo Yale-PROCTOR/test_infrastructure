@@ -79,44 +79,46 @@ def _build_instructions(kind: str) -> str:
      type InitFn = unsafe extern "C" fn(u32) -> *mut c_void;
      lib_fn! { name: my_init, library: LIBRARY, symbol: b"my_init", signature: InitFn }
      ```
-3. **Test Vectors (`test_vectors/*.json`) & Quality Gate**:
-   - Each vector JSON must contain `lib_state_in` (inputs) and `lib_state_out`
-     (expected final state and `returns`).
-   - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...)
-     covering edge cases, different input ranges, and error handling.
-   - **Automatic Output Completion**: You can draft test vectors by specifying
-     `lib_state_in` and either omitting `lib_state_out` or setting
-     `"_auto_complete": true`. When tests run (e.g. via `.scripts/run_tests.sh`),
-     the harness executes the function, captures actual outputs into
-     `lib_state_out`, and seals the vector on disk.
-   - **Quality Gate**: Leaving all test vectors as empty `{}` or default
-     `{"lib_state_in": {}, "lib_state_out": {}}` placeholders will **FAIL**
-     convergence verification even if tests pass.
-   - If return values or state invariants are asserted directly in `run()`,
-     `lib_state_in` MUST still contain the parameterized input arguments and
-     data driving the test.
+3. **Recommended Workflow: Draft Vectors with Automatic Output Completion (Preferred)**:
+   - **Fastest path**: You do NOT need to manually guess or compute exact output states or return values!
+   - Draft test vectors by specifying `lib_state_in` inputs and either omitting `lib_state_out` or setting `"_auto_complete": true`.
+   - Running `.scripts/run_tests.sh` executes the function, automatically captures ground truth outputs into `lib_state_out`, and seals the vector on disk.
+   - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...) covering edge cases, different input ranges, and error handling.
+4. **Quality Gate & Relocatable Oracles**:
+   - **Quality Gate**: Leaving all test vectors as empty `{}` or default `{"lib_state_in": {}, "lib_state_out": {}}` placeholders will **FAIL** convergence verification even if tests pass.
+   - If return values or state invariants are asserted directly in `run()`, `lib_state_in` MUST still contain the parameterized input arguments and data driving the test.
    - **Relocatable Oracles**: Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
 """
     return """## Binary Testing with cando2 (`test_vectors/*.json`):
-1. **Vector Structure**:
+1. **Recommended Workflow: Draft & Automatic Output Completion (Preferred)**:
+   - **Fastest path**: You do NOT need to guess exact stdout or exit codes! You do NOT need to manually probe outputs with custom bash scripts!
+   - Draft parameterized test vectors in `test_vectors/` (e.g. `1.json`, `2.json`, ...) providing only the inputs:
+     ```json
+     {
+       "argv": ["--my-arg", "val"],
+       "stdin": "",
+       "_auto_complete": true
+     }
+     ```
+   - Running `.scripts/run_tests.sh` automatically executes the candidate binary, records the ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
+   - The harness automatically sanitizes workspace directory paths in captured outputs into portable forms.
+
+2. **Vector Structure & Assertions**:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).
    - `stdin`: String passed to the candidate's stdin.
    - `rc`: Expected exit status code (integer, default `0`).
    - `stdout`: Expected stdout assertion. NOTE: `"pattern"` defaults to an **exact string match** across the entire output. If you want substring matching or regular expressions, you MUST set `"is_regex": true` (e.g. `{"pattern": ".*expected substring.*", "is_regex": true}`).
    - `stderr`: (Optional) Expected stderr assertion (same exact-vs-regex rules as stdout).
-   - **Relocatable Oracles (CRITICAL)**: Tests must pass when the project is moved or copied to another directory. Never hardcode absolute filesystem paths, current working directories (`pwd`), or binary path invocations (`argv[0]`) into exact-match patterns.
+
+3. **Relocatable Oracles (CRITICAL) & Review**:
+   - Tests must pass when the project is moved or copied to another directory.
+   - After auto-completing vectors, review dynamic tokens in the generated outputs:
+     - Never hardcode absolute filesystem paths, current working directories (`pwd`), or binary path invocations (`argv[0]`) into exact-match patterns.
      - If output includes the binary path or usage banners (e.g. `Usage: <bin> [options]`), use `"is_regex": true` with path wildcards (e.g. `{"pattern": "(?s)^Usage: \\\\S+ \\\\[options\\\\].*$", "is_regex": true}`).
-2. **Automatic Output Completion**:
-   - You do not need to guess exact stdout or exit codes! You can draft vectors
-     by providing only inputs (`argv`, `stdin`) with or without
-     `"_auto_complete": true`.
-   - Running `.scripts/run_tests.sh` executes the candidate binary, records the
-     ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
-3. Author diverse and valid test vector JSON files in `test_vectors/`
-   (e.g. `1.json`, `2.json`, ...).
-4. **Manual Exploration**: When manually running the candidate binary for
-   ad-hoc CLI exploration, run `RUSTFLAGS="-A warnings" cargo run -- <args>`
-   to prevent compiler warning noise from truncating the output.
+   - *Note on Relocation Verification*: Our test pipeline automatically validates that tests pass in an isolated sibling directory before declaring success. If any dynamic path was missed, the failure diff will be reported directly in the next attempt's feedback so you can add `"is_regex": true`.
+
+4. **Manual Exploration (Optional)**:
+   - When manually running the candidate binary for ad-hoc CLI exploration, run `RUSTFLAGS="-A warnings" cargo run -- <args>` to prevent compiler warning noise from truncating the output.
 """
 
 

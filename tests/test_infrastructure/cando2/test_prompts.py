@@ -46,6 +46,9 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "Do NOT write monolithic unit tests" in prompt
     assert "Quality Gate" in prompt
     assert "Automatic Output Completion" in prompt
+    assert (
+        "Recommended Workflow: Draft Vectors with Automatic Output Completion" in prompt
+    )
     assert "Relocatable Oracles" in prompt
 
 
@@ -71,10 +74,15 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert "Project Kind: `bin`" in prompt
     assert "Binary Testing with cando2" in prompt
     assert "Automatic Output Completion" in prompt
+    assert (
+        "Recommended Workflow: Draft & Automatic Output Completion (Preferred)"
+        in prompt
+    )
     assert "error[E0425]: cannot find value `x`" in prompt
     assert ".scripts/run_tests.sh\n" in prompt
     assert "--coverage" not in prompt
     assert '`"pattern"` defaults to an **exact string match**' in prompt
     assert '"is_regex": true' in prompt
     assert "Relocatable Oracles (CRITICAL)" in prompt
+    assert "Relocation Verification" in prompt
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
