@@ -601,6 +601,11 @@ def test_runner_complete_vectors_method(tmp_path: Path, monkeypatch) -> None:
         calls.append({"project_dir": project_dir, **kwargs})
         return Cando2RunResult(tests=1, successes=1)
 
+    sanitized_dirs: list[Path] = []
+    monkeypatch.setattr(
+        "test_infrastructure.core.sanitizer.VectorSanitizer.sanitize_workspace",
+        lambda p: sanitized_dirs.append(p),
+    )
     monkeypatch.setattr(runner, "run_tests", mock_run_tests)
 
     res = runner.complete_vectors(tmp_path, timeout_s=45.0)
@@ -609,3 +614,4 @@ def test_runner_complete_vectors_method(tmp_path: Path, monkeypatch) -> None:
     assert calls[0]["project_dir"] == tmp_path
     assert calls[0]["timeout_s"] == 45.0
     assert calls[0]["complete_vectors"] is True
+    assert tmp_path in sanitized_dirs

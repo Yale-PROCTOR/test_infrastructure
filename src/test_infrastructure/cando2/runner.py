@@ -26,6 +26,7 @@ from test_infrastructure.cando2.preparer import (
 )
 from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
 from test_infrastructure.core.process import run_process_isolated
+from test_infrastructure.core.sanitizer import VectorSanitizer
 
 logger = logging.getLogger(__name__)
 
@@ -350,7 +351,7 @@ class Cando2Runner:
         lib_override: Path | None = None,
     ) -> Cando2RunResult:
         """Executes candidate in completion mode on qualified vectors."""
-        return self.run_tests(
+        res = self.run_tests(
             project_dir,
             timeout_s=timeout_s,
             vector_timeout_s=vector_timeout_s,
@@ -358,6 +359,8 @@ class Cando2Runner:
             bin_override=bin_override,
             lib_override=lib_override,
         )
+        VectorSanitizer.sanitize_workspace(project_dir)
+        return res
 
     def run_tests(
         self,

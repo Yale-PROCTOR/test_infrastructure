@@ -72,7 +72,6 @@ class Cando2Layout:
         candidates = [
             self.runner_dir,
             self.project_dir / "tests" / RUNNER_DIRNAME,
-            self.project_dir.parent / RUNNER_DIRNAME,
         ]
         for candidate in candidates:
             if candidate.exists() and (candidate / "Cargo.toml").exists():
@@ -83,7 +82,6 @@ class Cando2Layout:
         candidates = [
             self.test_vectors_dir,
             self.project_dir / "tests" / TEST_VECTORS_DIRNAME,
-            self.project_dir.parent / TEST_VECTORS_DIRNAME,
         ]
         for candidate in candidates:
             if candidate.exists() and candidate.is_dir():
