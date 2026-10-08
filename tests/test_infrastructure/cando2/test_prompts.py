@@ -46,6 +46,7 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "Do NOT write monolithic unit tests" in prompt
     assert "Quality Gate" in prompt
     assert "Automatic Output Completion" in prompt
+    assert "Relocatable Oracles" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
@@ -75,4 +76,5 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert "--coverage" not in prompt
     assert '`"pattern"` defaults to an **exact string match**' in prompt
     assert '"is_regex": true' in prompt
+    assert "Relocatable Oracles (CRITICAL)" in prompt
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt

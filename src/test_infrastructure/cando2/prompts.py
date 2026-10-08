@@ -95,6 +95,7 @@ def _build_instructions(kind: str) -> str:
    - If return values or state invariants are asserted directly in `run()`,
      `lib_state_in` MUST still contain the parameterized input arguments and
      data driving the test.
+   - **Relocatable Oracles**: Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
 """
     return """## Binary Testing with cando2 (`test_vectors/*.json`):
 1. **Vector Structure**:
@@ -103,6 +104,8 @@ def _build_instructions(kind: str) -> str:
    - `rc`: Expected exit status code (integer, default `0`).
    - `stdout`: Expected stdout assertion. NOTE: `"pattern"` defaults to an **exact string match** across the entire output. If you want substring matching or regular expressions, you MUST set `"is_regex": true` (e.g. `{"pattern": ".*expected substring.*", "is_regex": true}`).
    - `stderr`: (Optional) Expected stderr assertion (same exact-vs-regex rules as stdout).
+   - **Relocatable Oracles (CRITICAL)**: Tests must pass when the project is moved or copied to another directory. Never hardcode absolute filesystem paths, current working directories (`pwd`), or binary path invocations (`argv[0]`) into exact-match patterns.
+     - If output includes the binary path or usage banners (e.g. `Usage: <bin> [options]`), use `"is_regex": true` with path wildcards (e.g. `{"pattern": "(?s)^Usage: \\\\S+ \\\\[options\\\\].*$", "is_regex": true}`).
 2. **Automatic Output Completion**:
    - You do not need to guess exact stdout or exit codes! You can draft vectors
      by providing only inputs (`argv`, `stdin`) with or without

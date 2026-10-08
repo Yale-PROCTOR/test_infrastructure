@@ -58,6 +58,7 @@ def _build_boundaries(
   - You may use `/tmp` for temporary scratch files or bash output redirection.
   - All other external directories are strictly forbidden and blocked by sandbox policies.
   - All permanent test suites, JSON test vectors, and harnesses must be created in `./tests/`.
+- **RELOCATABILITY**: Never hardcode absolute filesystem paths into tests or expected outputs. All tests and test vectors must pass when the workspace is copied to a new directory.
 - **AUTONOMY**: You are running non-interactively. DO NOT ask questions, DO NOT request user confirmation, and DO NOT ask 'Shall I proceed?'. Directly implement all changes by writing the files before finishing your turn.
 """
 
@@ -94,6 +95,7 @@ def _build_bin_instructions(crate_name: str) -> str:
 1. Inspect the CLI behavior and source code in `src/` (such as `src/main.rs`).
 2. **Initial Test Vectors Setup**: The proc macro `#[files("tests/test_vectors/**/*.json")]` requires at least one `.json` vector file in `tests/test_vectors/` to compile. Start by creating initial JSON test vectors in `tests/test_vectors/*.json` (e.g. `01_help.json`, `02_no_args.json`) or author direct `#[test]` functions in `tests/int_tests.rs`.
 3. Author JSON test vectors in `tests/test_vectors/*.json` specifying `argv`, `stdin`, `stdout`, `stderr`, and `rc`.
+   - **Relocatable Oracles**: Tests must remain passing if the project is copied elsewhere. If CLI output prints `argv[0]`, usage banners with binary paths, or file paths, use regex patterns or avoid hardcoding absolute paths.
 4. Ensure `tests/int_tests.rs` runs correctly with `cargo nextest run`.
 5. **In-Tree Debugging**: If you need to inspect binary behavior, run the binary directly (e.g. `cargo run --bin {crate_name} -- ...`) or run `cargo nextest run --test int_tests <test_name> --nocapture`.
 6. **Direct Unit Tests (`#[test]`)**: You can also author direct Rust `#[test]` functions inside `tests/int_tests.rs` calling exported crate functions to reach target coverage quickly.
