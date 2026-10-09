@@ -46,6 +46,22 @@ def test_cando2_layout_find_runner_and_vectors(tmp_path: Path) -> None:
     assert layout.find_test_vectors_dir() == vectors_dir
 
 
+def test_cando2_layout_ignores_parent_dirs(tmp_path: Path) -> None:
+    parent_runner = tmp_path / "runner"
+    parent_runner.mkdir()
+    (parent_runner / "Cargo.toml").write_text(
+        '[package]\nname = "r"\n', encoding="utf-8"
+    )
+    parent_vectors = tmp_path / "test_vectors"
+    parent_vectors.mkdir()
+
+    proj = tmp_path / "subproject"
+    proj.mkdir()
+    layout = Cando2Layout(proj)
+    assert layout.find_runner_dir() is None
+    assert layout.find_test_vectors_dir() is None
+
+
 def test_detect_project_kind_lib(tmp_path: Path) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "my_lib"\nversion = "0.1.0"\n[lib]\nname = "my_lib"\n',

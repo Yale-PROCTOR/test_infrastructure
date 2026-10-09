@@ -636,3 +636,62 @@ def test_loop_sanitization_removes_all_directive_aliases(tmp_path: Path) -> None
         assert "auto_complete" not in data
         assert "_complete" not in data
         assert "rc" in data
+
+
+def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -> None:
+    eval_initial = EvaluationResult(
+        passed=False, tests_count=1, failures_count=1, summary="Initial fail"
+    )
+    eval_att1 = EvaluationResult(
+        passed=True, tests_count=1, successes_count=1, summary="Attempt 1 local pass"
+    )
+    eval_att2 = EvaluationResult(
+        passed=True, tests_count=1, successes_count=1, summary="Attempt 2 local pass"
+    )
+    strategy = MockStrategy([eval_initial, eval_att1, eval_att2])
+
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+    )
+
+    # First attempt: relocation verification fails
+    # Second attempt: relocation verification passes
+    reloc_calls: list[Path] = []
+    reloc_results = [
+        (
+            False,
+            EvaluationResult(
+                passed=False,
+                tests_count=1,
+                failures_count=1,
+                summary="Relocation fail",
+                failing_testcases=[{"name": "01", "diff": "path diff"}],
+            ),
+            "Relocation fail feedback",
+        ),
+        (
+            True,
+            EvaluationResult(
+                passed=True, tests_count=1, successes_count=1, summary="Relocation pass"
+            ),
+            None,
+        ),
+    ]
+
+    def mock_verify_relocation(workspace_dir: Path, strat, timeout_s: float):
+        reloc_calls.append(workspace_dir)
+        return reloc_results.pop(0)
+
+    monkeypatch.setattr(
+        "test_infrastructure.core.relocation.RelocationVerifier.verify_relocation",
+        mock_verify_relocation,
+    )
+
+    res = loop.run(tmp_path)
+    assert res.success is True
+    # Converged on attempt 2 after attempt 1 was rejected by relocation verifier
+    assert res.iterations == 2
+    assert len(reloc_calls) == 2

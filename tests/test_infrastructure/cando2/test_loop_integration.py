@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,52 @@ from test_infrastructure.core.models import EvaluationResult, TestGenConfig
 pytestmark = pytest.mark.slow
 
 
-def test_cando2_greenfield_library_convergence(tmp_path: Path, monkeypatch) -> None:
+class SequentialEvaluator:
+    """Manages an evaluation sequence for tests, sustaining terminal state."""
+
+    def __init__(self, outcomes: Sequence[EvaluationResult], repeat_last: bool = True):
+        self._outcomes = list(outcomes)
+        self._repeat_last = repeat_last
+        self.calls: list[tuple[Path, float, bool]] = []
+
+    def __call__(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+        collect_coverage: bool = False,
+    ) -> EvaluationResult:
+        self.calls.append((project_dir, timeout_s, collect_coverage))
+        if not self._outcomes:
+            raise RuntimeError("No evaluation outcomes configured.")
+        if len(self._outcomes) == 1 and self._repeat_last:
+            return self._outcomes[0]
+        return self._outcomes.pop(0)
+
+    @property
+    def evaluated_paths(self) -> list[Path]:
+        return [call[0] for call in self.calls]
+
+    @property
+    def call_count(self) -> int:
+        return len(self.calls)
+
+
+@pytest.fixture
+def mock_relocation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Disables workspace cloning by mocking verify_relocation as successful."""
+    monkeypatch.setattr(
+        "test_infrastructure.core.relocation.RelocationVerifier.verify_relocation",
+        lambda ws, strat, timeout_s: (
+            True,
+            EvaluationResult(passed=True, tests_count=1, successes_count=1),
+            None,
+        ),
+    )
+
+
+def test_cando2_greenfield_library_convergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_relocation: None
+) -> None:
     # Setup raw library project without runner/ or test_vectors/
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
@@ -39,12 +85,8 @@ def test_cando2_greenfield_library_convergence(tmp_path: Path, monkeypatch) -> N
         coverage_percent=100.0,
     )
 
-    eval_calls = [eval_init_fail, eval_pass]
-
-    def mock_evaluate(self, p, timeout_s, collect_coverage=False):
-        return eval_calls.pop(0)
-
-    monkeypatch.setattr(Cando2Strategy, "evaluate", mock_evaluate)
+    evaluator = SequentialEvaluator([eval_init_fail, eval_pass])
+    monkeypatch.setattr(Cando2Strategy, "evaluate", evaluator)
 
     # Simulated agent action: edits runner/src/main.rs and adds a test vector
     def agent_fix_action(ws: Path, prompt: str) -> None:
@@ -84,7 +126,9 @@ def test_cando2_greenfield_library_convergence(tmp_path: Path, monkeypatch) -> N
     assert (artifacts_dir / "summary.json").exists()
 
 
-def test_cando2_greenfield_binary_convergence(tmp_path: Path, monkeypatch) -> None:
+def test_cando2_greenfield_binary_convergence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_relocation: None
+) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
         '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
@@ -109,12 +153,8 @@ def test_cando2_greenfield_binary_convergence(tmp_path: Path, monkeypatch) -> No
         coverage_percent=95.0,
     )
 
-    eval_calls = [eval_init_fail, eval_pass]
-
-    def mock_evaluate(self, p, timeout_s, collect_coverage=False):
-        return eval_calls.pop(0)
-
-    monkeypatch.setattr(Cando2Strategy, "evaluate", mock_evaluate)
+    evaluator = SequentialEvaluator([eval_init_fail, eval_pass])
+    monkeypatch.setattr(Cando2Strategy, "evaluate", evaluator)
 
     def agent_fix_action(ws: Path, prompt: str) -> None:
         (ws / "test_vectors" / "1.json").write_text(
@@ -142,7 +182,9 @@ def test_cando2_greenfield_binary_convergence(tmp_path: Path, monkeypatch) -> No
     assert (tmp_path / "test_vectors" / "1.json").exists()
 
 
-def test_cando2_rollback_on_failed_attempt(tmp_path: Path, monkeypatch) -> None:
+def test_cando2_rollback_on_failed_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_relocation: None
+) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
         encoding="utf-8",
@@ -166,12 +208,8 @@ def test_cando2_rollback_on_failed_attempt(tmp_path: Path, monkeypatch) -> None:
         coverage_percent=90.0,
     )
 
-    eval_calls = [eval_fail_init, eval_fail_att1, eval_pass_att2]
-
-    def mock_evaluate(self, p, timeout_s, collect_coverage=False):
-        return eval_calls.pop(0)
-
-    monkeypatch.setattr(Cando2Strategy, "evaluate", mock_evaluate)
+    evaluator = SequentialEvaluator([eval_fail_init, eval_fail_att1, eval_pass_att2])
+    monkeypatch.setattr(Cando2Strategy, "evaluate", evaluator)
 
     attempt_counter = 0
 
@@ -204,7 +242,9 @@ def test_cando2_rollback_on_failed_attempt(tmp_path: Path, monkeypatch) -> None:
     assert (tmp_path / "fixed.txt").exists()
 
 
-def test_cando2_min_coverage_threshold_loop(tmp_path: Path, monkeypatch) -> None:
+def test_cando2_min_coverage_threshold_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_relocation: None
+) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
         encoding="utf-8",
@@ -231,12 +271,8 @@ def test_cando2_min_coverage_threshold_loop(tmp_path: Path, monkeypatch) -> None
         coverage_summary=cov_high.model_dump(),
     )
 
-    eval_calls = [eval_init, eval_att1]
-
-    def mock_evaluate(self, p, timeout_s, collect_coverage=False):
-        return eval_calls.pop(0)
-
-    monkeypatch.setattr(Cando2Strategy, "evaluate", mock_evaluate)
+    evaluator = SequentialEvaluator([eval_init, eval_att1])
+    monkeypatch.setattr(Cando2Strategy, "evaluate", evaluator)
 
     def agent_add_vectors(ws: Path, prompt: str) -> None:
         (ws / "test_vectors" / "2.json").write_text(
@@ -265,7 +301,7 @@ def test_cando2_min_coverage_threshold_loop(tmp_path: Path, monkeypatch) -> None
 
 
 def test_cando2_loop_convergence_with_draft_vectors(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_relocation: None
 ) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
@@ -339,3 +375,104 @@ def test_cando2_loop_convergence_with_draft_vectors(
     assert final_data["rc"] == 0
     assert final_data["stdout"] == "test output\n"
     assert "_auto_complete" not in final_data
+
+
+def test_cando2_loop_verifies_relocation_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    eval_init = EvaluationResult(passed=False, tests_count=0)
+    eval_pass = EvaluationResult(passed=True, tests_count=2, successes_count=2)
+
+    evaluator = SequentialEvaluator([eval_init, eval_pass])
+    monkeypatch.setattr(Cando2Strategy, "evaluate", evaluator)
+
+    def agent_add_vectors(ws: Path, prompt: str) -> None:
+        v_dir = ws / "test_vectors"
+        v_dir.mkdir(exist_ok=True)
+        (v_dir / "1.json").write_text(
+            '{"lib_state_in": {"x": 1}, "lib_state_out": {"y": 2}}',
+            encoding="utf-8",
+        )
+
+    agent = FakeAgentBinary(action=agent_add_vectors)
+    strategy = Cando2Strategy()
+    config = TestGenConfig(strategy="cando2", agent="fake", attempts=2)
+
+    loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
+    res = loop.run(workspace_dir=tmp_path)
+
+    assert res.success is True
+    assert res.iterations == 1
+
+    # Verify that evaluate was invoked on both the original workspace
+    # and a temporary relocation clone
+    evaluated_paths = evaluator.evaluated_paths
+    assert tmp_path in evaluated_paths
+    assert any(".verify_relocation" in p.name for p in evaluated_paths)
+
+
+def test_cando2_loop_rejects_non_relocatable_attempt_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo_lib"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+
+    eval_init = EvaluationResult(passed=False, tests_count=0)
+
+    # Path-sensitive evaluation: passes in workspace, but fails in relocation clone
+    def path_sensitive_evaluate(
+        project_dir: Path, timeout_s: float, collect_coverage: bool = False
+    ) -> EvaluationResult:
+        if project_dir == tmp_path:
+            return EvaluationResult(passed=True, tests_count=2, successes_count=2)
+        # Evaluated in real .verify_relocation clone directory
+        return EvaluationResult(
+            passed=False,
+            tests_count=2,
+            failures_count=1,
+            summary="Relocation failure: hardcoded absolute path missing in clone",
+            failing_testcases=[
+                {"name": "1.json", "diff": f"- File not found: {tmp_path}/data.txt"}
+            ],
+        )
+
+    eval_calls = [eval_init]
+
+    def mock_evaluate(self, p: Path, timeout_s: float, collect_coverage: bool = False):
+        if eval_calls:
+            return eval_calls.pop(0)
+        return path_sensitive_evaluate(p, timeout_s, collect_coverage)
+
+    monkeypatch.setattr(Cando2Strategy, "evaluate", mock_evaluate)
+
+    def agent_add_vectors(ws: Path, prompt: str) -> None:
+        v_dir = ws / "test_vectors"
+        v_dir.mkdir(exist_ok=True)
+        (v_dir / "1.json").write_text(
+            '{"lib_state_in": {"x": 1}, "lib_state_out": {"y": 2}}',
+            encoding="utf-8",
+        )
+
+    agent = FakeAgentBinary(action=agent_add_vectors)
+    strategy = Cando2Strategy()
+    config = TestGenConfig(strategy="cando2", agent="fake", attempts=1)
+
+    loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
+    res = loop.run(workspace_dir=tmp_path)
+
+    # Must NOT succeed because the test suite failed relocation verification
+    assert res.success is False
+    assert res.iterations == 1
+    assert res.final_evaluation.passed is False
+    assert "Relocation Verification FAILED" in res.final_evaluation.summary

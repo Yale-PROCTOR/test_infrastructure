@@ -12,6 +12,7 @@ from test_infrastructure.core.models import (
     TestGenRunResult,
 )
 from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.core.relocation import RelocationVerifier
 from test_infrastructure.core.telemetry import (
     RunSummary,
     SessionTelemetry,
@@ -103,14 +104,31 @@ class ConvergenceLoop:
         if self.strategy.is_converged(
             eval_result, min_coverage=self.config.min_coverage
         ):
-            logger.info("Tests already converged after initial setup.")
-            return self._finalize_run(
-                success=True,
-                iterations=0,
-                eval_result=eval_result,
-                telemetry=telemetry,
-                art_dir=art_dir,
-                workspace_dir=workspace_dir,
+            reloc_ok, reloc_eval, reloc_feedback = RelocationVerifier.verify_relocation(
+                workspace_dir,
+                self.strategy,
+                timeout_s=self.config.timeout_s,
+            )
+            if reloc_ok:
+                logger.info("Tests already converged after initial setup.")
+                return self._finalize_run(
+                    success=True,
+                    iterations=0,
+                    eval_result=eval_result,
+                    telemetry=telemetry,
+                    art_dir=art_dir,
+                    workspace_dir=workspace_dir,
+                )
+            logger.warning(
+                "Initial tests passed locally but failed relocatability verification."
+            )
+            eval_result = eval_result.model_copy(
+                update={
+                    "passed": False,
+                    "failures_count": max(1, reloc_eval.failures_count),
+                    "summary": f"{eval_result.summary}\n\n{reloc_feedback}",
+                    "failing_testcases": reloc_eval.failing_testcases,
+                }
             )
 
         last_checkpoint = checkpoint_before_attempts
@@ -259,6 +277,27 @@ class ConvergenceLoop:
         is_conv = self.strategy.is_converged(
             new_eval, min_coverage=self.config.min_coverage
         )
+        if is_conv:
+            reloc_ok, reloc_eval, reloc_feedback = RelocationVerifier.verify_relocation(
+                workspace_dir,
+                self.strategy,
+                timeout_s=self.config.timeout_s,
+            )
+            if not reloc_ok:
+                logger.warning(
+                    "Attempt %d passed locally but failed relocatability verification!",
+                    attempt,
+                )
+                is_conv = False
+                new_eval = new_eval.model_copy(
+                    update={
+                        "passed": False,
+                        "failures_count": max(1, reloc_eval.failures_count),
+                        "summary": f"{new_eval.summary}\n\n{reloc_feedback}",
+                        "failing_testcases": reloc_eval.failing_testcases,
+                    }
+                )
+
         logger.info(
             "Attempt %d completed in %.1fs: %d/%d tests passed, "
             "line coverage %s (converged: %s)",

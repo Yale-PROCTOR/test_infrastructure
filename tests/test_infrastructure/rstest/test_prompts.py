@@ -28,6 +28,8 @@ path = "src/main.rs"
     assert "Executable (`bin`)" in prompt
     assert "tests/test_vectors/*.json" in prompt
     assert "No tests found" in prompt
+    assert "Relocatable Oracles (CRITICAL)" in prompt
+    assert "is_regex" in prompt
 
 
 def test_build_rstest_prompt_lib_with_compiler_errors(tmp_path: Path) -> None:
@@ -62,6 +64,7 @@ path = "src/lib.rs"
     assert "READ-ONLY SOURCE" in prompt
     assert "WRITE SCOPE" in prompt
     assert "AUTONOMY" in prompt
+    assert "RELOCATABILITY" in prompt
 
 
 def test_build_rstest_prompt_low_coverage(tmp_path: Path) -> None:
