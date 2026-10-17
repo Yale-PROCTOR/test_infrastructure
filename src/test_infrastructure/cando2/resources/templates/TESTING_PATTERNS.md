@@ -74,28 +74,50 @@ Robust compiler testing requires verifying that invalid source code or unsupport
 
 ---
 
-## Pattern 3: Multi-File Input Staging with `setup` Scripts
-When testing multi-file compilation, local header inclusion (`#include "..."`), include search path resolution (`-I`), or dependency side files, use a vector subdirectory containing a `setup` script, an optional `resources/` directory, and `cando_vector.json`.
+## Pattern 3: Multi-File Input Staging (Automatic Staging or Custom `setup`)
+When testing multi-file compilation, local header inclusion (`#include "..."`), include search path resolution (`-I`), or dependency side files, place test assets in a vector subdirectory.
 
-### Directory Structure
+### Option A: Automatic Resource Staging (Recommended, Zero Boilerplate)
+If your test only needs static input files, auxiliary headers, or subdirectories, simply place them under a `resources/` folder. **Do not create a `setup` script.**
+
 ```text
 test_vectors/
 └── test_feature_headers/
     ├── cando_vector.json
+    └── resources/
+        ├── shared.h
+        └── main.c
+```
+
+**How Automatic Staging Works:**
+When a test vector directory contains `resources/` and **no** `setup` script, the test harness automatically:
+1. Allocates a unique, isolated temporary working directory.
+2. Recursively copies the entire contents of `resources/` into that directory.
+3. Executes the candidate binary inside that temporary directory.
+4. Cleans up the temporary directory when the test completes.
+
+---
+
+### Option B: Custom `setup` Script (Optional - for dynamic initialization)
+A `setup` script is **optional** and only needed if your test requires dynamic pre-execution steps, such as invoking external commands, building auxiliary archives, generating files at runtime, or setting custom environment variables.
+
+```text
+test_vectors/
+└── test_dynamic_feature/
+    ├── cando_vector.json
     ├── resources/
-    │   ├── shared.h
-    │   └── main.c
+    │   └── template.c
     └── setup
 ```
 
-### Harness Environment Variables Available to `setup`
-Before `setup` runs, the test harness exports three key environment variables:
+#### Harness Environment Variables Available to `setup`
+When a `setup` script exists, the test harness exports three key environment variables before executing it:
 - **`$DEFAULT_RUN_DIR`**: A unique, clean temporary staging directory (e.g. `/tmp/cando_wdf_xyz123`) created for this test.
 - **`$TEST_RESOURCES`**: Absolute path to the vector's local `resources/` directory (if present).
 - **`${WORKING_DIR_FILE}`**: Path to a hand-off text file where `setup` must write the absolute path of the directory in which the candidate binary will execute.
 
-### Anatomy of `setup`
-The `setup` script is executed before the candidate binary runs. It stages resources into an isolated workspace and writes that directory's absolute path to `${WORKING_DIR_FILE}`:
+#### Canonical `setup` Script
+If you do write a custom `setup` script, follow this canonical pattern:
 
 ```sh
 #!/bin/sh
@@ -110,12 +132,15 @@ if [ -n "${TEST_RESOURCES:-}" ] && [ -d "$TEST_RESOURCES" ]; then
     cp -R "$TEST_RESOURCES"/. "$WORK"/
 fi
 
-# 3. Direct runner to the working directory (MANDATORY)
+# 3. Perform any custom commands here (e.g. build tools, generate headers)
+# ...
+
+# 4. Direct runner to the working directory (MANDATORY when setup is used)
 echo "$WORK" > "${WORKING_DIR_FILE}"
 ```
 
 ### Anatomy of `cando_vector.json`
-The candidate binary executes inside the directory written to `${WORKING_DIR_FILE}`:
+The candidate binary executes inside the staged directory (whether automatically staged from `resources/` or specified via `${WORKING_DIR_FILE}`):
 ```json
 {
   "argv": [
