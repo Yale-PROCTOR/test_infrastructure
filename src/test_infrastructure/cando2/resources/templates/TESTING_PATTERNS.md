@@ -75,45 +75,40 @@ Robust compiler testing requires verifying that invalid source code or unsupport
 ---
 
 ## Pattern 3: Multi-File Input Staging with `setup` Scripts
-When testing multi-file compilation, local header inclusion (`#include "..."`), or search path resolution (`-I`), use a vector subdirectory containing a `setup` script alongside `cando_vector.json`.
+When testing multi-file compilation, local header inclusion (`#include "..."`), include search path resolution (`-I`), or dependency side files, use a vector subdirectory containing a `setup` script, an optional `resources/` directory, and `cando_vector.json`.
 
 ### Directory Structure
 ```text
 test_vectors/
 └── test_feature_headers/
-    ├── setup
-    └── cando_vector.json
+    ├── cando_vector.json
+    ├── resources/
+    │   ├── shared.h
+    │   └── main.c
+    └── setup
 ```
 
+### Harness Environment Variables Available to `setup`
+Before `setup` runs, the test harness exports three key environment variables:
+- **`$DEFAULT_RUN_DIR`**: A unique, clean temporary staging directory (e.g. `/tmp/cando_wdf_xyz123`) created for this test.
+- **`$TEST_RESOURCES`**: Absolute path to the vector's local `resources/` directory (if present).
+- **`${WORKING_DIR_FILE}`**: Path to a hand-off text file where `setup` must write the absolute path of the directory in which the candidate binary will execute.
+
 ### Anatomy of `setup`
-The `setup` script is executed by the test harness before the candidate binary runs. It must stage files into an isolated directory and write that directory's absolute path to `${WORKING_DIR_FILE}`:
+The `setup` script is executed before the candidate binary runs. It stages resources into an isolated workspace and writes that directory's absolute path to `${WORKING_DIR_FILE}`:
 
 ```sh
 #!/bin/sh
 set -eu
 
-WORK="/tmp/test_workspace_${RANDOM:-$$}"
-rm -rf "$WORK"
+# 1. Use the harness-provided staging directory (with fallback)
+WORK="${DEFAULT_RUN_DIR:-/tmp/test_workspace_${RANDOM:-$$}}"
 mkdir -p "$WORK"
 
-# 1. Stage shared header
-cat > "$WORK/shared.h" << 'EOF'
-#ifndef SHARED_H
-#define SHARED_H
-int calculate(int x, int y);
-#endif
-EOF
-
-# 2. Stage primary source file
-cat > "$WORK/main.c" << 'EOF'
-#include "shared.h"
-int calculate(int x, int y) {
-  return x * 2 + y;
-}
-int main() {
-  return calculate(3, 4);
-}
-EOF
+# 2. Copy test resources into the workspace if present
+if [ -n "${TEST_RESOURCES:-}" ] && [ -d "$TEST_RESOURCES" ]; then
+    cp -R "$TEST_RESOURCES"/. "$WORK"/
+fi
 
 # 3. Direct runner to the working directory (MANDATORY)
 echo "$WORK" > "${WORKING_DIR_FILE}"
