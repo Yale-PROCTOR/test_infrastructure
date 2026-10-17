@@ -761,3 +761,45 @@ def test_preparer_scaffold_runner_pinned_toolchain(tmp_path: Path) -> None:
         toolchain_file.read_text(encoding="utf-8")
         == f'[toolchain]\nchannel = "{DEFAULT_RUNNER_TOOLCHAIN}"\n'
     )
+
+
+def test_scaffold_templates_creates_guide_in_scripts(tmp_path: Path) -> None:
+    preparer = Cando2Preparer(tmp_path)
+    guide_path = preparer.scaffold_templates()
+    assert guide_path is not None
+    assert guide_path.is_file()
+    assert guide_path == tmp_path / ".scripts" / "TESTING_PATTERNS.md"
+    content = guide_path.read_text(encoding="utf-8")
+    assert "Binary Target Testing Patterns & Reference Guide" in content
+    assert "chibicc" not in content
+
+
+def test_setup_binary_scaffolds_testing_patterns(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_bin"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    preparer = Cando2Preparer(tmp_path)
+    preparer.setup(timeout_s=10.0, target_kind="bin")
+
+    guide = tmp_path / ".scripts" / "TESTING_PATTERNS.md"
+    runner_script = tmp_path / ".scripts" / "run_tests.sh"
+    assert guide.is_file()
+    assert runner_script.is_file()
+
+
+def test_teardown_removes_testing_patterns(tmp_path: Path) -> None:
+    scripts_dir = tmp_path / ".scripts"
+    scripts_dir.mkdir(parents=True)
+    guide = scripts_dir / "TESTING_PATTERNS.md"
+    guide.write_text("dummy", encoding="utf-8")
+    runner_script = scripts_dir / "run_tests.sh"
+    runner_script.write_text("dummy", encoding="utf-8")
+
+    preparer = Cando2Preparer(tmp_path)
+    preparer.teardown()
+
+    assert not guide.exists()

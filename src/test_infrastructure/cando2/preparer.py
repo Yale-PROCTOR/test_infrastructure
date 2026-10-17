@@ -37,6 +37,8 @@ RUNNER_MAIN_RS_TEMPLATE = TEMPLATES_DIR / "runner_main.rs.txt"
 RUNNER_README_TEMPLATE = TEMPLATES_DIR / "runner_README.md"
 VECTOR_LIB_TEMPLATE = TEMPLATES_DIR / "vector_lib_template.json"
 VECTOR_BIN_TEMPLATE = TEMPLATES_DIR / "vector_bin_template.json"
+TESTING_PATTERNS_FILENAME = "TESTING_PATTERNS.md"
+TESTING_PATTERNS_TEMPLATE = TEMPLATES_DIR / TESTING_PATTERNS_FILENAME
 
 
 def get_local_cando2_path() -> Path:
@@ -380,6 +382,7 @@ class Cando2Preparer:
 
         if not (self.project_dir / ".scripts" / "run_tests.sh").exists() or overwrite:
             WorkspaceManager.write_runner_script(self.project_dir)
+        self.scaffold_templates(overwrite=overwrite)
 
     def generate_runner_main_rs(
         self,
@@ -698,6 +701,29 @@ harness! {{
 
         return vectors_dir
 
+    def scaffold_templates(self, overwrite: bool = False) -> Path | None:
+        """Scaffold reference testing patterns guide in .scripts/."""
+        if not TESTING_PATTERNS_TEMPLATE.exists():
+            return None
+        scripts_dir = self.project_dir / ".scripts"
+        scripts_dir.mkdir(parents=True, exist_ok=True)
+        target_path = scripts_dir / TESTING_PATTERNS_FILENAME
+        if overwrite or not target_path.exists():
+            target_path.write_text(
+                TESTING_PATTERNS_TEMPLATE.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            logger.debug("Scaffolded %s", target_path)
+        return target_path
+
+    @staticmethod
+    def remove_templates(project_dir: Path) -> None:
+        """Removes .scripts/TESTING_PATTERNS.md if present, preserving other scripts."""
+        guide_path = project_dir / ".scripts" / TESTING_PATTERNS_FILENAME
+        if guide_path.exists():
+            guide_path.unlink()
+            logger.debug("Removed %s", guide_path)
+
     def _sync_initial_assets(self, assets_path: Path, overwrite: bool = False) -> None:
         target_vectors = self.layout.test_vectors_dir
 
@@ -779,4 +805,5 @@ harness! {{
             if rep.exists():
                 rep.unlink()
 
+        self.remove_templates(self.project_dir)
         WorkspaceManager.remove_runner_script(self.project_dir)
