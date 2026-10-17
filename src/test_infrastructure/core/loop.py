@@ -481,6 +481,15 @@ class ConvergenceLoop:
             WorkspaceManager.write_runner_script(
                 workspace_dir, auto_complete=False, read_only=True
             )
+
+        # Delegate strategy-specific workspace finalization (e.g. template cleanup)
+        try:
+            self.strategy.finalize_workspace(workspace_dir)
+        except Exception as e:
+            logger.debug(
+                "Strategy finalize_workspace failed on %s: %s", workspace_dir, e
+            )
+
         metrics_dict = session_telemetry.to_dict()
 
         run_res = TestGenRunResult(

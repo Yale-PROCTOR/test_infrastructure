@@ -278,3 +278,7 @@ class Cando2Strategy(TestGenStrategy):
         preparer = Cando2Preparer(project_dir, cando2_path=self._cando2_path)
         preparer.teardown()
         remove_manifest(project_dir)
+
+    @override
+    def finalize_workspace(self, project_dir: Path) -> None:
+        Cando2Preparer.remove_templates(project_dir)

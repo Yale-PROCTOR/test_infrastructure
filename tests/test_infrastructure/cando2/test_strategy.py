@@ -312,3 +312,21 @@ def test_cando2_strategy_complete_test_vectors_populates_outputs(
     assert "_auto_complete" not in completed_data
     assert completed_data["rc"] == 0
     assert completed_data["stdout"] == "Count is 42\n"
+
+
+def test_cando2_strategy_finalize_workspace(tmp_path: Path) -> None:
+    strategy = Cando2Strategy()
+    scripts_dir = tmp_path / ".scripts"
+    scripts_dir.mkdir(parents=True)
+    runner_script = scripts_dir / "run_tests.sh"
+    runner_script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    guide_file = scripts_dir / "TESTING_PATTERNS.md"
+    guide_file.write_text("# Testing Patterns\n", encoding="utf-8")
+
+    strategy.finalize_workspace(tmp_path)
+
+    # TESTING_PATTERNS.md must be removed
+    assert not guide_file.exists()
+    # run_tests.sh and .scripts/ directory must be preserved
+    assert runner_script.exists()
+    assert scripts_dir.is_dir()

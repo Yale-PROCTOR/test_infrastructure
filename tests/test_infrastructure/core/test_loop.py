@@ -19,6 +19,7 @@ class MockStrategy(TestGenStrategy):
         self.call_count = 0
         self.setup_called = False
         self.complete_called = False
+        self.finalize_called = False
 
     @property
     @override
@@ -89,6 +90,10 @@ class MockStrategy(TestGenStrategy):
     @override
     def teardown(self, project_dir: Path) -> None:
         pass
+
+    @override
+    def finalize_workspace(self, project_dir: Path) -> None:
+        self.finalize_called = True
 
 
 def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
@@ -695,3 +700,18 @@ def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -
     # Converged on attempt 2 after attempt 1 was rejected by relocation verifier
     assert res.iterations == 2
     assert len(reloc_calls) == 2
+
+
+def test_finalize_run_calls_strategy_finalize_workspace(tmp_path: Path) -> None:
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    strategy = MockStrategy([eval_pass])
+
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+    assert strategy.finalize_called is True

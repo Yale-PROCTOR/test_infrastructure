@@ -78,3 +78,7 @@ class TestGenStrategy(abc.ABC):
     ) -> tuple[bool, str]:
         """Optionally complete expected outputs for qualifying test vectors."""
         return True, ""
+
+    def finalize_workspace(self, project_dir: Path) -> None:
+        """Clean up ephemeral guidance templates before deliverable."""
+        return
