@@ -1,39 +1,21 @@
-# Binary Target Testing Patterns & Reference Guide
+# Testing Patterns for Code Generators, Compilers & Transpilers
 
-This guide outlines testing patterns and best practices for authoring declarative JSON test vectors under the `cando2` framework.
+This guide outlines testing patterns and best practices for authoring declarative JSON test vectors under the `cando2` framework for code generators, compilers, transpilers, and assemblers.
 
----
+Emitted low-level code (assembly listings, bytecode, object code, or machine binary files) is an **intermediate artifact**, NOT a stable output text contract. **DO NOT** author tests that dump raw assembly or bytecode to `stdout` (`-o -`) with `_auto_complete: true`. Snapshotting raw emitted code creates brittle tests that overfit to internal register allocations, stack frame offsets, and instruction selection.
 
-## 1. Project Classification Rubric
-
-Before authoring test vectors, inspect the project's purpose, CLI options (`--help`), and source code to determine which pattern category applies:
-
-### Category A: Stream & Data Transformation Tools
-- **Characteristics**: Utilities that read input streams (or files) and transform data directly to standard output or error (e.g. text filters, line sorters, checksum calculators, data encoders/decoders).
-- **Testing Approach**:
-  - Standard output is the public user contract.
-  - Test vectors should provide `argv` and `stdin`, specifying expected `stdout` patterns.
-  - Using `"_auto_complete": true` during draft vector authoring is recommended to record ground-truth output formatting and exit status.
-
-### Category B: Code Generators, Compilers, Assemblers & Transpilers
-- **Characteristics**: Programs that parse source input and generate intermediate or low-level code (assembly listings, bytecode, object code, or machine binary files).
-- **Testing Approach**:
-  - **CRITICAL WARNING**: Emitted low-level code is an **intermediate artifact**, NOT a stable output stream contract.
-  - **DO NOT** use `"_auto_complete": true` on invocations that dump raw assembly or bytecode to `stdout` (e.g. `-o -`). Doing so creates brittle snapshot tests that overfit to arbitrary internal register allocations, stack frame offsets, instruction choices, and temporary label names. Such tests fail on benign, semantics-preserving refactorings.
-  - Follow the patterns detailed below: direct compilation, diagnostic error validation, multi-file staging, and CLI flag matrices.
+Instead, use the following patterns to validate semantics, diagnostic error handling, and CLI driver behavior.
 
 ---
 
-## 2. Core Testing Patterns for Code Generators & Compilers
-
-### Pattern 1: Direct Compilation to Output Files (Fastest to Scale)
+## Pattern 1: Direct Compilation to Output Files (Fastest to Scale)
 Validate that valid source programs compile to completion without crashing:
 - Direct output to a temporary file (`-o output.s`) or discard device (`-o /dev/null`).
 - Pass the input source program via `stdin` or CLI arguments.
 - Assert that compilation exits cleanly (`"rc": 0`) with empty standard output.
 - **Why this works**: This exercises the complete frontend lexer, parser, symbol table, type checker, and backend code generator without locking tests into brittle character-by-character assembly snapshots.
 
-#### Example: Compiling via Stdin
+### Example: Compiling via Stdin
 ```json
 {
   "argv": [
@@ -54,7 +36,7 @@ Validate that valid source programs compile to completion without crashing:
 }
 ```
 
-#### Example: Language Features Coverage
+### Example: Language Features Coverage
 Scale tests rapidly across diverse language constructs using flat JSON vectors:
 - Data types: integers, floating-point numbers, pointers, arrays, structs, unions, enums.
 - Control flow: `if`/`else`, `for`, `while`, `do`-`while`, `switch`/`case`, `goto`.
@@ -63,10 +45,10 @@ Scale tests rapidly across diverse language constructs using flat JSON vectors:
 
 ---
 
-### Pattern 2: Diagnostic & Error Path Testing
+## Pattern 2: Diagnostic & Error Path Testing
 Robust compiler testing requires verifying that invalid source code or unsupported syntax is rejected with informative diagnostics rather than panics or segmentation faults.
 
-#### Example: Syntax & Type Error Detection
+### Example: Syntax & Type Error Detection
 - Assert non-zero return code (`"rc": 1`).
 - Match key error substrings on `stderr` using regex:
 ```json
@@ -92,10 +74,10 @@ Robust compiler testing requires verifying that invalid source code or unsupport
 
 ---
 
-### Pattern 3: Multi-File Input Staging with `setup` Scripts
+## Pattern 3: Multi-File Input Staging with `setup` Scripts
 When testing multi-file compilation, local header inclusion (`#include "..."`), or search path resolution (`-I`), use a vector subdirectory containing a `setup` script alongside `cando_vector.json`.
 
-#### Directory Structure
+### Directory Structure
 ```text
 test_vectors/
 └── test_feature_headers/
@@ -103,7 +85,7 @@ test_vectors/
     └── cando_vector.json
 ```
 
-#### Anatomy of `setup`
+### Anatomy of `setup`
 The `setup` script is executed by the test harness before the candidate binary runs. It must stage files into an isolated directory and write that directory's absolute path to `${WORKING_DIR_FILE}`:
 
 ```sh
@@ -137,7 +119,7 @@ EOF
 echo "$WORK" > "${WORKING_DIR_FILE}"
 ```
 
-#### Anatomy of `cando_vector.json`
+### Anatomy of `cando_vector.json`
 The candidate binary executes inside the directory written to `${WORKING_DIR_FILE}`:
 ```json
 {
@@ -156,7 +138,7 @@ The candidate binary executes inside the directory written to `${WORKING_DIR_FIL
 
 ---
 
-### Pattern 4: CLI Flags & Options Matrix
+## Pattern 4: CLI Flags & Options Matrix
 Test all supported command-line arguments and configuration modes:
 - Preprocessor inspection flags (e.g. `-E`), asserting expanded tokens on stdout:
   ```json

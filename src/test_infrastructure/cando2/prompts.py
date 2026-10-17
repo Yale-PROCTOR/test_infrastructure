@@ -3,9 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from test_infrastructure.cando2.preparer import (
-    detect_project_kind,
-)
+from test_infrastructure.cando2.preparer import detect_project_kind
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.skeleton import (
     DEFAULT_SKELETON_JSON,
@@ -90,7 +88,18 @@ def _build_instructions(kind: str) -> str:
    - **Relocatable Oracles**: Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
 """
     return """## Binary Testing with cando2 (`test_vectors/*.json`):
-1. **Recommended Workflow: Draft & Automatic Output Completion (Preferred)**:
+
+1. **Project Classification & Testing Guardrails**:
+   Before authoring test vectors, inspect the project's purpose (`Cargo.toml`, `src/`, `--help`):
+   - **Stream / Data Transformation Tools** (e.g. text filters, data encoders, line processors):
+     - Standard output is the public user contract.
+     - Using `"_auto_complete": true` to capture expected output patterns is recommended.
+   - **Code Generators, Compilers, Assemblers & Transpilers**:
+     - Emitted low-level code (assembly, bytecode, machine binary) is an **intermediate artifact**, NOT an exact output text contract.
+     - **CRITICAL**: **DO NOT** use `"_auto_complete": true` to capture raw generated code to `stdout` (`-o -`). Snapshotting raw generated code creates brittle tests that overfit to internal register allocations, stack frame offsets, and instruction selection.
+     - **MANDATORY**: Follow the patterns in `.scripts/TESTING_PATTERNS.md` (direct compilation to files with `rc: 0`, diagnostic error tests with `rc: 1`, and multi-file `setup` scripts).
+
+2. **Recommended Workflow: Draft & Automatic Output Completion (Preferred)** (For Stream / Data Transformation Tools):
    - **Fastest path**: You do NOT need to guess exact stdout or exit codes! You do NOT need to manually probe outputs with custom bash scripts!
    - Draft parameterized test vectors in `test_vectors/` (e.g. `1.json`, `2.json`, ...) providing only the inputs:
      ```json
@@ -103,21 +112,21 @@ def _build_instructions(kind: str) -> str:
    - Running `.scripts/run_tests.sh` automatically executes the candidate binary, records the ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
    - The harness automatically sanitizes workspace directory paths in captured outputs into portable forms.
 
-2. **Vector Structure & Assertions**:
+3. **Vector Structure & Assertions**:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).
    - `stdin`: String passed to the candidate's stdin.
    - `rc`: Expected exit status code (integer, default `0`).
    - `stdout`: Expected stdout assertion. NOTE: `"pattern"` defaults to an **exact string match** across the entire output. If you want substring matching or regular expressions, you MUST set `"is_regex": true` (e.g. `{"pattern": ".*expected substring.*", "is_regex": true}`).
    - `stderr`: (Optional) Expected stderr assertion (same exact-vs-regex rules as stdout).
 
-3. **Relocatable Oracles (CRITICAL) & Review**:
+4. **Relocatable Oracles (CRITICAL) & Review**:
    - Tests must pass when the project is moved or copied to another directory.
    - After auto-completing vectors, review dynamic tokens in the generated outputs:
      - Never hardcode absolute filesystem paths, current working directories (`pwd`), or binary path invocations (`argv[0]`) into exact-match patterns.
      - If output includes the binary path or usage banners (e.g. `Usage: <bin> [options]`), use `"is_regex": true` with path wildcards (e.g. `{"pattern": "(?s)^Usage: \\\\S+ \\\\[options\\\\].*$", "is_regex": true}`).
    - *Note on Relocation Verification*: Our test pipeline automatically validates that tests pass in an isolated sibling directory before declaring success. If any dynamic path was missed, the failure diff will be reported directly in the next attempt's feedback so you can add `"is_regex": true`.
 
-4. **Manual Exploration (Optional)**:
+5. **Manual Exploration (Optional)**:
    - When manually running the candidate binary for ad-hoc CLI exploration, run `RUSTFLAGS="-A warnings" cargo run -- <args>` to prevent compiler warning noise from truncating the output.
 """
 

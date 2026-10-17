@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from test_infrastructure.cando2.prompts import build_cando2_prompt
+from test_infrastructure.cando2.prompts import (
+    build_cando2_prompt,
+)
 from test_infrastructure.core.models import EvaluationResult
 
 
@@ -86,3 +88,68 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert "Relocatable Oracles (CRITICAL)" in prompt
     assert "Relocation Verification" in prompt
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
+
+
+def test_binary_prompt_includes_project_classification_rubric(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_bin"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    eval_res = EvaluationResult(passed=True, tests_count=1, summary="All passed")
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
+
+    assert "Project Classification & Testing Guardrails" in prompt
+    assert "Stream / Data Transformation" in prompt
+    assert "Code Generators, Compilers, Assemblers & Transpilers" in prompt
+
+
+def test_binary_prompt_warns_against_raw_code_auto_complete(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_bin"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    eval_res = EvaluationResult(passed=True, tests_count=1, summary="All passed")
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
+
+    assert "DO NOT" in prompt
+    assert (
+        "intermediate artifact" in prompt
+        or "intermediate code" in prompt
+        or "intermediate representation" in prompt
+    )
+    assert "_auto_complete" in prompt
+
+
+def test_binary_prompt_references_testing_patterns_guide(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_bin"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    eval_res = EvaluationResult(passed=True, tests_count=1, summary="All passed")
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
+
+    assert ".scripts/TESTING_PATTERNS.md" in prompt
+
+
+def test_binary_prompt_has_no_benchmark_specific_names(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_bin"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    eval_res = EvaluationResult(passed=True, tests_count=1, summary="All passed")
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
+
+    for prohibited in ["chibicc", "b03", "public-tests", "sphincs", "libgit2"]:
+        assert prohibited not in prompt.lower()
