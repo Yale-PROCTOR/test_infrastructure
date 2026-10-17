@@ -545,9 +545,11 @@ class Cando2Runner:
         if cov_env:
             run_env.update(cov_env)
 
-        has_hierarchical_or_setup = any(
-            v.parent != test_vectors_dir for v in test_vectors
-        ) or any(test_vectors_dir.rglob("setup"))
+        has_hierarchical_or_setup = (
+            any(v.parent != test_vectors_dir for v in test_vectors)
+            or any(test_vectors_dir.rglob("setup"))
+            or any(test_vectors_dir.rglob("resources"))
+        )
 
         try:
             report: dict[str, Any] = {}
@@ -584,6 +586,12 @@ class Cando2Runner:
                                 working_dir = candidate_wd
                         elif temp_dir.exists():
                             working_dir = temp_dir
+                    elif (v.parent / "resources").is_dir():
+                        temp_dir = Path(tempfile.mkdtemp(prefix="cando_wdf_"))
+                        shutil.copytree(
+                            v.parent / "resources", temp_dir, dirs_exist_ok=True
+                        )
+                        working_dir = temp_dir
                     elif v.parent != test_vectors_dir:
                         working_dir = v.parent
 

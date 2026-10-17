@@ -328,6 +328,118 @@ def test_runner_run_tests_hierarchical_with_setup_script(
     assert "test_b/cando_vector.json" in executed_vectors
 
 
+def test_runner_run_tests_auto_stages_resources_without_setup(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    vec_dir = tmp_path / "test_vectors" / "test_res"
+    res_dir = vec_dir / "resources"
+    (res_dir / "inc").mkdir(parents=True)
+    (res_dir / "inc" / "header.h").write_text("#define TEST 1\n", encoding="utf-8")
+    (res_dir / "data.txt").write_text("hello\n", encoding="utf-8")
+    (vec_dir / "cando_vector.json").write_text(
+        '{"argv": ["-I."], "rc": 0}', encoding="utf-8"
+    )
+
+    runner = Cando2Runner()
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    captured_cwd: Path | None = None
+
+    def mock_run_cmd(cmd, *args, **kwargs):
+        nonlocal captured_cwd
+        if "-v" in cmd:
+            cwd_raw = kwargs.get("cwd")
+            captured_cwd = Path(cwd_raw) if cwd_raw else None
+            assert captured_cwd is not None
+            assert (captured_cwd / "inc" / "header.h").is_file()
+            assert (captured_cwd / "data.txt").is_file()
+            assert (captured_cwd / "inc" / "header.h").read_text(
+                encoding="utf-8"
+            ) == "#define TEST 1\n"
+
+            report_idx = cmd.index("--output") + 1
+            rep_path = Path(cmd[report_idx])
+            rep_path.write_text(
+                json.dumps({"test_res/cando_vector.json": {"result": "Pass"}}),
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cmd)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.successes == 1
+    assert res.ok is True
+
+    # Vector was executed in an isolated temporary staging directory
+    assert captured_cwd is not None
+    assert captured_cwd != vec_dir
+    assert captured_cwd != tmp_path
+    # Staging directory is cleaned up afterwards
+    assert not captured_cwd.exists()
+
+
+def test_runner_run_tests_hierarchical_plain_vector_runs_in_parent_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    vec_dir = tmp_path / "test_vectors" / "test_plain"
+    vec_dir.mkdir(parents=True)
+    (vec_dir / "cando_vector.json").write_text(
+        '{"argv": ["--help"], "rc": 0}', encoding="utf-8"
+    )
+
+    runner = Cando2Runner()
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    captured_cwd: Path | None = None
+
+    def mock_run_cmd(cmd, *args, **kwargs):
+        nonlocal captured_cwd
+        if "-v" in cmd:
+            cwd_raw = kwargs.get("cwd")
+            captured_cwd = Path(cwd_raw) if cwd_raw else None
+            report_idx = cmd.index("--output") + 1
+            rep_path = Path(cmd[report_idx])
+            rep_path.write_text(
+                json.dumps({"test_plain/cando_vector.json": {"result": "Pass"}}),
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cmd)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.successes == 1
+    assert res.ok is True
+    assert captured_cwd == vec_dir
+
+
 def test_runner_run_tests_requested_lib_alias(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n'
