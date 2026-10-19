@@ -111,10 +111,12 @@ test_vectors/
 ```
 
 #### Harness Environment Variables Available to `setup`
-When a `setup` script exists, the test harness exports three key environment variables before executing it:
+When a `setup` script exists, the test harness exports key environment variables before executing it:
 - **`$DEFAULT_RUN_DIR`**: A unique, clean temporary staging directory (e.g. `/tmp/cando_wdf_xyz123`) created for this test.
 - **`$TEST_RESOURCES`**: Absolute path to the vector's local `resources/` directory (if present).
 - **`${WORKING_DIR_FILE}`**: Path to a hand-off text file where `setup` must write the absolute path of the directory in which the candidate binary will execute.
+- **`$CANDO_CANDIDATE_BIN`**: Absolute path to the compiled candidate binary under test (if available).
+- **`$PROJECT_DIR`**: Absolute path to the project root directory.
 
 #### Canonical `setup` Script
 If you do write a custom `setup` script, follow this canonical pattern:

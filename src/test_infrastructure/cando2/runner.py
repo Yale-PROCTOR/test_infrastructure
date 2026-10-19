@@ -485,6 +485,26 @@ class Cando2Runner:
                             if not cov_req_target.exists():
                                 safe_copy_file(so_file, cov_req_target)
 
+        candidate_bin: Path | None = None
+        if kind == "bin":
+            if bin_over is not None:
+                candidate_bin = (cwd / "target" / "release" / "driver").resolve()
+            else:
+                std_driver = cwd / "target" / "release" / "driver"
+                if std_driver.exists():
+                    candidate_bin = std_driver.resolve()
+                else:
+                    target_release = cwd / "target" / "release"
+                    if target_release.exists():
+                        for f in target_release.iterdir():
+                            if (
+                                f.is_file()
+                                and os.access(f, os.X_OK)
+                                and not f.name.endswith(".so")
+                            ):
+                                candidate_bin = f.resolve()
+                                break
+
         try:
             if kind == "lib":
                 runner_dir = layout.find_runner_dir()
@@ -565,23 +585,43 @@ class Cando2Runner:
                     temp_dir: Path | None = None
                     working_dir = cwd
 
+                    setup_err: str | None = None
                     if setup_script.exists():
                         temp_dir = Path(tempfile.mkdtemp(prefix="cando_wdf_"))
                         wdf_path = temp_dir / "working_dir.txt"
                         setup_env = get_deterministic_env()
                         setup_env["DEFAULT_RUN_DIR"] = str(temp_dir)
                         setup_env["WORKING_DIR_FILE"] = str(wdf_path)
+                        setup_env["PROJECT_DIR"] = str(cwd)
+                        if candidate_bin is not None:
+                            setup_env["CANDO_CANDIDATE_BIN"] = str(candidate_bin)
                         res_dir = v.parent / "resources"
                         if res_dir.exists():
                             setup_env["TEST_RESOURCES"] = str(res_dir)
-                        with contextlib.suppress(Exception):
-                            run_process_isolated(
+                        try:
+                            setup_proc = run_process_isolated(
                                 ["sh", str(setup_script)],
+                                cwd=v.parent,
                                 env=setup_env,
                                 capture_output=True,
                                 text=True,
                                 timeout_s=60,
                                 check=False,
+                            )
+                            if setup_proc.returncode != 0:
+                                raw_err = setup_proc.stderr.strip()
+                                code = setup_proc.returncode
+                                setup_err = raw_err or f"setup failed (code {code})"
+                                logger.warning(
+                                    "Setup script %s failed (exit %d): %s",
+                                    setup_script,
+                                    setup_proc.returncode,
+                                    setup_err,
+                                )
+                        except Exception as e:
+                            setup_err = f"Failed to execute setup script: {e}"
+                            logger.warning(
+                                "Failed to run setup script %s: %s", setup_script, e
                             )
                         if wdf_path.exists():
                             candidate_wd = Path(
@@ -599,6 +639,15 @@ class Cando2Runner:
                         working_dir = temp_dir
                     elif v.parent != test_vectors_dir:
                         working_dir = v.parent
+
+                    if setup_err:
+                        report[str(rel_v)] = {
+                            "result": "Panic",
+                            "diff": f"Setup script failed: {setup_err}",
+                        }
+                        if temp_dir and temp_dir.exists():
+                            shutil.rmtree(temp_dir, ignore_errors=True)
+                        continue
 
                     v_cmd = [
                         str(runner_exe.resolve()),

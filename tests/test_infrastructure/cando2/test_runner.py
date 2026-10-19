@@ -18,6 +18,7 @@ from test_infrastructure.cando2.runner import (
     is_cargo_compiler_override,
     safe_copy_file,
 )
+from test_infrastructure.core.process import _ORIGINAL_SUBPROCESS_RUN
 
 
 def test_extract_compiler_errors_json() -> None:
@@ -291,14 +292,22 @@ def test_runner_run_tests_hierarchical_with_setup_script(
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
+    (tmp_path / "target" / "release").mkdir(parents=True)
+    driver_bin = tmp_path / "target" / "release" / "driver"
+    driver_bin.touch(mode=0o755)
+
     vec_dir_a = tmp_path / "test_vectors" / "test_a"
     vec_dir_a.mkdir(parents=True)
     (vec_dir_a / "cando_vector.json").write_text(
         '{"argv": ["-a"], "rc": 0}', encoding="utf-8"
     )
+    captured_setup_info = tmp_path / "captured_setup.txt"
     setup_a = vec_dir_a / "setup"
     setup_a.write_text(
-        '#!/bin/sh\necho "$DEFAULT_RUN_DIR" > "$WORKING_DIR_FILE"\n',
+        f"#!/bin/sh\n"
+        f'echo "$DEFAULT_RUN_DIR" > "$WORKING_DIR_FILE"\n'
+        f'echo "$CANDO_CANDIDATE_BIN" > "{captured_setup_info}"\n'
+        f'echo "$PROJECT_DIR" >> "{captured_setup_info}"\n',
         encoding="utf-8",
     )
 
@@ -318,6 +327,8 @@ def test_runner_run_tests_hierarchical_with_setup_script(
     executed_vectors = []
 
     def mock_run_cmd(cmd, *args, **kwargs):
+        if cmd[0] == "sh":
+            return _ORIGINAL_SUBPROCESS_RUN(cmd, *args, **kwargs)
         if "-v" in cmd:
             v_idx = cmd.index("-v") + 1
             executed_vectors.append(cmd[v_idx])
@@ -337,6 +348,10 @@ def test_runner_run_tests_hierarchical_with_setup_script(
     assert res.ok is True
     assert "test_a/cando_vector.json" in executed_vectors
     assert "test_b/cando_vector.json" in executed_vectors
+
+    setup_lines = captured_setup_info.read_text(encoding="utf-8").splitlines()
+    assert setup_lines[0] == str(driver_bin.resolve())
+    assert setup_lines[1] == str(tmp_path.resolve())
 
 
 def test_runner_run_tests_auto_stages_resources_without_setup(
@@ -801,3 +816,50 @@ def test_safe_copy_file_linux_etxtbsy(tmp_path: Path) -> None:
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_runner_setup_script_failure_captured_in_report(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    vec_dir = tmp_path / "test_vectors" / "failing_setup"
+    vec_dir.mkdir(parents=True)
+    (vec_dir / "cando_vector.json").write_text(
+        '{"argv": ["-a"], "rc": 0}', encoding="utf-8"
+    )
+    setup = vec_dir / "setup"
+    setup.write_text(
+        "#!/bin/sh\necho 'Fatal fixture initialization error' >&2\nexit 1\n",
+        encoding="utf-8",
+    )
+
+    runner = Cando2Runner()
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    def mock_build(cmd, *args, **kwargs):
+        if cmd[0] == "sh":
+            return _ORIGINAL_SUBPROCESS_RUN(cmd, *args, **kwargs)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_build)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.failures == 1
+    assert res.ok is False
+    assert len(res.incorrect_testcases) == 1
+    tc = res.incorrect_testcases[0]
+    assert tc.name == "failing_setup/cando_vector"
+    assert "Setup script failed" in str(tc.diff)
+    assert "Fatal fixture initialization error" in str(tc.diff)
