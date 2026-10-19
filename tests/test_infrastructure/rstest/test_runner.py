@@ -263,3 +263,14 @@ def test_runner_collect_coverage_discovers_all_integration_test_files(
     assert "api_tests" in captured_args
     assert "extra_tests" in captured_args
     assert "int_tests" in captured_args
+
+
+def test_build_env_deterministic() -> None:
+    runner = TestRunner()
+    env = runner._build_env()
+    assert env["SOURCE_DATE_EPOCH"] == "1700000000"
+    assert env["GIT_COMMITTER_DATE"] == "2026-01-01T00:00:00Z"
+    assert env["GIT_AUTHOR_DATE"] == "2026-01-01T00:00:00Z"
+    assert env["TZ"] == "UTC"
+    assert env["LC_ALL"] == "C.UTF-8"
+    assert env["LANG"] == "C.UTF-8"

@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-import os
 import re
 import shutil
 import subprocess
@@ -13,6 +12,7 @@ from typing import Any
 from bs4 import BeautifulSoup
 
 from test_infrastructure.core.coverage import parse_llvm_cov_json
+from test_infrastructure.core.process import get_deterministic_env
 from test_infrastructure.rstest.models import (
     CoverageSummary,
     TestCaseFailure,
@@ -146,9 +146,7 @@ class TestRunner:
         lib_override: Path | None = None,
         extra_env: dict[str, str] | None = None,
     ) -> dict[str, str]:
-        env = os.environ.copy()
-        if extra_env:
-            env.update(extra_env)
+        env = get_deterministic_env(extra_env=extra_env)
 
         bin_over = bin_override or self.bin_override
         lib_over = lib_override or self.lib_override

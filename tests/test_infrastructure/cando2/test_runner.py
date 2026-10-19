@@ -62,8 +62,10 @@ def test_classify_outcome_varieties() -> None:
 def test_runner_build_project_success(tmp_path: Path, monkeypatch) -> None:
     runner = Cando2Runner()
     target_dir = tmp_path / "target"
+    captured_env: dict[str, str] = {}
 
     def mock_run(*args, **kwargs):
+        captured_env.update(kwargs.get("env") or {})
         return subprocess.CompletedProcess(
             args=args[0], returncode=0, stdout="", stderr=""
         )
@@ -73,6 +75,8 @@ def test_runner_build_project_success(tmp_path: Path, monkeypatch) -> None:
     assert ok is True
     assert errors == []
     assert err_msg == ""
+    assert captured_env.get("SOURCE_DATE_EPOCH") == "1700000000"
+    assert captured_env.get("TZ") == "UTC"
 
 
 def test_runner_build_project_failure(tmp_path: Path, monkeypatch) -> None:

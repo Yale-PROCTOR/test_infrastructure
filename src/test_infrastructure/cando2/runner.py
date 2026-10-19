@@ -25,7 +25,10 @@ from test_infrastructure.cando2.preparer import (
     get_local_cando2_path,
 )
 from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
-from test_infrastructure.core.process import run_process_isolated
+from test_infrastructure.core.process import (
+    get_deterministic_env,
+    run_process_isolated,
+)
 from test_infrastructure.core.sanitizer import VectorSanitizer
 
 logger = logging.getLogger(__name__)
@@ -231,9 +234,7 @@ class Cando2Runner:
         logger.debug(
             "Building project in %s (--target-dir %s)", project_dir, target_dir
         )
-        build_env = os.environ.copy()
-        if extra_env:
-            build_env.update(extra_env)
+        build_env = get_deterministic_env(extra_env=extra_env)
 
         try:
             proc = run_process_isolated(
@@ -547,9 +548,7 @@ class Cando2Runner:
             else benchmark_root
         )
 
-        run_env = os.environ.copy()
-        if cov_env:
-            run_env.update(cov_env)
+        run_env = get_deterministic_env(extra_env=cov_env)
 
         has_hierarchical_or_setup = (
             any(v.parent != test_vectors_dir for v in test_vectors)
@@ -569,7 +568,7 @@ class Cando2Runner:
                     if setup_script.exists():
                         temp_dir = Path(tempfile.mkdtemp(prefix="cando_wdf_"))
                         wdf_path = temp_dir / "working_dir.txt"
-                        setup_env = os.environ.copy()
+                        setup_env = get_deterministic_env()
                         setup_env["DEFAULT_RUN_DIR"] = str(temp_dir)
                         setup_env["WORKING_DIR_FILE"] = str(wdf_path)
                         res_dir = v.parent / "resources"

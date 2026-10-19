@@ -7,7 +7,11 @@ import time
 
 import pytest
 
-from test_infrastructure.core.process import run_process_isolated
+from test_infrastructure.core.process import (
+    DETERMINISTIC_ENV_VARS,
+    get_deterministic_env,
+    run_process_isolated,
+)
 
 
 def test_run_process_isolated_success() -> None:
@@ -75,3 +79,32 @@ def test_run_process_isolated_timeout_kills_process_group() -> None:
     # The child process must be dead (sending signal 0 raises ProcessLookupError)
     with pytest.raises(ProcessLookupError):
         os.kill(child_pid, 0)
+
+
+def test_get_deterministic_env_defaults() -> None:
+    env = get_deterministic_env()
+    for key, expected_val in DETERMINISTIC_ENV_VARS.items():
+        assert env.get(key) == expected_val
+
+
+def test_get_deterministic_env_overrides() -> None:
+    custom_base = {"MY_VAR": "base", "TZ": "America/New_York"}
+    custom_extra = {"TZ": "Europe/London", "NEW_VAR": "extra"}
+
+    # Base env TZ gets replaced by deterministic default unless overridden by extra
+    env1 = get_deterministic_env(base_env=custom_base)
+    assert env1["MY_VAR"] == "base"
+    assert env1["TZ"] == "UTC"
+
+    # Extra env takes final precedence
+    env2 = get_deterministic_env(base_env=custom_base, extra_env=custom_extra)
+    assert env2["MY_VAR"] == "base"
+    assert env2["TZ"] == "Europe/London"
+    assert env2["NEW_VAR"] == "extra"
+
+
+def test_get_deterministic_env_does_not_mutate_os_environ() -> None:
+    orig_env = os.environ.copy()
+    _ = get_deterministic_env(extra_env={"MUTATION_CHECK": "1"})
+    assert "MUTATION_CHECK" not in os.environ
+    assert os.environ == orig_env

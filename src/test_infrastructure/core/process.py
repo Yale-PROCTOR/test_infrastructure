@@ -14,6 +14,31 @@ logger = logging.getLogger(__name__)
 
 _ORIGINAL_SUBPROCESS_RUN = subprocess.run
 
+DETERMINISTIC_ENV_VARS: dict[str, str] = {
+    "SOURCE_DATE_EPOCH": "1700000000",
+    "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
+    "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+    "TZ": "UTC",
+    "LC_ALL": "C.UTF-8",
+    "LANG": "C.UTF-8",
+}
+
+
+def get_deterministic_env(
+    base_env: dict[str, str] | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Build an execution environment populated with determinism variables.
+
+    Ensures that commands generating timestamps, git commits, or locale-dependent
+    strings produce reproducible, relocatable outputs.
+    """
+    env = (base_env if base_env is not None else os.environ).copy()
+    env.update(DETERMINISTIC_ENV_VARS)
+    if extra_env:
+        env.update(extra_env)
+    return env
+
 
 def _kill_process_tree(proc: subprocess.Popen[Any]) -> None:
     """Kill a process and all its descendant processes in its process group."""
