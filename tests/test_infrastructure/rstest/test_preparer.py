@@ -78,8 +78,23 @@ path = "src/main.rs"
     assert detect_project_kind(cargo_toml, tmp_path, target_kind="lib") == "lib"
     assert detect_project_kind(cargo_toml, tmp_path, target_kind="bin") == "bin"
 
-    # 3. Read from testinfra.toml manifest
+    # 3. Read from proctor.toml (Option 2)
+    (tmp_path / "proctor.toml").write_text(
+        'target_kind = "executable"\n', encoding="utf-8"
+    )
+    assert detect_project_kind(cargo_toml, tmp_path) == "bin"
+
+    # 4. Read from testinfra.toml manifest (Option 3)
     write_manifest(tmp_path, strategy="rstest", target_kind="lib")
+    # With proctor.toml present ("executable" -> "bin"), proctor.toml takes
+    # precedence over testinfra.toml ("lib")
+    assert detect_project_kind(cargo_toml, tmp_path) == "bin"
+
+    # Explicit argument takes precedence over proctor.toml
+    assert detect_project_kind(cargo_toml, tmp_path, target_kind="lib") == "lib"
+
+    # When proctor.toml is removed, testinfra.toml is respected
+    (tmp_path / "proctor.toml").unlink()
     assert detect_project_kind(cargo_toml, tmp_path) == "lib"
 
 

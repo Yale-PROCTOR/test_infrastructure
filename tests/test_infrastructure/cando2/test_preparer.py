@@ -101,10 +101,23 @@ def test_detect_project_kind_explicit_and_manifest(tmp_path: Path) -> None:
     assert detect_project_kind(proj, target_kind="lib") == "lib"
     assert detect_project_kind(proj, target_kind="bin") == "bin"
 
-    # 3. Reading from testinfra.toml manifest
+    # 3. Reading from proctor.toml (Option 2)
+    (proj / "proctor.toml").write_text('target_kind = "executable"\n', encoding="utf-8")
+    assert detect_project_kind(proj) == "bin"
+
+    # 4. Reading from testinfra.toml manifest (Option 3) when proctor.toml is absent
     from test_infrastructure.core.manifest import write_manifest
 
     write_manifest(proj, strategy="cando2", target_kind="lib")
+    # With proctor.toml present ("executable" -> "bin"), proctor.toml takes
+    # precedence over testinfra.toml ("lib")
+    assert detect_project_kind(proj) == "bin"
+
+    # Explicit argument takes precedence over proctor.toml
+    assert detect_project_kind(proj, target_kind="lib") == "lib"
+
+    # When proctor.toml is removed, testinfra.toml is respected
+    (proj / "proctor.toml").unlink()
     assert detect_project_kind(proj) == "lib"
 
 

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 logger = logging.getLogger(__name__)
 
 MANIFEST_FILENAME = "testinfra.toml"
+PROCTOR_FILENAME = "proctor.toml"
 
 
 class TestinfraManifest(BaseModel):
@@ -90,13 +91,38 @@ def read_project_strategy(project_dir: Path) -> str | None:
     return manifest.strategy if manifest else None
 
 
-def read_project_target_kind(project_dir: Path) -> str | None:
+def read_testinfra_target_kind(project_dir: Path) -> str | None:
     """Reads the target_kind declared in testinfra.toml.
 
     Returns None if missing or invalid.
     """
     manifest = read_manifest(project_dir)
     return manifest.target_kind if manifest else None
+
+
+def read_proctor_target_kind(project_dir: Path) -> str | None:
+    """Reads the target kind declared in proctor.toml under project_dir.
+
+    Returns 'bin' or 'lib', or None if missing or unrecognized.
+    """
+    path = project_dir / PROCTOR_FILENAME
+    if not path.is_file():
+        return None
+    try:
+        data = tomlkit.parse(path.read_text(encoding="utf-8"))
+        raw = data.get("target_kind") or data.get("project_kind")
+        if not raw:
+            return None
+        mapping: dict[str, str] = {
+            "executable": "bin",
+            "bin": "bin",
+            "library": "lib",
+            "lib": "lib",
+        }
+        return mapping.get(str(raw).strip().lower())
+    except Exception as e:
+        logger.warning("Failed to parse proctor manifest %s: %s", path, e)
+        return None
 
 
 def read_project_runner(project_dir: Path) -> Path | None:

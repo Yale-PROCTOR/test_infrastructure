@@ -96,9 +96,16 @@ def detect_project_kind(
     if target_kind in ("lib", "bin"):
         return target_kind  # type: ignore[return-value]
 
-    from test_infrastructure.core.manifest import read_project_target_kind
+    from test_infrastructure.core.manifest import (
+        read_proctor_target_kind,
+        read_testinfra_target_kind,
+    )
 
-    manifest_kind = read_project_target_kind(root)
+    proctor_kind = read_proctor_target_kind(root)
+    if proctor_kind in ("lib", "bin"):
+        return proctor_kind  # type: ignore[return-value]
+
+    manifest_kind = read_testinfra_target_kind(root)
     if manifest_kind in ("lib", "bin"):
         return manifest_kind  # type: ignore[return-value]
 

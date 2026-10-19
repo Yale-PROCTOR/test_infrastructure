@@ -78,14 +78,14 @@ def test_remove_manifest(tmp_path: Path) -> None:
 
 
 def test_write_and_read_manifest_with_target_kind(tmp_path: Path) -> None:
-    from test_infrastructure.core.manifest import read_project_target_kind
+    from test_infrastructure.core.manifest import read_testinfra_target_kind
 
     write_manifest(tmp_path, strategy="cando2", target_kind="lib")
     manifest = read_manifest(tmp_path)
     assert manifest is not None
     assert manifest.strategy == "cando2"
     assert manifest.target_kind == "lib"
-    assert read_project_target_kind(tmp_path) == "lib"
+    assert read_testinfra_target_kind(tmp_path) == "lib"
 
     # Bin kind
     write_manifest(tmp_path, strategy="rstest", target_kind="bin")
@@ -93,4 +93,39 @@ def test_write_and_read_manifest_with_target_kind(tmp_path: Path) -> None:
     assert manifest_bin is not None
     assert manifest_bin.strategy == "rstest"
     assert manifest_bin.target_kind == "bin"
-    assert read_project_target_kind(tmp_path) == "bin"
+    assert read_testinfra_target_kind(tmp_path) == "bin"
+
+
+def test_read_proctor_target_kind(tmp_path: Path) -> None:
+    from test_infrastructure.core.manifest import (
+        PROCTOR_FILENAME,
+        read_proctor_target_kind,
+    )
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+
+    # None when missing
+    assert read_proctor_target_kind(proj) is None
+
+    # target_kind = "executable" -> "bin"
+    (proj / PROCTOR_FILENAME).write_text(
+        'target_kind = "executable"\n', encoding="utf-8"
+    )
+    assert read_proctor_target_kind(proj) == "bin"
+
+    # target_kind = "library" -> "lib"
+    (proj / PROCTOR_FILENAME).write_text('target_kind = "library"\n', encoding="utf-8")
+    assert read_proctor_target_kind(proj) == "lib"
+
+    # target_kind = "bin" -> "bin"
+    (proj / PROCTOR_FILENAME).write_text('target_kind = "bin"\n', encoding="utf-8")
+    assert read_proctor_target_kind(proj) == "bin"
+
+    # project_kind = "lib" -> "lib"
+    (proj / PROCTOR_FILENAME).write_text('project_kind = "lib"\n', encoding="utf-8")
+    assert read_proctor_target_kind(proj) == "lib"
+
+    # Invalid toml handled gracefully
+    (proj / PROCTOR_FILENAME).write_text("invalid toml ][[\n", encoding="utf-8")
+    assert read_proctor_target_kind(proj) is None
