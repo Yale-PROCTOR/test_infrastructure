@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import errno
 import json
+import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from test_infrastructure.cando2.models import Cando2RunResult
 from test_infrastructure.cando2.runner import (
     Cando2Runner,
     extract_compiler_errors,
     is_cargo_compiler_override,
+    safe_copy_file,
 )
 
 
@@ -727,3 +734,66 @@ def test_runner_complete_vectors_method(tmp_path: Path, monkeypatch) -> None:
     assert calls[0]["timeout_s"] == 45.0
     assert calls[0]["complete_vectors"] is True
     assert tmp_path in sanitized_dirs
+
+
+def test_safe_copy_file(tmp_path: Path) -> None:
+    src = tmp_path / "src.bin"
+    src.write_text("version1", encoding="utf-8")
+    dest = tmp_path / "dest.bin"
+
+    # Case 1: Initial copy when destination does not exist
+    safe_copy_file(src, dest)
+    assert dest.exists()
+    assert dest.read_text(encoding="utf-8") == "version1"
+
+    # Case 2: Overwrite existing file (unlinks first)
+    src.write_text("version2", encoding="utf-8")
+    safe_copy_file(src, dest)
+    assert dest.read_text(encoding="utf-8") == "version2"
+
+    # Case 3: Overwrite when dest is a symlink
+    link_target = tmp_path / "other.bin"
+    link_target.write_text("other", encoding="utf-8")
+    dest.unlink()
+    dest.symlink_to(link_target)
+    assert dest.is_symlink()
+
+    src.write_text("version3", encoding="utf-8")
+    safe_copy_file(src, dest)
+    # The symlink should be unlinked and replaced with the new regular file
+    assert not dest.is_symlink()
+    assert dest.read_text(encoding="utf-8") == "version3"
+    # Target of former symlink remains untouched
+    assert link_target.read_text(encoding="utf-8") == "other"
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux",
+    reason="ETXTBSY is specific to Linux ELF binaries",
+)
+def test_safe_copy_file_linux_etxtbsy(tmp_path: Path) -> None:
+    sleep_exe = shutil.which("sleep") or "/bin/sleep"
+    if not Path(sleep_exe).exists():
+        pytest.skip("sleep binary not available for ETXTBSY test")
+
+    busy_dest = tmp_path / "busy_runner"
+    shutil.copy2(sleep_exe, busy_dest)
+    busy_dest.chmod(0o755)
+
+    proc = subprocess.Popen([str(busy_dest), "2"])
+    try:
+        time.sleep(0.05)  # Ensure kernel process entry is established
+        new_src = tmp_path / "replacement.bin"
+        new_src.write_text("updated", encoding="utf-8")
+
+        # Standard copy2 must trigger ETXTBSY on Linux
+        with pytest.raises(OSError) as exc_info:
+            shutil.copy2(new_src, busy_dest)
+        assert exc_info.value.errno == errno.ETXTBSY
+
+        # safe_copy_file must succeed by unlinking the busy dentry first
+        safe_copy_file(new_src, busy_dest)
+        assert busy_dest.read_text(encoding="utf-8") == "updated"
+    finally:
+        proc.kill()
+        proc.wait()

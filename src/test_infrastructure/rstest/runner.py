@@ -245,6 +245,7 @@ class TestRunner:
                     cwd / "target" / "llvm-cov-target" / "debug" / bin_over.name
                 )
                 if target_bin.parent.exists():
+                    target_bin.unlink(missing_ok=True)
                     shutil.copy2(bin_over, target_bin)
 
                 # 3. Generate summary report

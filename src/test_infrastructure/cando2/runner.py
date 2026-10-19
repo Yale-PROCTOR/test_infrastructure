@@ -31,6 +31,12 @@ from test_infrastructure.core.sanitizer import VectorSanitizer
 logger = logging.getLogger(__name__)
 
 
+def safe_copy_file(src: Path, dest: Path) -> None:
+    """Copies src to dest, unlinking dest first to prevent ETXTBSY on binaries."""
+    dest.unlink(missing_ok=True)
+    shutil.copy2(src, dest)
+
+
 def extract_compiler_errors(output: str) -> list[str]:
     """Extract compiler error messages from cargo json or stderr output."""
     errors: list[str] = []
@@ -266,7 +272,7 @@ class Cando2Runner:
             for so_file in deps_dir.glob("*.so"):
                 dest = release_dir / so_file.name
                 if not dest.exists() or so_file.stat().st_mtime > dest.stat().st_mtime:
-                    shutil.copy2(so_file, dest)
+                    safe_copy_file(so_file, dest)
 
     def build_custom_runner(self, runner_dir: Path, timeout_s: float) -> Path:
         """Builds the custom library runner from `runner_dir`."""
@@ -402,11 +408,11 @@ class Cando2Runner:
                 )
             target_release = cwd / "target" / "release"
             target_release.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(resolved_bin, target_release / "driver")
+            safe_copy_file(resolved_bin, target_release / "driver")
             if collect_coverage:
                 cov_release = target_dir / "release"
                 cov_release.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(resolved_bin, cov_release / "driver")
+                safe_copy_file(resolved_bin, cov_release / "driver")
         elif lib_over is not None:
             resolved_lib = lib_over.resolve()
             if not resolved_lib.exists():
@@ -416,11 +422,11 @@ class Cando2Runner:
                 )
             target_release = cwd / "target" / "release"
             target_release.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(resolved_lib, target_release / resolved_lib.name)
+            safe_copy_file(resolved_lib, target_release / resolved_lib.name)
             if collect_coverage:
                 cov_release = target_dir / "release"
                 cov_release.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(resolved_lib, cov_release / resolved_lib.name)
+                safe_copy_file(resolved_lib, cov_release / resolved_lib.name)
         else:
             ok, comp_errs, exec_err = self.build_project(
                 cwd, target_dir, timeout_s, extra_env=cov_env
@@ -439,7 +445,7 @@ class Cando2Runner:
                 if src_release.exists():
                     for item in src_release.iterdir():
                         if item.is_file():
-                            shutil.copy2(item, std_release / item.name)
+                            safe_copy_file(item, std_release / item.name)
 
         if kind == "lib":
             requested_lib = None
@@ -460,11 +466,11 @@ class Cando2Runner:
                     if so_file.name != "librust.so":
                         librust = std_release / "librust.so"
                         if not librust.exists():
-                            shutil.copy2(so_file, librust)
+                            safe_copy_file(so_file, librust)
                     if requested_lib and so_file.name != requested_lib:
                         req_target = std_release / requested_lib
                         if not req_target.exists():
-                            shutil.copy2(so_file, req_target)
+                            safe_copy_file(so_file, req_target)
             if collect_coverage:
                 cov_release = target_dir / "release"
                 if cov_release.exists():
@@ -472,11 +478,11 @@ class Cando2Runner:
                         if so_file.name != "librust.so":
                             cov_librust = cov_release / "librust.so"
                             if not cov_librust.exists():
-                                shutil.copy2(so_file, cov_librust)
+                                safe_copy_file(so_file, cov_librust)
                         if requested_lib and so_file.name != requested_lib:
                             cov_req_target = cov_release / requested_lib
                             if not cov_req_target.exists():
-                                shutil.copy2(so_file, cov_req_target)
+                                safe_copy_file(so_file, cov_req_target)
 
         try:
             if kind == "lib":
