@@ -241,6 +241,52 @@ def test_runner_run_tests_with_bin_override(tmp_path: Path, monkeypatch) -> None
     assert (tmp_path / "target" / "release" / "driver").exists()
 
 
+def test_runner_run_tests_passes_bin_name_flag(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_tool"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "my_tool"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text('{"argv": [], "rc": 0}', encoding="utf-8")
+
+    target_release = tmp_path / "target" / "release"
+    target_release.mkdir(parents=True)
+    custom_bin = target_release / "my_tool"
+    custom_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    custom_bin.chmod(0o755)
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    captured_cmds: list[list[str]] = []
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        captured_cmds.append(cmd)
+        report_idx = cmd.index("--output") + 1
+        rep_path = Path(cmd[report_idx])
+        report_data = {"1.json": {"result": "Pass"}}
+        rep_path.write_text(json.dumps(report_data), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.ok is True
+    assert len(captured_cmds) == 1
+    cmd = captured_cmds[0]
+    assert "bin" in cmd
+    bin_idx = cmd.index("bin")
+    assert cmd[bin_idx + 1] == "-n"
+    assert cmd[bin_idx + 2] == "my_tool"
+
+
 def test_runner_run_tests_with_lib_override(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
@@ -318,6 +364,7 @@ def test_runner_run_tests_hierarchical_with_setup_script(
     )
 
     runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
     fake_binrunner = tmp_path / "fake_binrunner"
     fake_binrunner.touch()
     monkeypatch.setattr(
@@ -375,6 +422,7 @@ def test_runner_run_tests_auto_stages_resources_without_setup(
     )
 
     runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
     fake_binrunner = tmp_path / "fake_binrunner"
     fake_binrunner.touch()
     monkeypatch.setattr(
@@ -436,6 +484,7 @@ def test_runner_run_tests_hierarchical_plain_vector_runs_in_parent_dir(
     )
 
     runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
     fake_binrunner = tmp_path / "fake_binrunner"
     fake_binrunner.touch()
     monkeypatch.setattr(
@@ -841,6 +890,7 @@ def test_runner_setup_script_failure_captured_in_report(
     )
 
     runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
     fake_binrunner = tmp_path / "fake_binrunner"
     fake_binrunner.touch()
     monkeypatch.setattr(

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import logging
@@ -369,13 +368,6 @@ class Cando2Preparer:
         vectors_dir = self.layout.find_test_vectors_dir()
         if vectors_dir is None or not any(vectors_dir.rglob("*.json")):
             self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
-
-        if (
-            not (self.project_dir.parent / TRANSLATED_RUST_DIRNAME).exists()
-            and not self.layout.translated_rust_link.exists()
-        ):
-            with contextlib.suppress(OSError):
-                self.layout.translated_rust_link.symlink_to(".")
 
         source_runner = self.layout.find_runner_dir()
         if source_runner is not None:

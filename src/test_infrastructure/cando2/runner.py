@@ -549,18 +549,7 @@ class Cando2Runner:
         if (cwd.parent / "translated_rust").exists():
             benchmark_root = cwd.parent
         else:
-            if not (cwd / "translated_rust").exists():
-                with contextlib.suppress(OSError):
-                    (cwd / "translated_rust").symlink_to(".")
-            proj_name = self._get_package_name(cwd)
-            if cwd.parent.exists() and proj_name != cwd.name:
-                alias_root = cwd.parent / proj_name
-                if not alias_root.exists():
-                    with contextlib.suppress(OSError):
-                        alias_root.symlink_to(cwd.name)
-                benchmark_root = alias_root if alias_root.exists() else cwd
-            else:
-                benchmark_root = cwd
+            benchmark_root = cwd
 
         abs_benchmark_root = (
             benchmark_root.parent.resolve() / benchmark_root.name
@@ -666,6 +655,8 @@ class Cando2Runner:
                     if complete_vectors:
                         v_cmd.append("--complete-vectors")
                     v_cmd.append(subcommand)
+                    if subcommand == "bin" and candidate_bin is not None:
+                        v_cmd.extend(["-n", candidate_bin.name])
 
                     try:
                         run_process_isolated(
@@ -705,6 +696,8 @@ class Cando2Runner:
                 if complete_vectors:
                     cmd.append("--complete-vectors")
                 cmd.append(subcommand)
+                if subcommand == "bin" and candidate_bin is not None:
+                    cmd.extend(["-n", candidate_bin.name])
                 try:
                     proc = run_process_isolated(
                         cmd,
