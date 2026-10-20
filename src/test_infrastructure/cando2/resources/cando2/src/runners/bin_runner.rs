@@ -255,6 +255,98 @@ fn fork_and_run(
     })
 }
 
+/// Check whether a file is a candidate executable (filtering out shared libs,
+/// intermediate build artifacts, debug metadata, etc.)
+fn is_candidate_executable(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if fname.ends_with(".so")
+        || fname.ends_with(".dylib")
+        || fname.ends_with(".d")
+        || fname.ends_with(".rlib")
+        || fname.ends_with(".a")
+        || fname.ends_with(".json")
+        || fname.ends_with(".tag")
+        || fname.starts_with('.')
+    {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(metadata) = path.metadata() {
+            return metadata.permissions().mode() & 0o111 != 0;
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// Discover candidate binary from Cargo.toml manifest entries ([[bin]] or [package])
+fn find_bin_from_cargo_manifest(test_root_dir: &Path, build_dir: &Path) -> Option<PathBuf> {
+    let cargo_candidates = [
+        test_root_dir.join("Cargo.toml"),
+        test_root_dir.join("translated_rust").join("Cargo.toml"),
+    ];
+
+    for cargo_path in cargo_candidates {
+        let content = std::fs::read_to_string(&cargo_path).ok()?;
+        let value = content.parse::<toml::Value>().ok()?;
+
+        // Check [[bin]] name entries
+        if let Some(bins) = value.get("bin").and_then(|b| b.as_array()) {
+            for bin in bins {
+                if let Some(bin_name) = bin.get("name").and_then(|n| n.as_str()) {
+                    let candidate = build_dir.join(bin_name);
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+
+        // Check [package] name
+        if let Some(pkg_name) =
+            value.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str())
+        {
+            let candidate = build_dir.join(pkg_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            let candidate_underscore = build_dir.join(pkg_name.replace('-', "_"));
+            if candidate_underscore.is_file() {
+                return Some(candidate_underscore);
+            }
+        }
+    }
+    None
+}
+
+/// Scan build_dir for regular executable files, resolving if exactly one candidate exists
+fn find_single_executable_in_dir(build_dir: &Path) -> Option<PathBuf> {
+    if !build_dir.is_dir() {
+        return None;
+    }
+    let entries = std::fs::read_dir(build_dir).ok()?;
+    let mut exec_candidates = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if is_candidate_executable(&p) {
+            exec_candidates.push(p);
+        }
+    }
+    if exec_candidates.len() == 1 {
+        Some(exec_candidates.remove(0))
+    } else {
+        None
+    }
+}
+
 /// Get's the full path to the binary to be run
 ///
 /// # Args
@@ -273,18 +365,175 @@ fn get_bin_path(
     context: &HarnessContext,
 ) -> Result<PathBuf, CandoError> {
     let path = Path::new(name);
+    let build_dir = context.get_build_dir(run_rust);
     let new_path = if path.is_absolute() {
         path.to_path_buf()
     } else {
-        context.get_build_dir(run_rust).join(path).to_path_buf()
+        build_dir.join(path)
     };
 
     if new_path.exists() {
-        Ok(new_path)
-    } else {
-        let path_str = new_path
-            .to_str()
-            .ok_or_else(|| CandoError::str_to_err("Couldn't convert binary PathBuf to str"))?;
-        Err(CandoError::ArtifactNotFound(path_str.to_string()))
+        return Ok(new_path);
+    }
+
+    if run_rust {
+        if let Some(candidate) =
+            find_bin_from_cargo_manifest(&context.test_root_dir, &build_dir)
+        {
+            return Ok(candidate);
+        }
+    }
+
+    if let Some(candidate) = find_single_executable_in_dir(&build_dir) {
+        return Ok(candidate);
+    }
+
+    let path_str = new_path
+        .to_str()
+        .ok_or_else(|| CandoError::str_to_err("Couldn't convert binary PathBuf to str"))?;
+    Err(CandoError::ArtifactNotFound(path_str.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    use tempfile::tempdir;
+
+    #[test]
+    fn test_get_bin_path_exact_match() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let driver_path = release_dir.join("driver");
+        File::create(&driver_path).unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        let resolved = get_bin_path("driver", true, &ctx).unwrap();
+        assert_eq!(resolved, driver_path);
+    }
+
+    #[test]
+    fn test_get_bin_path_from_cargo_toml_bin() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let bin_path = release_dir.join("my_cli");
+        File::create(&bin_path).unwrap();
+
+        let cargo_toml = root.join("Cargo.toml");
+        std::fs::write(
+            &cargo_toml,
+            r#"
+            [package]
+            name = "my_pkg"
+            version = "0.1.0"
+            [[bin]]
+            name = "my_cli"
+            "#,
+        )
+        .unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        // Looking for default "driver", but Cargo.toml specifies [[bin]] name = "my_cli"
+        let resolved = get_bin_path("driver", true, &ctx).unwrap();
+        assert_eq!(resolved, bin_path);
+    }
+
+    #[test]
+    fn test_get_bin_path_from_cargo_toml_package() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let bin_path = release_dir.join("git2_cli");
+        File::create(&bin_path).unwrap();
+
+        let cargo_toml = root.join("Cargo.toml");
+        std::fs::write(
+            &cargo_toml,
+            r#"
+            [package]
+            name = "git2-cli"
+            version = "0.1.0"
+            "#,
+        )
+        .unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        let resolved = get_bin_path("driver", true, &ctx).unwrap();
+        assert_eq!(resolved, bin_path);
+    }
+
+    #[test]
+    fn test_get_bin_path_from_single_executable_scan() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let custom_bin = release_dir.join("custom_app");
+        let f = File::create(&custom_bin).unwrap();
+        #[cfg(unix)]
+        {
+            let mut perms = f.metadata().unwrap().permissions();
+            perms.set_mode(0o755);
+            f.set_permissions(perms).unwrap();
+        }
+
+        // Also add non-executable / ignore files
+        File::create(release_dir.join("custom_app.d")).unwrap();
+        File::create(release_dir.join("libcustom.so")).unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        let resolved = get_bin_path("driver", true, &ctx).unwrap();
+        assert_eq!(resolved, custom_bin);
+    }
+
+    #[test]
+    fn test_get_bin_path_not_found() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        let err = get_bin_path("driver", true, &ctx).unwrap_err();
+        match err {
+            CandoError::ArtifactNotFound(_) => {}
+            other => panic!("Expected ArtifactNotFound, got: {:?}", other),
+        }
     }
 }
