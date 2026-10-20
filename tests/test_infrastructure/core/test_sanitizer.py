@@ -410,3 +410,78 @@ def test_sanitize_workspace_ignores_parent_vectors(tmp_path: Path) -> None:
     # Parent vector was completely untouched
     parent_data = json.loads(parent_file.read_text(encoding="utf-8"))
     assert "is_regex" not in parent_data["stdout"]
+
+
+def test_sanitize_output_pattern_git_commit_sha() -> None:
+    # 40-char SHA-1 hash induction
+    pattern = "commit ce013625030ba8dba906f756967f9e9ca394464a\nAuthor: test\n"
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(pattern)
+    assert changed
+    assert new_pat == "(?s)^commit [0-9a-fA-F]{40}\nAuthor: test\n$"
+
+    import re
+
+    compiled = re.compile(new_pat)
+    different_sha = "commit 1111222233334444555566667777888899990000\nAuthor: test\n"
+    assert compiled.match(different_sha) is not None
+
+    # 64-char SHA-256 hash induction
+    sha256_pat = (
+        "hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n"
+    )
+    new_sha256, changed256 = VectorSanitizer.sanitize_output_pattern(sha256_pat)
+    assert changed256
+    assert new_sha256 == "(?s)^hash: [0-9a-fA-F]{64}\n$"
+
+
+def test_sanitize_output_pattern_ephemeral_setup_dir() -> None:
+    pattern = "Initialized fixture in /tmp/cando_setup_54321/my_repo\n"
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(pattern)
+    assert changed
+    assert new_pat == "(?s)^Initialized fixture in \\S+\n$"
+
+    # Quoted ephemeral dir
+    quoted_pattern = 'Fixture path: "/var/tmp/cando_setup_99/data"\n'
+    new_quoted, changed_quoted = VectorSanitizer.sanitize_output_pattern(quoted_pattern)
+    assert changed_quoted
+    assert new_quoted == '(?s)^Fixture path: "[^"\\r\\n]+"\n$'
+
+
+def test_sanitize_output_pattern_iso_timestamp() -> None:
+    pattern = "Build completed at 2026-10-19T20:00:23Z successfully\n"
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(pattern)
+    assert changed
+
+    import re
+
+    compiled = re.compile(new_pat)
+    different_time = "Build completed at 2027-01-01T12:30:00Z successfully\n"
+    assert compiled.match(different_time) is not None
+
+
+def test_sanitize_output_pattern_preserves_anchored_regex() -> None:
+    already_anchored = "(?s)^commit [0-9a-f]{40} created successfully$"
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(already_anchored)
+    assert not changed
+    assert new_pat == already_anchored
+
+
+def test_sanitize_output_combined_tokens_and_paths() -> None:
+    dynamic_paths = ["/home/user/workspace"]
+    pattern = (
+        "Commit 4a3e2f1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f created at "
+        "2026-10-19 20:00:23 +0000 in /home/user/workspace/target\n"
+    )
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(
+        pattern, dynamic_paths=dynamic_paths
+    )
+    assert changed
+
+    import re
+
+    compiled = re.compile(new_pat)
+    different_run = (
+        "Commit ffffffffffffffffffffffffffffffffffffffff created at "
+        "2028-12-31 23:59:59 +0000 in /other/path/target\n"
+    )
+    assert compiled.match(different_run) is not None

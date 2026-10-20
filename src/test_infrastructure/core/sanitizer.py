@@ -10,10 +10,25 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+# Domain-aware dynamic token patterns
+SHA256_REGEX = re.compile(r"\b[0-9a-fA-F]{64}\b")
+SHA1_REGEX = re.compile(r"\b[0-9a-fA-F]{40}\b")
+EPHEMERAL_SETUP_DIR_REGEX = re.compile(
+    r"(?:/tmp|/var/tmp)/[a-zA-Z0-9_\-\.]*cando_setup_[^\s\"\'\`;<>(),\[\]:]*"
+)
+TIMESTAMP_REGEX = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b"
+)
+TIMESTAMP_REPLACEMENT = (
+    r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
+)
+
+
 class VectorSanitizer:
     """Strategy-agnostic sanitizer that converts hardcoded workspace paths
 
-    in test vector outputs into deterministic, relocatable regex patterns.
+    and volatile domain tokens in test vector outputs into deterministic,
+    relocatable regex patterns.
     """
 
     @staticmethod
@@ -60,55 +75,102 @@ class VectorSanitizer:
         """Escape standard regex metacharacters without escaping whitespace."""
         return re.sub(r"([\\^$.*+?()[\]{}|])", r"\\\1", text)
 
+    @staticmethod
+    def _resolve_path_wildcard(pattern: str, start: int, end: int) -> str:
+        preceding = pattern[start - 1] if start > 0 else ""
+        succeeding = pattern[end] if end < len(pattern) else ""
+
+        if preceding == '"' and succeeding == '"':
+            return r'[^"\r\n]+'
+        if preceding == "'" and succeeding == "'":
+            return r"[^'\r\n]+"
+        if preceding == "`" and succeeding == "`":
+            return r"[^`\r\n]+"
+        return r"\S+"
+
     @classmethod
     def sanitize_output_pattern(
         cls,
         pattern: str,
-        dynamic_paths: list[str],
+        dynamic_paths: list[str] | None = None,
+        enable_domain_tokens: bool = True,
     ) -> tuple[str, bool]:
-        """Convert a pattern containing dynamic paths into an anchored regex.
+        """Convert a pattern containing dynamic paths or domain tokens into an anchored
+        regex.
 
         Returns (new_pattern, was_modified).
         """
-        if not pattern or not dynamic_paths:
+
+        if not pattern:
             return pattern, False
 
-        # Match any dynamic root ensuring a path boundary (/ or end/delimiter),
-        # followed by non-whitespace/non-delimiter characters.
-        # Stop at quotes, brackets, parens, commas, colons, or semicolons.
-        escaped_roots = [re.escape(p) for p in dynamic_paths]
+        # If already an anchored regex, preserve as-is without double-wrapping
+        if pattern.startswith("(?s)^") and pattern.endswith("$"):
+            return pattern, False
+
+        paths = dynamic_paths or []
+        escaped_roots = [re.escape(p) for p in paths if p]
         path_pattern = (
             rf"(?:{'|'.join(escaped_roots)})"
             r"(?:(?=[/\\\\\s\"\'\`;<>(),\[\]:]|$)[^\s\"\'\`;<>(),\[\]:]*)"
+            if escaped_roots
+            else None
         )
 
-        matches = list(re.finditer(path_pattern, pattern))
-        if not matches:
+        spans: list[tuple[int, int, str]] = []
+
+        if path_pattern:
+            for m in re.finditer(path_pattern, pattern):
+                spans.append(
+                    (
+                        m.start(),
+                        m.end(),
+                        cls._resolve_path_wildcard(pattern, m.start(), m.end()),
+                    )
+                )
+
+        if enable_domain_tokens:
+            for m in EPHEMERAL_SETUP_DIR_REGEX.finditer(pattern):
+                spans.append(
+                    (
+                        m.start(),
+                        m.end(),
+                        cls._resolve_path_wildcard(pattern, m.start(), m.end()),
+                    )
+                )
+
+            for m in SHA256_REGEX.finditer(pattern):
+                spans.append((m.start(), m.end(), r"[0-9a-fA-F]{64}"))
+
+            for m in SHA1_REGEX.finditer(pattern):
+                spans.append((m.start(), m.end(), r"[0-9a-fA-F]{40}"))
+
+            for m in TIMESTAMP_REGEX.finditer(pattern):
+                spans.append((m.start(), m.end(), TIMESTAMP_REPLACEMENT))
+
+        if not spans:
             return pattern, False
 
-        # Build anchored regex: (?s)^...$
-        # Escape literal chunks between path occurrences, replace paths with
-        # appropriate wildcards (quote-bounded if enclosed in quotes, \S+ otherwise).
+        # Sort by start ascending, then length descending
+        spans.sort(key=lambda s: (s[0], -(s[1] - s[0])))
+
+        non_overlapping: list[tuple[int, int, str]] = []
+        current_end = -1
+        for start, end, replacement in spans:
+            if start >= current_end:
+                non_overlapping.append((start, end, replacement))
+                current_end = end
+
+        if not non_overlapping:
+            return pattern, False
+
         parts: list[str] = ["(?s)^"]
         last_idx = 0
-        for match in matches:
-            literal_chunk = pattern[last_idx : match.start()]
+        for start, end, replacement in non_overlapping:
+            literal_chunk = pattern[last_idx:start]
             parts.append(cls.escape_regex_literal(literal_chunk))
-
-            preceding = pattern[match.start() - 1] if match.start() > 0 else ""
-            succeeding = pattern[match.end()] if match.end() < len(pattern) else ""
-
-            if preceding == '"' and succeeding == '"':
-                wildcard = r'[^"\r\n]+'
-            elif preceding == "'" and succeeding == "'":
-                wildcard = r"[^'\r\n]+"
-            elif preceding == "`" and succeeding == "`":
-                wildcard = r"[^`\r\n]+"
-            else:
-                wildcard = r"\S+"
-
-            parts.append(wildcard)
-            last_idx = match.end()
+            parts.append(replacement)
+            last_idx = end
 
         trailing_chunk = pattern[last_idx:]
         parts.append(cls.escape_regex_literal(trailing_chunk))
@@ -120,7 +182,8 @@ class VectorSanitizer:
     def sanitize_vector_data(
         cls,
         data: dict[str, Any],
-        dynamic_paths: list[str],
+        dynamic_paths: list[str] | None = None,
+        enable_domain_tokens: bool = True,
     ) -> bool:
         """Sanitizes an in-memory test vector dict. Returns True if modified."""
         modified = False
@@ -136,13 +199,17 @@ class VectorSanitizer:
                     continue
                 pat = val.get("pattern", "")
                 if isinstance(pat, str):
-                    new_pat, changed = cls.sanitize_output_pattern(pat, dynamic_paths)
+                    new_pat, changed = cls.sanitize_output_pattern(
+                        pat, dynamic_paths, enable_domain_tokens=enable_domain_tokens
+                    )
                     if changed:
                         val["pattern"] = new_pat
                         val["is_regex"] = True
                         modified = True
             elif isinstance(val, str):
-                new_pat, changed = cls.sanitize_output_pattern(val, dynamic_paths)
+                new_pat, changed = cls.sanitize_output_pattern(
+                    val, dynamic_paths, enable_domain_tokens=enable_domain_tokens
+                )
                 if changed:
                     data[channel] = {"pattern": new_pat, "is_regex": True}
                     modified = True
@@ -153,7 +220,8 @@ class VectorSanitizer:
     def sanitize_vector_file(
         cls,
         vector_path: Path,
-        dynamic_paths: list[str],
+        dynamic_paths: list[str] | None = None,
+        enable_domain_tokens: bool = True,
     ) -> bool:
         """Sanitizes a single test vector JSON file on disk."""
         if not vector_path.is_file() or vector_path.suffix.lower() != ".json":
@@ -165,10 +233,13 @@ class VectorSanitizer:
             if not isinstance(data, dict):
                 return False
 
-            if cls.sanitize_vector_data(data, dynamic_paths):
+            if cls.sanitize_vector_data(
+                data, dynamic_paths, enable_domain_tokens=enable_domain_tokens
+            ):
                 vector_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
                 logger.info(
-                    "Sanitized dynamic paths in test vector %s to regex", vector_path
+                    "Sanitized dynamic paths and tokens in test vector %s to regex",
+                    vector_path,
                 )
                 return True
         except Exception as e:
@@ -181,6 +252,7 @@ class VectorSanitizer:
         cls,
         project_dir: Path,
         extra_paths: list[str] | None = None,
+        enable_domain_tokens: bool = True,
     ) -> int:
         """Find and sanitize all test vector JSON files in a workspace directory."""
         dynamic_paths = cls.discover_dynamic_paths(project_dir)
@@ -205,7 +277,11 @@ class VectorSanitizer:
                 if resolved_vec in seen_files:
                     continue
                 seen_files.add(resolved_vec)
-                if cls.sanitize_vector_file(vec_file, dynamic_paths):
+                if cls.sanitize_vector_file(
+                    vec_file,
+                    dynamic_paths,
+                    enable_domain_tokens=enable_domain_tokens,
+                ):
                     sanitized_count += 1
 
         return sanitized_count
