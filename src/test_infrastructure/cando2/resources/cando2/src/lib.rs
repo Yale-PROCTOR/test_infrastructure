@@ -77,6 +77,7 @@ pub use {
         sync::{LazyLock, OnceLock},
     },
     test_vector::TestVector,
+    toml,
 };
 
 // These are defined like so because we can't change SYMBOL or LIBRARY to OnceLocks
@@ -242,20 +243,37 @@ macro_rules! harness {
             HarnessContext::discover(test_root_dir.to_owned()).unwrap_or_else(|e| CandoError::from(e).exit())
         });
 
-        /// Default name of the candidate/library. The name of the test_root_dir that the
-        /// `harness!` macro is in
+        /// Default name of the candidate/library. Resolves from `Cargo.toml` if present
+        /// ([lib] name then [package] name), otherwise the name of the `test_root_dir`.
         static CANDIDATE_NAME: LazyLock<String> = LazyLock::new(|| {
-            let path = CONTEXT.test_root_dir.clone();
+            let root = CONTEXT.test_root_dir.clone();
 
-            path.file_name()
+            for cargo_path in [
+                root.join("Cargo.toml"),
+                root.join("translated_rust").join("Cargo.toml"),
+            ] {
+                if let Ok(content) = std::fs::read_to_string(&cargo_path) {
+                    if let Ok(value) = content.parse::<$crate::toml::Value>() {
+                        if let Some(name) = value.get("lib").and_then(|l| l.get("name")).and_then(|n| n.as_str()) {
+                            return name.replace('-', "_");
+                        }
+                        if let Some(name) = value.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) {
+                            return name.replace('-', "_");
+                        }
+                    }
+                }
+            }
+
+            root.file_name()
                 .unwrap_or_else(|| CandoError::str_to_err("Couldn't get filename from `test_root_dir`").exit())
                 .to_os_string()
                 .into_string()
                 .unwrap_or_else(|_| CandoError::str_to_err("Couldn't convert OsStr for filename to String").exit())
+                .replace('-', "_")
         });
 
         /// Default name of the symbol/function to run. Defaults to `CANDIDATE_NAME` without the
-        /// `_lib` suffix at the end
+        /// `_lib` suffix at the end if present, otherwise `CANDIDATE_NAME` as-is.
         static CANDIDATE_SYMBOL_NAME: LazyLock<String> = LazyLock::new(|| {
             if let Some(stripped) = CANDIDATE_NAME.strip_suffix("_lib") {
                 stripped.to_string()

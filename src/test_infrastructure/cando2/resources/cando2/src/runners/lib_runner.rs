@@ -51,6 +51,91 @@ fn get_full_lib_name(stem: &str) -> String {
     }
 }
 
+/// Resolve the path to the shared library to load, with fallback discovery.
+pub fn find_library_path(
+    context: &HarnessContext,
+    lib_name: &str,
+    run_rust: bool,
+) -> Result<PathBuf, CandoError> {
+    let build_dir = context.get_build_dir(run_rust);
+    let primary_lib = build_dir.join(get_full_lib_name(lib_name));
+    if primary_lib.exists() {
+        return Ok(primary_lib);
+    }
+
+    if run_rust {
+        // Fallback 1: check "librust.so" / "librust.dylib"
+        let rust_fallback = build_dir.join(get_full_lib_name("rust"));
+        if rust_fallback.exists() {
+            return Ok(rust_fallback);
+        }
+
+        // Fallback 2: check Cargo.toml for [lib] name or [package] name
+        for cargo_path in [
+            context.test_root_dir.join("Cargo.toml"),
+            context.test_root_dir.join("translated_rust").join("Cargo.toml"),
+        ] {
+            if let Ok(content) = std::fs::read_to_string(&cargo_path) {
+                if let Ok(value) = content.parse::<toml::Value>() {
+                    if let Some(name) = value
+                        .get("lib")
+                        .and_then(|l| l.get("name"))
+                        .and_then(|n| n.as_str())
+                    {
+                        let candidate = build_dir.join(get_full_lib_name(&name.replace('-', "_")));
+                        if candidate.exists() {
+                            return Ok(candidate);
+                        }
+                    }
+                    if let Some(name) = value
+                        .get("package")
+                        .and_then(|p| p.get("name"))
+                        .and_then(|n| n.as_str())
+                    {
+                        let candidate = build_dir.join(get_full_lib_name(&name.replace('-', "_")));
+                        if candidate.exists() {
+                            return Ok(candidate);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fallback 3: check if there is a single .so / .dylib in build_dir
+        if build_dir.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(&build_dir) {
+                let ext = if cfg!(target_os = "macos") {
+                    ".dylib"
+                } else {
+                    ".so"
+                };
+                let mut candidates = Vec::new();
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                        if fname.starts_with("lib")
+                            && fname.ends_with(ext)
+                            && !fname.contains("c2rust")
+                            && !fname.contains("derive")
+                        {
+                            candidates.push(p);
+                        }
+                    }
+                }
+                if candidates.len() == 1 {
+                    return Ok(candidates.remove(0));
+                }
+            }
+        }
+    }
+
+    let lib_str = primary_lib
+        .to_str()
+        .ok_or_else(|| CandoError::str_to_err("Couldn't convert library PathBuf to str"))?;
+    Err(CandoError::ArtifactNotFound(lib_str.to_string()))
+}
+
 /// Dynamically load a shared library
 ///
 /// # Args
@@ -70,17 +155,9 @@ pub fn get_library(
     lib_name: &str,
     run_rust: bool,
 ) -> Result<Library, CandoError> {
-    let build_dir = context.get_build_dir(run_rust);
-    let lib = build_dir.join(get_full_lib_name(lib_name));
-    if !lib.exists() {
-        let lib_str = lib
-            .to_str()
-            .ok_or_else(|| CandoError::str_to_err("Couldn't convert library PathBuf to str"))?;
-        Err(CandoError::ArtifactNotFound(lib_str.to_string()))
-    } else {
-        let library = unsafe { Library::new(lib)? };
-        Ok(library)
-    }
+    let lib_path = find_library_path(context, lib_name, run_rust)?;
+    let library = unsafe { Library::new(lib_path)? };
+    Ok(library)
 }
 
 /// Represents the output of a library test run
@@ -514,6 +591,127 @@ impl<
             Some(state_out) => {
                 handle_state(state_in, state_out, test_vector, lib_run_out.common_out)
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn test_find_library_path_primary_exists() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let lib_path = release_dir.join(get_full_lib_name("foo"));
+        File::create(&lib_path).unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        let resolved = find_library_path(&ctx, "foo", true).unwrap();
+        assert_eq!(resolved, lib_path);
+    }
+
+    #[test]
+    fn test_find_library_path_librust_fallback() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let rust_so = release_dir.join(get_full_lib_name("rust"));
+        File::create(&rust_so).unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        // Primary requested "foo", but only librust.so exists
+        let resolved = find_library_path(&ctx, "foo", true).unwrap();
+        assert_eq!(resolved, rust_so);
+    }
+
+    #[test]
+    fn test_find_library_path_cargo_toml_lib_name() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let pkg_lib = release_dir.join(get_full_lib_name("custom_lib"));
+        File::create(&pkg_lib).unwrap();
+
+        let cargo_toml = root.join("Cargo.toml");
+        std::fs::write(
+            &cargo_toml,
+            r#"
+            [package]
+            name = "custom-pkg"
+            version = "0.1.0"
+            [lib]
+            name = "custom_lib"
+            "#,
+        )
+        .unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        // Primary requested "bar", but Cargo.toml specifies custom_lib
+        let resolved = find_library_path(&ctx, "bar", true).unwrap();
+        assert_eq!(resolved, pkg_lib);
+    }
+
+    #[test]
+    fn test_find_library_path_single_so_fallback() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let single_so = release_dir.join(get_full_lib_name("arbitrary_name"));
+        File::create(&single_so).unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        let resolved = find_library_path(&ctx, "unknown", true).unwrap();
+        assert_eq!(resolved, single_so);
+    }
+
+    #[test]
+    fn test_find_library_path_not_found() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let release_dir = root.join("target").join("release");
+        std::fs::create_dir_all(&release_dir).unwrap();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        let err = find_library_path(&ctx, "nonexistent", true).unwrap_err();
+        match err {
+            CandoError::ArtifactNotFound(_) => {}
+            other => panic!("Expected ArtifactNotFound, got: {:?}", other),
         }
     }
 }
