@@ -24,7 +24,13 @@ impl HarnessContext {
     pub fn discover(test_root_dir: Option<PathBuf>) -> Result<Self, CatastrophicError> {
         let test_root_dir = Self::test_root_dir(test_root_dir)?;
         let test_case_dir = test_root_dir.join("test_case");
-        let test_vector_dir = test_root_dir.join("test_vectors");
+        let test_vector_dir = if test_root_dir.join("test_vectors").exists() {
+            test_root_dir.join("test_vectors")
+        } else if test_root_dir.join("tests").join("test_vectors").exists() {
+            test_root_dir.join("tests").join("test_vectors")
+        } else {
+            test_root_dir.join("test_vectors")
+        };
 
         Ok(Self {
             test_root_dir,
@@ -66,17 +72,81 @@ impl HarnessContext {
     ///
     /// # Args
     ///
-    /// `run_rust`: if we're looking for the Rust build directory or C. `run_rust == true` then this
-    /// will return `<test_root_dir>/translated_rust/target/release`, otherwise
-    /// `<test_root_dir>/build-ninja`
+    /// `run_rust`: if we're looking for the Rust build directory or C.
+    /// When `run_rust == true`, this resolves `<test_root_dir>/translated_rust/target/release`
+    /// if present, or falls back to `<test_root_dir>/target/release` for standalone projects.
+    /// Otherwise `<test_root_dir>/build-ninja`.
     pub fn get_build_dir(&self, run_rust: bool) -> PathBuf {
         if run_rust {
-            self.test_root_dir
+            let tr_build = self
+                .test_root_dir
                 .join("translated_rust")
                 .join("target")
-                .join("release")
+                .join("release");
+            if tr_build.exists() {
+                tr_build
+            } else if self.test_root_dir.join("target").join("release").exists() {
+                self.test_root_dir.join("target").join("release")
+            } else if self.test_root_dir.join("translated_rust").exists() {
+                tr_build
+            } else {
+                self.test_root_dir.join("target").join("release")
+            }
         } else {
             self.test_root_dir.join("build-ninja")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn test_discover_vector_dir_fallbacks() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+
+        // Neither exists -> defaults to test_vectors
+        let ctx = HarnessContext::discover(Some(root.to_path_buf())).unwrap();
+        assert_eq!(ctx.test_vector_dir, root.join("test_vectors"));
+
+        // tests/test_vectors exists
+        let tests_vec = root.join("tests").join("test_vectors");
+        std::fs::create_dir_all(&tests_vec).unwrap();
+        let ctx = HarnessContext::discover(Some(root.to_path_buf())).unwrap();
+        assert_eq!(ctx.test_vector_dir, tests_vec);
+
+        // test_vectors also exists -> takes precedence
+        let direct_vec = root.join("test_vectors");
+        std::fs::create_dir_all(&direct_vec).unwrap();
+        let ctx = HarnessContext::discover(Some(root.to_path_buf())).unwrap();
+        assert_eq!(ctx.test_vector_dir, direct_vec);
+    }
+
+    #[test]
+    fn test_get_build_dir_fallbacks() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+
+        let ctx = HarnessContext {
+            test_root_dir: root.to_path_buf(),
+            test_case_dir: root.join("test_case"),
+            test_vector_dir: root.join("test_vectors"),
+        };
+
+        // Standalone project: target/release exists
+        let standalone_rel = root.join("target").join("release");
+        std::fs::create_dir_all(&standalone_rel).unwrap();
+        assert_eq!(ctx.get_build_dir(true), standalone_rel);
+
+        // Benchmark project: translated_rust/target/release exists
+        let tr_rel = root.join("translated_rust").join("target").join("release");
+        std::fs::create_dir_all(&tr_rel).unwrap();
+        assert_eq!(ctx.get_build_dir(true), tr_rel);
+
+        // C build dir
+        assert_eq!(ctx.get_build_dir(false), root.join("build-ninja"));
     }
 }
