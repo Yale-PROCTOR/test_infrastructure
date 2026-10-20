@@ -52,11 +52,33 @@ class ConvergenceLoop:
         target_art_dir = artifacts_dir or self.artifacts_dir
         art_dir = target_art_dir.resolve() if target_art_dir is not None else None
 
-        if art_dir is not None:
-            with redirect_streams(art_dir / "testinfra.log"):
-                return self._run_loop(workspace_dir, initial_assets, art_dir)
-        else:
-            return self._run_loop(workspace_dir, initial_assets, None)
+        try:
+            if art_dir is not None:
+                with redirect_streams(art_dir / "testinfra.log"):
+                    return self._run_loop(workspace_dir, initial_assets, art_dir)
+            else:
+                return self._run_loop(workspace_dir, initial_assets, None)
+        except Exception as e:
+            logger.critical(
+                "Fatal error during test generation loop: %s", e, exc_info=True
+            )
+            try:
+                status_res = WorkspaceManager._run_git_cmd(
+                    workspace_dir, ["status", "--porcelain"], check=False
+                )
+                if status_res.stdout.strip():
+                    if self.revert_on_failure:
+                        logger.info("Restoring workspace to HEAD on fatal abort")
+                        WorkspaceManager.revert_to_checkpoint(workspace_dir, "HEAD")
+                    else:
+                        WorkspaceManager.create_checkpoint(
+                            workspace_dir, f"testgen: fatal abort - {e}"
+                        )
+            except Exception as git_err:
+                logger.debug(
+                    "Failed to restore/checkpoint git on fatal abort: %s", git_err
+                )
+            raise
 
     def _run_loop(
         self,
@@ -95,11 +117,19 @@ class ConvergenceLoop:
         collect_cov = (
             self.config.collect_coverage or self.config.min_coverage is not None
         )
-        eval_result = self.strategy.evaluate(
-            workspace_dir,
-            timeout_s=self.config.timeout_s,
-            collect_coverage=collect_cov,
-        )
+        try:
+            eval_result = self.strategy.evaluate(
+                workspace_dir,
+                timeout_s=self.config.timeout_s,
+                collect_coverage=collect_cov,
+            )
+        except Exception as e:
+            logger.error("Initial evaluation raised exception: %s", e, exc_info=True)
+            eval_result = EvaluationResult(
+                passed=False,
+                execution_error=str(e),
+                summary=f"Initial evaluation failed: {e}",
+            )
 
         if self.strategy.is_converged(
             eval_result, min_coverage=self.config.min_coverage
@@ -137,15 +167,29 @@ class ConvergenceLoop:
 
         # 3. Iterative refinement loop
         for attempt in range(1, self.config.attempts + 1):
-            eval_result, is_conv = self._execute_attempt(
-                workspace_dir=workspace_dir,
-                eval_result=eval_result,
-                attempt=attempt,
-                checkpoint_before_attempts=checkpoint_before_attempts,
-                collect_cov=collect_cov,
-                telemetry=telemetry,
-                art_dir=art_dir,
-            )
+            try:
+                eval_result, is_conv = self._execute_attempt(
+                    workspace_dir=workspace_dir,
+                    eval_result=eval_result,
+                    attempt=attempt,
+                    checkpoint_before_attempts=checkpoint_before_attempts,
+                    collect_cov=collect_cov,
+                    telemetry=telemetry,
+                    art_dir=art_dir,
+                )
+            except Exception as e:
+                logger.error(
+                    "Unexpected error during test generation attempt %d: %s",
+                    attempt,
+                    e,
+                    exc_info=True,
+                )
+                eval_result = EvaluationResult(
+                    passed=False,
+                    execution_error=str(e),
+                    summary=f"Attempt {attempt} aborted due to unexpected error: {e}",
+                )
+                is_conv = False
 
             if is_conv:
                 logger.info("Test suite converged on attempt %d!", attempt)
@@ -244,17 +288,37 @@ class ConvergenceLoop:
 
         if self.config.complete_vectors:
             logger.info("Attempting automatic test vector output completion...")
-            comp_ok, comp_msg = self.strategy.complete_test_vectors(
-                workspace_dir, timeout_s=self.config.timeout_s
-            )
-            if not comp_ok:
-                logger.warning("Vector completion encountered issues: %s", comp_msg)
+            try:
+                comp_ok, comp_msg = self.strategy.complete_test_vectors(
+                    workspace_dir, timeout_s=self.config.timeout_s
+                )
+                if not comp_ok:
+                    logger.warning("Vector completion encountered issues: %s", comp_msg)
+            except Exception as e:
+                logger.warning(
+                    "Vector completion raised exception on attempt %d: %s",
+                    attempt,
+                    e,
+                )
 
-        new_eval = self.strategy.evaluate(
-            workspace_dir,
-            timeout_s=self.config.timeout_s,
-            collect_coverage=collect_cov,
-        )
+        try:
+            new_eval = self.strategy.evaluate(
+                workspace_dir,
+                timeout_s=self.config.timeout_s,
+                collect_coverage=collect_cov,
+            )
+        except Exception as e:
+            logger.error(
+                "Evaluation raised exception on attempt %d: %s",
+                attempt,
+                e,
+                exc_info=True,
+            )
+            new_eval = EvaluationResult(
+                passed=False,
+                execution_error=str(e),
+                summary=f"Evaluation aborted on attempt {attempt}: {e}",
+            )
 
         diff_text = WorkspaceManager.get_diff(workspace_dir, checkpoint_before_attempts)
 

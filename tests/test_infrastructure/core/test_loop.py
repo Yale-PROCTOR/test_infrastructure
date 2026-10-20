@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Literal, override
 
 from test_infrastructure.core.agents import FakeAgentBinary
+from test_infrastructure.core.agents.base import AgentExecutionResult
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig
 from test_infrastructure.core.protocols import TestGenStrategy
@@ -715,3 +716,126 @@ def test_finalize_run_calls_strategy_finalize_workspace(tmp_path: Path) -> None:
     res = loop.run(tmp_path)
     assert res.success is True
     assert strategy.finalize_called is True
+
+
+def test_convergence_loop_handles_evaluation_crash_and_cleans_workspace(
+    tmp_path: Path,
+) -> None:
+    eval_fail = EvaluationResult(
+        passed=False,
+        tests_count=1,
+        failures_count=1,
+        failing_testcases=[{"name": "t1"}],
+    )
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+
+    class CrashOnAttempt1Strategy(MockStrategy):
+        @override
+        def evaluate(
+            self,
+            project_dir: Path,
+            timeout_s: float,
+            collect_coverage: bool = False,
+        ) -> EvaluationResult:
+            if self.call_count == 1:
+                self.call_count += 1
+                # Simulate unhandled evaluation error like ETXTBSY on attempt 1
+                raise OSError(26, "Text file busy: driver")
+            return super().evaluate(project_dir, timeout_s, collect_coverage)
+
+    strategy = CrashOnAttempt1Strategy([eval_fail, eval_pass])
+
+    class PollutingAgent(FakeAgentBinary):
+        def __init__(self) -> None:
+            super().__init__()
+            self.call_num = 0
+
+        @override
+        def run(
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+        ) -> AgentExecutionResult:
+            self.call_num += 1
+            if self.call_num == 1:
+                # Leave dirty untracked file
+                (workspace_dir / "untracked_pollution.txt").write_text(
+                    "junk", encoding="utf-8"
+                )
+            return super().run(workspace_dir, prompt, timeout_s)
+
+    agent = PollutingAgent()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+        revert_on_failure=True,
+    )
+    res = loop.run(tmp_path)
+
+    # Attempt 1 crashed and was cleanly reverted (pollution gone)
+    assert not (tmp_path / "untracked_pollution.txt").exists()
+    # Attempt 2 succeeded
+    assert res.success is True
+    assert res.iterations == 2
+
+
+def test_convergence_loop_handles_vector_completion_crash(tmp_path: Path) -> None:
+    eval_fail = EvaluationResult(
+        passed=False,
+        tests_count=1,
+        failures_count=1,
+        failing_testcases=[{"name": "t1"}],
+    )
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+
+    class CrashCompletionStrategy(MockStrategy):
+        @override
+        def complete_test_vectors(
+            self, project_dir: Path, timeout_s: float
+        ) -> tuple[bool, str]:
+            raise RuntimeError("Corrupted vector JSON crash")
+
+    strategy = CrashCompletionStrategy([eval_fail, eval_pass])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=True),
+        revert_on_failure=True,
+    )
+    res = loop.run(tmp_path)
+    # Loop should not crash; it converges because evaluate passed on attempt 1
+    assert res.success is True
+
+
+def test_convergence_loop_evaluation_crash_sets_execution_error_without_fake_testcases(
+    tmp_path: Path,
+) -> None:
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+
+    class AlwaysCrashStrategy(MockStrategy):
+        @override
+        def evaluate(
+            self,
+            project_dir: Path,
+            timeout_s: float,
+            collect_coverage: bool = False,
+        ) -> EvaluationResult:
+            raise OSError(26, "Text file busy: driver")
+
+    strategy = AlwaysCrashStrategy([eval_fail])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+        revert_on_failure=True,
+    )
+    res = loop.run(tmp_path)
+    assert res.success is False
+    assert "Text file busy" in res.final_evaluation.execution_error
+    # failing_testcases must remain empty, never populated with synthetic
+    # pseudo-testcases
+    assert res.final_evaluation.failing_testcases == []
