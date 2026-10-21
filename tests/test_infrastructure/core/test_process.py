@@ -87,6 +87,16 @@ def test_get_deterministic_env_defaults() -> None:
         assert env.get(key) == expected_val
 
 
+def test_get_deterministic_env_git_isolation() -> None:
+    env = get_deterministic_env()
+    assert env["GIT_AUTHOR_NAME"] == "TestGen Agent"
+    assert env["GIT_AUTHOR_EMAIL"] == "testgen@proctor.local"
+    assert env["GIT_COMMITTER_NAME"] == "TestGen Agent"
+    assert env["GIT_COMMITTER_EMAIL"] == "testgen@proctor.local"
+    assert env["GIT_CONFIG_GLOBAL"] == "/dev/null"
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+
+
 def test_get_deterministic_env_overrides() -> None:
     custom_base = {"MY_VAR": "base", "TZ": "America/New_York"}
     custom_extra = {"TZ": "Europe/London", "NEW_VAR": "extra"}
