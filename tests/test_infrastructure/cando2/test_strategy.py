@@ -330,3 +330,56 @@ def test_cando2_strategy_finalize_workspace(tmp_path: Path) -> None:
     # run_tests.sh and .scripts/ directory must be preserved
     assert runner_script.exists()
     assert scripts_dir.is_dir()
+
+
+def test_cando2_strategy_prune_failing_tests(tmp_path: Path) -> None:
+    strategy = Cando2Strategy()
+    vec_dir = tmp_path / "test_vectors"
+    vec_dir.mkdir(parents=True)
+
+    good_flat = vec_dir / "good_flat.json"
+    good_flat.write_text('{"argv": ["--good"]}\n', encoding="utf-8")
+
+    bad_flat = vec_dir / "bad_flat.json"
+    bad_flat.write_text('{"argv": ["--bad"]}\n', encoding="utf-8")
+
+    good_dir = vec_dir / "good_scenario"
+    good_dir.mkdir()
+    (good_dir / "cando_vector.json").write_text(
+        '{"argv": ["good"]}\n', encoding="utf-8"
+    )
+
+    bad_dir = vec_dir / "bad_scenario"
+    bad_dir.mkdir()
+    bad_dir_vec = bad_dir / "cando_vector.json"
+    bad_dir_vec.write_text('{"argv": ["bad"]}\n', encoding="utf-8")
+    (bad_dir / "setup").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+
+    eval_result = EvaluationResult(
+        passed=False,
+        tests_count=4,
+        successes_count=2,
+        failures_count=2,
+        failing_testcases=[
+            {
+                "name": "bad_flat",
+                "test_vector_path": str(bad_flat),
+            },
+            {
+                "name": "bad_scenario/cando_vector",
+                "test_vector_path": str(bad_dir_vec),
+            },
+        ],
+    )
+
+    pruned = strategy.prune_failing_tests(tmp_path, eval_result)
+    assert pruned == 2
+
+    # Failing vectors should be pruned
+    assert not bad_flat.exists()
+    assert not bad_dir.exists()
+
+    # Good vectors must be preserved
+    assert good_flat.exists()
+    assert good_dir.exists()
+    assert (good_dir / "cando_vector.json").exists()

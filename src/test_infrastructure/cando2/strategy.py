@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any, Literal, override
 
@@ -282,3 +283,62 @@ class Cando2Strategy(TestGenStrategy):
     @override
     def finalize_workspace(self, project_dir: Path) -> None:
         Cando2Preparer.remove_templates(project_dir)
+
+    @override
+    def prune_failing_tests(
+        self,
+        project_dir: Path,
+        evaluation: EvaluationResult,
+    ) -> int:
+        test_vectors_dir = project_dir / "test_vectors"
+        pruned_count = 0
+        seen_targets: set[Path] = set()
+
+        for tc in evaluation.failing_testcases:
+            target_to_remove: Path | None = None
+            raw_path = tc.get("test_vector_path")
+            if raw_path:
+                p = Path(raw_path)
+                if not p.is_absolute():
+                    p = project_dir / p
+                if (
+                    p.name == "cando_vector.json"
+                    and p.parent.is_dir()
+                    and p.parent.resolve() != test_vectors_dir.resolve()
+                ):
+                    target_to_remove = p.parent
+                elif p.exists():
+                    target_to_remove = p
+
+            if target_to_remove is None:
+                name = tc.get("name")
+                if name:
+                    cand_file = test_vectors_dir / f"{name}.json"
+                    cand_dir = test_vectors_dir / name
+                    cand_top = test_vectors_dir / Path(name).parts[0]
+                    if cand_file.is_file():
+                        target_to_remove = cand_file
+                    elif cand_dir.is_dir():
+                        target_to_remove = cand_dir
+                    elif (
+                        cand_top.is_dir()
+                        and cand_top.resolve() != test_vectors_dir.resolve()
+                    ):
+                        target_to_remove = cand_top
+
+            if target_to_remove is not None:
+                target_res = target_to_remove.resolve()
+                if (
+                    target_res in seen_targets
+                    or target_res == test_vectors_dir.resolve()
+                ):
+                    continue
+                seen_targets.add(target_res)
+                if target_to_remove.is_dir():
+                    shutil.rmtree(target_to_remove, ignore_errors=True)
+                    pruned_count += 1
+                elif target_to_remove.is_file():
+                    target_to_remove.unlink(missing_ok=True)
+                    pruned_count += 1
+
+        return pruned_count

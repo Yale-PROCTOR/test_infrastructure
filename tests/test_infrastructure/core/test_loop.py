@@ -21,6 +21,7 @@ class MockStrategy(TestGenStrategy):
         self.setup_called = False
         self.complete_called = False
         self.finalize_called = False
+        self.prune_called = False
 
     @property
     @override
@@ -95,6 +96,15 @@ class MockStrategy(TestGenStrategy):
     @override
     def finalize_workspace(self, project_dir: Path) -> None:
         self.finalize_called = True
+
+    @override
+    def prune_failing_tests(
+        self,
+        project_dir: Path,
+        evaluation: EvaluationResult,
+    ) -> int:
+        self.prune_called = True
+        return len(evaluation.failing_testcases)
 
 
 def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
@@ -982,3 +992,66 @@ def test_convergence_loop_invokes_agent_setup_workspace_upfront(
         tmp_path, ["log", "--stat", "--grep=testgen: harness setup"]
     )
     assert "agent_config.json" in res_log.stdout
+
+
+def test_convergence_loop_pruning_net_gaining_attempt(tmp_path: Path) -> None:
+    # Initial: 0 tests pass
+    eval_init = EvaluationResult(passed=False, tests_count=0)
+    # Attempt 1: 5 pass, 1 fails (net gain of 5)
+    eval_attempt1 = EvaluationResult(
+        passed=False,
+        tests_count=6,
+        successes_count=5,
+        failures_count=1,
+        failing_testcases=[{"name": "fail_1"}],
+    )
+    # Pruned re-evaluation: 5 pass, 0 fail
+    eval_pruned = EvaluationResult(
+        passed=True,
+        tests_count=5,
+        successes_count=5,
+        coverage_percent=85.0,
+    )
+
+    strategy = MockStrategy([eval_init, eval_attempt1, eval_pruned])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=80.0),
+    )
+    res = loop.run(tmp_path)
+
+    assert strategy.prune_called is True
+    assert res.success is True
+    assert res.final_evaluation.tests_count == 5
+    assert res.final_evaluation.failures_count == 0
+
+
+def test_handle_exhaustion_rollback_to_baseline_when_no_attempt_passed(
+    tmp_path: Path,
+) -> None:
+    # All evaluations fail with 0 passing tests
+    eval_fail = EvaluationResult(passed=False, tests_count=0, failures_count=1)
+    strategy = MockStrategy([eval_fail, eval_fail])
+
+    class FailingAgent(FakeAgentBinary):
+        @override
+        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+            # Write a bad file into the repo
+            (workspace_dir / "bad_test.txt").write_text("bad", encoding="utf-8")
+            return AgentExecutionResult(
+                stdout="bad", stderr="", exit_code=0, success=True, duration_s=1.0
+            )
+
+    loop = ConvergenceLoop(
+        strategy,
+        FailingAgent(),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is False
+
+    # The workspace must have been reverted to checkpoint_before_attempts,
+    # so bad_test.txt must NOT exist!
+    assert not (tmp_path / "bad_test.txt").exists()

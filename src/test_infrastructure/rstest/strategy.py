@@ -139,3 +139,40 @@ class RstestStrategy(TestGenStrategy):
         preparer = ProjectPreparer(project_dir)
         preparer.teardown()
         remove_manifest(project_dir)
+
+    @override
+    def prune_failing_tests(
+        self,
+        project_dir: Path,
+        evaluation: EvaluationResult,
+    ) -> int:
+        vectors_dir = project_dir / "tests" / "test_vectors"
+        pruned_count = 0
+        seen_files: set[Path] = set()
+
+        for tc in evaluation.failing_testcases:
+            target_file: Path | None = None
+            raw_path = tc.get("test_vector_path")
+            if raw_path:
+                p = Path(raw_path)
+                if not p.is_absolute():
+                    p = project_dir / p
+                if p.is_file():
+                    target_file = p
+
+            if target_file is None:
+                name = tc.get("name")
+                if name:
+                    cand = vectors_dir / f"{name}.json"
+                    if cand.is_file():
+                        target_file = cand
+
+            if target_file is not None:
+                resolved = target_file.resolve()
+                if resolved in seen_files:
+                    continue
+                seen_files.add(resolved)
+                target_file.unlink(missing_ok=True)
+                pruned_count += 1
+
+        return pruned_count

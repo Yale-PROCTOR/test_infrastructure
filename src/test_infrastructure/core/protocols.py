@@ -82,3 +82,14 @@ class TestGenStrategy(abc.ABC):
     def finalize_workspace(self, project_dir: Path) -> None:
         """Clean up ephemeral guidance templates before deliverable."""
         return
+
+    def prune_failing_tests(
+        self,
+        project_dir: Path,
+        evaluation: EvaluationResult,
+    ) -> int:
+        """Prune or remove non-passing test vectors or test cases from the workspace.
+
+        Returns the number of pruned testcases.
+        """
+        return 0

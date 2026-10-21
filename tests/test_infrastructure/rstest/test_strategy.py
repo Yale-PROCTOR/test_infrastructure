@@ -82,3 +82,33 @@ def test_rstest_strategy_setup_and_teardown_manifest(
 
     strat.teardown(tmp_path)
     assert (tmp_path / "testinfra.toml").exists() is False
+
+
+def test_rstest_strategy_prune_failing_tests(tmp_path: Path) -> None:
+    strat = RstestStrategy()
+    vec_dir = tmp_path / "tests" / "test_vectors"
+    vec_dir.mkdir(parents=True)
+
+    good_vec = vec_dir / "good.json"
+    good_vec.write_text('{"argv": ["--good"]}\n', encoding="utf-8")
+
+    bad_vec = vec_dir / "bad.json"
+    bad_vec.write_text('{"argv": ["--bad"]}\n', encoding="utf-8")
+
+    eval_result = EvaluationResult(
+        passed=False,
+        tests_count=2,
+        successes_count=1,
+        failures_count=1,
+        failing_testcases=[
+            {
+                "name": "bad",
+                "test_vector_path": str(bad_vec),
+            }
+        ],
+    )
+
+    pruned = strat.prune_failing_tests(tmp_path, eval_result)
+    assert pruned == 1
+    assert not bad_vec.exists()
+    assert good_vec.exists()

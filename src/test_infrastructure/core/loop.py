@@ -231,7 +231,9 @@ class ConvergenceLoop:
                     collect_cov=collect_cov,
                     telemetry=telemetry,
                     art_dir=art_dir,
+                    last_passed_eval=last_passed_eval,
                 )
+
             except Exception as e:
                 logger.error(
                     "Unexpected error during test generation attempt %d: %s",
@@ -307,6 +309,7 @@ class ConvergenceLoop:
         collect_cov: bool,
         telemetry: TelemetryCollector,
         art_dir: Path | None,
+        last_passed_eval: EvaluationResult | None = None,
     ) -> tuple[EvaluationResult, bool]:
         """Execute a single coding agent attempt and evaluate the resulting code."""
         logger.info(
@@ -381,6 +384,46 @@ class ConvergenceLoop:
                 execution_error=str(e),
                 summary=f"Evaluation aborted on attempt {attempt}: {e}",
             )
+
+        last_passed_successes = (
+            last_passed_eval.successes_count if last_passed_eval is not None else 0
+        )
+        if (
+            not new_eval.passed
+            and len(new_eval.compiler_errors) == 0
+            and not new_eval.execution_error
+            and new_eval.successes_count > last_passed_successes
+            and (new_eval.failures_count > 0 or new_eval.errors_count > 0)
+        ):
+            logger.info(
+                "Attempt %d produced %d passing tests (net gain over %d). "
+                "Attempting to prune %d non-passing test(s)...",
+                attempt,
+                new_eval.successes_count,
+                last_passed_successes,
+                new_eval.failures_count + new_eval.errors_count,
+            )
+            pruned = self.strategy.prune_failing_tests(workspace_dir, new_eval)
+            if pruned > 0:
+                logger.info(
+                    "Pruned %d failing testcase(s). Re-evaluating workspace...", pruned
+                )
+                try:
+                    pruned_eval = self.strategy.evaluate(
+                        workspace_dir,
+                        timeout_s=self.config.timeout_s,
+                        collect_coverage=collect_cov,
+                    )
+                    if pruned_eval.passed and pruned_eval.tests_count > 0:
+                        logger.info(
+                            "Pruning successful! %d/%d test(s) now pass (100%%). "
+                            "Adopting pruned evaluation.",
+                            pruned_eval.successes_count,
+                            pruned_eval.tests_count,
+                        )
+                        new_eval = pruned_eval
+                except Exception as e:
+                    logger.warning("Re-evaluation after pruning failed: %s", e)
 
         diff_text = WorkspaceManager.get_diff(workspace_dir, checkpoint_before_attempts)
 
@@ -526,6 +569,9 @@ class ConvergenceLoop:
             else eval_result
         )
 
+        # Check 1: Tests must exist and pass
+        tests_pass = effective_eval.passed and effective_eval.tests_count > 0
+
         if last_passed_eval is not None and not eval_result.passed:
             logger.info("Restoring workspace to last passing checkpoint")
             try:
@@ -538,11 +584,21 @@ class ConvergenceLoop:
                     last_passing_checkpoint,
                     e,
                 )
-
-        # Check 1: Tests must exist and pass
-        tests_pass = effective_eval.passed and effective_eval.tests_count > 0
+        elif not tests_pass:
+            logger.info("Restoring workspace to initial checkpoint before attempts")
+            try:
+                WorkspaceManager.revert_to_checkpoint(
+                    workspace_dir, checkpoint_before_attempts
+                )
+            except Exception as e:
+                logger.warning(
+                    "Failed to restore workspace to initial checkpoint %s: %s",
+                    checkpoint_before_attempts,
+                    e,
+                )
 
         # Check 2: Zero-work gate (agent produced no changes and no positive coverage)
+
         has_changes = bool(
             WorkspaceManager.get_diff(workspace_dir, checkpoint_before_attempts).strip()
         )
