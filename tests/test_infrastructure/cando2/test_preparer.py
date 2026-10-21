@@ -791,7 +791,11 @@ def test_scaffold_templates_creates_guide_in_scripts(tmp_path: Path) -> None:
     assert guide_path.is_file()
     assert guide_path == tmp_path / ".scripts" / "TESTING_PATTERNS.md"
     content = guide_path.read_text(encoding="utf-8")
-    assert "Testing Patterns for Code Generators, Compilers & Transpilers" in content
+    assert "# Testing Patterns for Binary Targets & Stateful CLIs" in content
+    assert "Stateful CLI & Filesystem Tools" in content
+    assert "DEFAULT_RUN_DIR" in content
+    assert "WORKING_DIR_FILE" in content
+    assert "Programmatic Bulk Drafting" in content
     assert "chibicc" not in content
 
 
