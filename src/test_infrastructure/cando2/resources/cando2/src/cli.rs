@@ -18,9 +18,9 @@ pub struct TopLevelOptions {
     #[arg(short, long, default_value = "normal")]
     pub log_level: LogLevel,
 
-    /// The path to the root of the test case directory to test. Defaults to the current directory
-    #[arg(short, long)]
-    pub test_root_dir: Option<PathBuf>,
+    /// Path to the directory containing JSON test vectors
+    #[arg(long, alias = "tests-root-dir", value_name = "PATH")]
+    pub test_vectors_dir: Option<PathBuf>,
 
     /// Write JSON test vector to file (relative to `test_vectors` directory)
     #[arg(short, long, conflicts_with = "vectors")]
@@ -34,6 +34,18 @@ pub struct TopLevelOptions {
     /// Run Rust
     #[arg(short, long, default_value = "false")]
     pub rust: bool,
+
+    /// Direct path to the Rust candidate project root. If provided, implies running Rust.
+    #[arg(long, value_name = "PATH")]
+    pub rust_root_dir: Option<PathBuf>,
+
+    /// Direct path to the reference C project root.
+    #[arg(long, value_name = "PATH")]
+    pub c_root_dir: Option<PathBuf>,
+
+    /// Direct path to the runner harness crate (for library tests).
+    #[arg(long, value_name = "PATH")]
+    pub runner_root_dir: Option<PathBuf>,
 
     /// Timeout (in seconds) to run an individual test vector for
     #[arg(long)]
@@ -106,7 +118,10 @@ pub struct BinOptions {
 /// any of the other library options.
 pub fn parse_args(raw_args: &[&str]) -> Result<TopLevelOptions, CatastrophicError> {
     match TopLevelOptions::try_parse_from(raw_args) {
-        Ok(opts) => {
+        Ok(mut opts) => {
+            if opts.rust_root_dir.is_some() && opts.c_root_dir.is_none() {
+                opts.rust = true;
+            }
             if let TopLevelSubcommand::Lib(lib_opts) = &opts.subcommand {
                 if lib_opts.zero
                     || lib_opts.pattern.is_some()

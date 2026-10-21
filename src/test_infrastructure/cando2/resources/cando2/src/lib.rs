@@ -84,7 +84,7 @@ pub use {
 // to allow parameters to be passed to their initializtion to maintain backwards
 // compatibility with the existing library tests
 pub static RUN_RUST: OnceLock<bool> = OnceLock::new();
-pub static TEST_ROOT_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+pub static CONTEXT: OnceLock<HarnessContext> = OnceLock::new();
 
 /// Handy macro to define structs that will be uses in `state` within the `harness!` macro.
 /// Automatically derives necessary traits and declares it a C struct representation
@@ -210,17 +210,16 @@ macro_rules! harness {
 
             match opts.subcommand {
                 cli::TopLevelSubcommand::Lib(lopts) => {
-                    // Force initialization of LIBRARY and SYMBOL here so they get initialized
-                    // in the parent, and can raise the error easier.
-                    TEST_ROOT_DIR.get_or_init(|| opts.test_root_dir);
+                    let ctx = HarnessContext::from_opts(&opts)?;
+                    CONTEXT.get_or_init(|| ctx.clone());
                     RUN_RUST.get_or_init(|| opts.rust);
                     let _ = &*LIBRARY;
                     let _ = &*SYMBOL;
 
-                    let lib_runner = lib_runner::LibRunner::new(lopts, (*CONTEXT).clone(), opts.rust);
+                    let lib_runner = lib_runner::LibRunner::new(lopts, ctx.clone(), opts.rust);
                     let has_state = lib_runner.has_state();
                     let res = runner::run_all_tests::<State, ExpectedState>(
-                        &CONTEXT.test_vector_dir,
+                        &ctx.test_vector_dir,
                         opts.vectors,
                         lib_runner,
                         opts.write_json,
@@ -236,22 +235,14 @@ macro_rules! harness {
             }
         }
 
-        /// Common context used throughout
-        static CONTEXT: LazyLock<HarnessContext> = LazyLock::new(|| {
-            let test_root_dir = TEST_ROOT_DIR.get()
-                .unwrap_or_else(|| CandoError::str_to_err("`TEST_ROOT_DIR` OnceLock should be set before CONTEXT initialization").exit());
-            HarnessContext::discover(test_root_dir.to_owned()).unwrap_or_else(|e| CandoError::from(e).exit())
-        });
-
         /// Default name of the candidate/library. Resolves from `Cargo.toml` if present
-        /// ([lib] name then [package] name), otherwise the name of the `test_root_dir`.
+        /// ([lib] name then [package] name), otherwise the directory name or candidate.
         static CANDIDATE_NAME: LazyLock<String> = LazyLock::new(|| {
-            let root = CONTEXT.test_root_dir.clone();
+            let ctx = CONTEXT.get()
+                .unwrap_or_else(|| CandoError::str_to_err("`CONTEXT` OnceLock should be set before CANDIDATE_NAME initialization").exit());
 
-            for cargo_path in [
-                root.join("Cargo.toml"),
-                root.join("translated_rust").join("Cargo.toml"),
-            ] {
+            if let Some(rust_root) = &ctx.rust_root_dir {
+                let cargo_path = rust_root.join("Cargo.toml");
                 if let Ok(content) = std::fs::read_to_string(&cargo_path) {
                     if let Ok(value) = content.parse::<$crate::toml::Value>() {
                         if let Some(name) = value.get("lib").and_then(|l| l.get("name")).and_then(|n| n.as_str()) {
@@ -262,14 +253,18 @@ macro_rules! harness {
                         }
                     }
                 }
+                if let Some(name) = rust_root.file_name().and_then(|n| n.to_str()) {
+                    return name.replace('-', "_");
+                }
             }
 
-            root.file_name()
-                .unwrap_or_else(|| CandoError::str_to_err("Couldn't get filename from `test_root_dir`").exit())
-                .to_os_string()
-                .into_string()
-                .unwrap_or_else(|_| CandoError::str_to_err("Couldn't convert OsStr for filename to String").exit())
-                .replace('-', "_")
+            if let Some(c_root) = &ctx.c_root_dir {
+                if let Some(name) = c_root.file_name().and_then(|n| n.to_str()) {
+                    return name.replace('-', "_");
+                }
+            }
+
+            "candidate".to_string()
         });
 
         /// Default name of the symbol/function to run. Defaults to `CANDIDATE_NAME` without the
@@ -286,7 +281,9 @@ macro_rules! harness {
         static LIBRARY: LazyLock<Library> = LazyLock::new(|| unsafe {
             let run_rust = RUN_RUST.get()
                 .unwrap_or_else(|| CandoError::str_to_err("`RUN_RUST` OnceLock should be set before LIBRARY initialization").exit());
-            runners::lib_runner::get_library(&*CONTEXT, $lib, *run_rust).unwrap_or_else(|e| e.exit())
+            let ctx = CONTEXT.get()
+                .unwrap_or_else(|| CandoError::str_to_err("`CONTEXT` OnceLock should be set before LIBRARY initialization").exit());
+            runners::lib_runner::get_library(ctx, $lib, *run_rust).unwrap_or_else(|e| e.exit())
         });
 
         /// The symbol for the function that will be invoked as a test candidate.

@@ -11,7 +11,7 @@ use {
         log::LogLevel,
         runners::runner::{parse_exit_status, CommonOutput, Runner, TestOutcome},
         test_vector::Output,
-        RunnableState, TestVector, RUN_RUST, TEST_ROOT_DIR,
+        RunnableState, TestVector, CONTEXT, RUN_RUST,
     },
     libloading::Library,
     process_fun::sys::Signal::SIGABRT,
@@ -71,10 +71,8 @@ pub fn find_library_path(
         }
 
         // Fallback 2: check Cargo.toml for [lib] name or [package] name
-        for cargo_path in [
-            context.test_root_dir.join("Cargo.toml"),
-            context.test_root_dir.join("translated_rust").join("Cargo.toml"),
-        ] {
+        if let Some(root) = &context.rust_root_dir {
+            let cargo_path = root.join("Cargo.toml");
             if let Ok(content) = std::fs::read_to_string(&cargo_path) {
                 if let Ok(value) = content.parse::<toml::Value>() {
                     if let Some(name) = value
@@ -247,7 +245,7 @@ fn handle_spawn_res<S: RunnableState<E> + DeserializeOwned, E>(
 ///
 /// `RunOutput` that contains the state after being run and stdout/err
 fn fork_and_run<S: RunnableState<E> + DeserializeOwned, E>(
-    test_root_dir: PathBuf,
+    context: HarnessContext,
     state: S,
     stdin: Option<String>,
     env: Option<HashMap<String, String>>,
@@ -272,9 +270,9 @@ fn fork_and_run<S: RunnableState<E> + DeserializeOwned, E>(
         .envs(env.unwrap_or_default());
 
     let mut handle = builder.spawn(
-        (test_root_dir, state, run_rust),
-        |(test_root_dir, mut state, run_rust)| {
-            TEST_ROOT_DIR.get_or_init(|| Some(test_root_dir));
+        (context, state, run_rust),
+        |(context, mut state, run_rust)| {
+            CONTEXT.get_or_init(|| context);
             RUN_RUST.get_or_init(|| run_rust);
             state.run();
             state
@@ -360,7 +358,12 @@ impl LibRunner {
                 getrandom::fill(&mut bytes)?;
                 bytes
             } else if let Some(filename) = &self.lib_opts.fuzzed {
-                let fuzz_file = self.context.test_root_dir.join(filename);
+                let fuzz_file = self
+                    .context
+                    .runner_root_dir
+                    .as_ref()
+                    .unwrap_or(&self.context.test_vector_dir)
+                    .join(filename);
                 fs::read(fuzz_file)?
                 // Originally cando called `.as_slice()` here. It doesn't look like that was
                 // necessary but leaving this comment for future debugging
@@ -559,7 +562,7 @@ impl<
         };
 
         let lib_run_out = fork_and_run(
-            self.context.test_root_dir.clone(),
+            self.context.clone(),
             state_in.clone(),
             stdin,
             env,
@@ -611,9 +614,10 @@ mod tests {
         File::create(&lib_path).unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         let resolved = find_library_path(&ctx, "foo", true).unwrap();
@@ -631,9 +635,10 @@ mod tests {
         File::create(&rust_so).unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         // Primary requested "foo", but only librust.so exists
@@ -665,9 +670,10 @@ mod tests {
         .unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         // Primary requested "bar", but Cargo.toml specifies custom_lib
@@ -686,9 +692,10 @@ mod tests {
         File::create(&single_so).unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         let resolved = find_library_path(&ctx, "unknown", true).unwrap();
@@ -703,9 +710,10 @@ mod tests {
         std::fs::create_dir_all(&release_dir).unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         let err = find_library_path(&ctx, "nonexistent", true).unwrap_err();

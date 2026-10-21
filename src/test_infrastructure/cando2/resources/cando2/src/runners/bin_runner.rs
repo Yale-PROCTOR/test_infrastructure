@@ -26,9 +26,8 @@ use wait_timeout::ChildExt;
 /// We return all of the results to make testing easier
 pub fn conduct_bin(raw_args: &[&str]) -> Result<RunAllTestResult<(), ()>, CandoError> {
     let opts = cli::parse_args(&raw_args)?;
+    let context = HarnessContext::from_opts(&opts)?;
     log::set_log_level(opts.log_level);
-
-    let context = HarnessContext::discover(opts.test_root_dir)?;
     log!(LogLevel::VERBOSE, "Using context: {:?}", context);
 
     match opts.subcommand {
@@ -288,42 +287,39 @@ fn is_candidate_executable(path: &Path) -> bool {
 }
 
 /// Discover candidate binary from Cargo.toml manifest entries ([[bin]] or [package])
-fn find_bin_from_cargo_manifest(test_root_dir: &Path, build_dir: &Path) -> Option<PathBuf> {
-    let cargo_candidates = [
-        test_root_dir.join("Cargo.toml"),
-        test_root_dir.join("translated_rust").join("Cargo.toml"),
-    ];
+fn find_bin_from_cargo_manifest(context: &HarnessContext, build_dir: &Path) -> Option<PathBuf> {
+    let root = context.rust_root_dir.as_ref()?;
+    let cargo_path = root.join("Cargo.toml");
 
-    for cargo_path in cargo_candidates {
-        let content = std::fs::read_to_string(&cargo_path).ok()?;
-        let value = content.parse::<toml::Value>().ok()?;
+    let content = std::fs::read_to_string(&cargo_path).ok()?;
+    let value = content.parse::<toml::Value>().ok()?;
 
-        // Check [[bin]] name entries
-        if let Some(bins) = value.get("bin").and_then(|b| b.as_array()) {
-            for bin in bins {
-                if let Some(bin_name) = bin.get("name").and_then(|n| n.as_str()) {
-                    let candidate = build_dir.join(bin_name);
-                    if candidate.is_file() {
-                        return Some(candidate);
-                    }
+    // Check [[bin]] name entries
+    if let Some(bins) = value.get("bin").and_then(|b| b.as_array()) {
+        for bin in bins {
+            if let Some(bin_name) = bin.get("name").and_then(|n| n.as_str()) {
+                let candidate = build_dir.join(bin_name);
+                if candidate.is_file() {
+                    return Some(candidate);
                 }
             }
         }
+    }
 
-        // Check [package] name
-        if let Some(pkg_name) =
-            value.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str())
-        {
-            let candidate = build_dir.join(pkg_name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-            let candidate_underscore = build_dir.join(pkg_name.replace('-', "_"));
-            if candidate_underscore.is_file() {
-                return Some(candidate_underscore);
-            }
+    // Check [package] name
+    if let Some(pkg_name) =
+        value.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str())
+    {
+        let candidate = build_dir.join(pkg_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        let candidate_underscore = build_dir.join(pkg_name.replace('-', "_"));
+        if candidate_underscore.is_file() {
+            return Some(candidate_underscore);
         }
     }
+
     None
 }
 
@@ -377,9 +373,7 @@ fn get_bin_path(
     }
 
     if run_rust {
-        if let Some(candidate) =
-            find_bin_from_cargo_manifest(&context.test_root_dir, &build_dir)
-        {
+        if let Some(candidate) = find_bin_from_cargo_manifest(context, &build_dir) {
             return Ok(candidate);
         }
     }
@@ -413,9 +407,10 @@ mod tests {
         File::create(&driver_path).unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         let resolved = get_bin_path("driver", true, &ctx).unwrap();
@@ -446,9 +441,10 @@ mod tests {
         .unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         // Looking for default "driver", but Cargo.toml specifies [[bin]] name = "my_cli"
@@ -478,9 +474,10 @@ mod tests {
         .unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         let resolved = get_bin_path("driver", true, &ctx).unwrap();
@@ -508,9 +505,10 @@ mod tests {
         File::create(release_dir.join("libcustom.so")).unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         let resolved = get_bin_path("driver", true, &ctx).unwrap();
@@ -525,9 +523,10 @@ mod tests {
         std::fs::create_dir_all(&release_dir).unwrap();
 
         let ctx = HarnessContext {
-            test_root_dir: root.to_path_buf(),
-            test_case_dir: root.join("test_case"),
             test_vector_dir: root.join("test_vectors"),
+            rust_root_dir: Some(root.to_path_buf()),
+            c_root_dir: None,
+            runner_root_dir: None,
         };
 
         let err = get_bin_path("driver", true, &ctx).unwrap_err();
