@@ -408,6 +408,76 @@ def test_runner_run_tests_hierarchical_with_setup_script(
     assert setup_lines[1] == str(tmp_path.resolve())
 
 
+def test_runner_hierarchical_setup_inherits_coverage_env(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    (tmp_path / "target" / "release").mkdir(parents=True)
+    driver_bin = tmp_path / "target" / "release" / "driver"
+    driver_bin.touch(mode=0o755)
+
+    vec_dir_a = tmp_path / "test_vectors" / "test_cov_setup"
+    vec_dir_a.mkdir(parents=True)
+    (vec_dir_a / "cando_vector.json").write_text(
+        '{"argv": ["-a"], "rc": 0}', encoding="utf-8"
+    )
+    captured_setup_info = tmp_path / "captured_setup_cov.txt"
+    setup_a = vec_dir_a / "setup"
+    setup_a.write_text(
+        "#!/bin/sh\n"
+        'echo "$DEFAULT_RUN_DIR" > "$WORKING_DIR_FILE"\n'
+        f'echo "$LLVM_PROFILE_FILE" > "{captured_setup_info}"\n',
+        encoding="utf-8",
+    )
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+    monkeypatch.setattr(
+        runner,
+        "_get_llvm_cov_env",
+        lambda *args, **kwargs: {"LLVM_PROFILE_FILE": "/tmp/isolated/%p-%m.profraw"},
+    )
+    monkeypatch.setattr(
+        runner,
+        "_collect_coverage",
+        lambda *args, **kwargs: None,
+    )
+
+    def mock_run_cmd(cmd, *args, **kwargs):
+        if cmd[0] == "sh":
+            return _ORIGINAL_SUBPROCESS_RUN(cmd, *args, **kwargs)
+        if "-v" in cmd:
+            v_idx = cmd.index("-v") + 1
+            report_idx = cmd.index("--output") + 1
+            rep_path = Path(cmd[report_idx])
+            rep_path.write_text(
+                json.dumps({cmd[v_idx]: {"result": "Pass"}}),
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cmd)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0, collect_coverage=True)
+    assert res.tests == 1
+    assert res.successes == 1
+
+    setup_content = captured_setup_info.read_text(encoding="utf-8").strip()
+    assert setup_content == "/tmp/isolated/%p-%m.profraw"
+
+
 def test_runner_run_tests_auto_stages_resources_without_setup(
     tmp_path: Path, monkeypatch
 ) -> None:

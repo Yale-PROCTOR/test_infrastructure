@@ -225,6 +225,11 @@ class WorkspaceManager:
         cls._run_git_cmd(project_dir, ["config", "user.name", "TestGen Agent"])
         cls._run_git_cmd(project_dir, ["config", "user.email", "testgen@proctor.local"])
 
+        cls.ensure_gitignore(project_dir)
+
+    @classmethod
+    def ensure_gitignore(cls, project_dir: Path) -> Path:
+        """Ensure default ignore patterns (.profraw, target) exist in .gitignore."""
         gitignore = project_dir / ".gitignore"
         existing_ignore = (
             gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
@@ -244,6 +249,7 @@ class WorkspaceManager:
                 existing_ignore.rstrip() + "\n" + "\n".join(ignores_to_add) + "\n"
             )
             gitignore.write_text(new_content.lstrip(), encoding="utf-8")
+        return gitignore
 
     @classmethod
     def create_checkpoint(cls, project_dir: Path, message: str) -> str:

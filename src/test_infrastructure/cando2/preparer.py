@@ -384,6 +384,7 @@ class Cando2Preparer:
         if not (self.project_dir / ".scripts" / "run_tests.sh").exists() or overwrite:
             WorkspaceManager.write_runner_script(self.project_dir)
         self.scaffold_templates(overwrite=overwrite)
+        WorkspaceManager.ensure_gitignore(self.project_dir)
 
     def generate_runner_main_rs(
         self,

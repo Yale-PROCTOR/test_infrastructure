@@ -7,6 +7,19 @@ import pytest
 from test_infrastructure.core.workspace import WorkspaceError, WorkspaceManager
 
 
+def test_ensure_gitignore(tmp_path: Path) -> None:
+    gitignore = WorkspaceManager.ensure_gitignore(tmp_path)
+    content = gitignore.read_text(encoding="utf-8")
+    assert "*.profraw" in content
+    assert "*.profdata" in content
+    assert "/target" in content
+
+    # Calling again is idempotent
+    WorkspaceManager.ensure_gitignore(tmp_path)
+    content_again = gitignore.read_text(encoding="utf-8")
+    assert content_again == content
+
+
 def test_stage_project(tmp_path: Path) -> None:
     src = tmp_path / "src_project"
     src.mkdir()

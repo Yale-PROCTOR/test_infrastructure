@@ -568,7 +568,7 @@ class Cando2Runner:
                     if setup_script.exists():
                         temp_dir = Path(tempfile.mkdtemp(prefix="cando_wdf_"))
                         wdf_path = temp_dir / "working_dir.txt"
-                        setup_env = get_deterministic_env()
+                        setup_env = get_deterministic_env(extra_env=cov_env)
                         setup_env["DEFAULT_RUN_DIR"] = str(temp_dir)
                         setup_env["WORKING_DIR_FILE"] = str(wdf_path)
                         setup_env["PROJECT_DIR"] = str(cwd)

@@ -259,6 +259,14 @@ def test_preparer_greenfield_lib_scaffolding(tmp_path: Path) -> None:
     assert (vectors_dir / "1.json").exists()
     import json
 
+    # Verify .gitignore ensures coverage artifacts are ignored
+    gitignore = project_dir / ".gitignore"
+    assert gitignore.exists()
+    gitignore_content = gitignore.read_text(encoding="utf-8")
+    assert "*.profraw" in gitignore_content
+    assert "*.profdata" in gitignore_content
+    assert "/target" in gitignore_content
+
     vec = json.loads((vectors_dir / "1.json").read_text(encoding="utf-8"))
     assert "lib_state_in" in vec
     assert "lib_state_out" in vec
