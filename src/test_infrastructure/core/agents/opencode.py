@@ -17,7 +17,28 @@ _NOTE_LENGTH = 200
 
 _OPENCODE_SANDBOX_CONFIG = """{
   "$schema": "https://opencode.ai/config.json",
+  "lsp": {
+    "rust": {
+      "disabled": true
+    },
+    "rust-analyzer": {
+      "disabled": true
+    },
+    "python": {
+      "disabled": true
+    },
+    "pyright": {
+      "disabled": true
+    },
+    "pylsp": {
+      "disabled": true
+    },
+    "ruff": {
+      "disabled": true
+    }
+  },
   "permission": {
+
     "*": "allow",
     "external_directory": {
       "*": "deny",
@@ -70,6 +91,7 @@ class OpenCodeAgent(BaseAgentBinary):
             "Please follow all instructions in the attached prompt file.",
             "-f",
             str(prompt_file.resolve()),
+            "--pure",
             "--format",
             "json",
             "--dir",

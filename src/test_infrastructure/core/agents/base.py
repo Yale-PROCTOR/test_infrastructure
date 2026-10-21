@@ -65,6 +65,9 @@ class AgentBinary(abc.ABC):
     @abc.abstractmethod
     def summarise_events(self, stdout: str) -> str: ...
 
+    @abc.abstractmethod
+    def setup_workspace(self, workspace_dir: Path) -> None: ...
+
 
 def run_agent_subprocess(
     cmd: list[str],
@@ -147,6 +150,7 @@ class BaseAgentBinary(AgentBinary):
     def name(self) -> str:
         """Display name of the coding agent."""
 
+    @override
     def setup_workspace(self, workspace_dir: Path) -> None:
         """Hook for agent-specific workspace configuration (e.g. sandbox configs)."""
         del workspace_dir

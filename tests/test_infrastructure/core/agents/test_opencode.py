@@ -18,6 +18,7 @@ def test_opencode_agent_build_command(tmp_path: Path) -> None:
         "Please follow all instructions in the attached prompt file.",
         "-f",
         str(prompt_file.resolve()),
+        "--pure",
         "--format",
         "json",
         "--dir",
@@ -34,6 +35,12 @@ def test_ensure_opencode_config(tmp_path: Path) -> None:
     content = config_file.read_text(encoding="utf-8")
     assert '"/tmp/**": "allow"' in content
     assert '"*": "deny"' in content
+    assert '"rust": {"disabled": true}' in content or '"rust": {\n' in content
+    assert '"rust-analyzer"' in content
+    assert '"python"' in content
+    assert '"pyright"' in content
+    assert '"pylsp"' in content
+    assert '"ruff"' in content
 
 
 def test_opencode_trajectory_parser() -> None:

@@ -950,3 +950,35 @@ def test_fatal_crash_without_prior_pass_returns_structured_failure(
     assert res.success is False
     err_msg = res.final_evaluation.execution_error or ""
     assert "Fatal filesystem setup failure" in err_msg
+
+
+def test_convergence_loop_invokes_agent_setup_workspace_upfront(
+    tmp_path: Path,
+) -> None:
+    class TrackingAgent(FakeAgentBinary):
+        setup_called = False
+
+        @override
+        def setup_workspace(self, workspace_dir: Path) -> None:
+            self.setup_called = True
+            (workspace_dir / "agent_config.json").write_text("{}", encoding="utf-8")
+
+    strategy = MockStrategy(
+        [EvaluationResult(passed=True, tests_count=1, summary="All passed")]
+    )
+    agent = TrackingAgent()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+    assert agent.setup_called is True
+    # Verify agent_config.json was included in the harness setup checkpoint!
+    from test_infrastructure.core.workspace import WorkspaceManager
+
+    res_log = WorkspaceManager._run_git_cmd(
+        tmp_path, ["log", "--stat", "--grep=testgen: harness setup"]
+    )
+    assert "agent_config.json" in res_log.stdout
