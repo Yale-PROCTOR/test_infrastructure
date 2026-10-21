@@ -40,6 +40,9 @@ class ConvergenceLoop:
         self.config = config
         self.revert_on_failure = revert_on_failure
         self.artifacts_dir = artifacts_dir
+        self._last_passed_eval: EvaluationResult | None = None
+        self._last_passing_checkpoint: str = "HEAD"
+        self._telemetry: TelemetryCollector = TelemetryCollector()
 
     def run(
         self,
@@ -51,6 +54,10 @@ class ConvergenceLoop:
         workspace_dir = workspace_dir.resolve()
         target_art_dir = artifacts_dir or self.artifacts_dir
         art_dir = target_art_dir.resolve() if target_art_dir is not None else None
+
+        self._last_passed_eval = None
+        self._last_passing_checkpoint = "HEAD"
+        self._telemetry = TelemetryCollector()
 
         try:
             if art_dir is not None:
@@ -78,7 +85,54 @@ class ConvergenceLoop:
                 logger.debug(
                     "Failed to restore/checkpoint git on fatal abort: %s", git_err
                 )
-            raise
+
+            # Last-resort recovery: salvage prior passing evaluation if one exists
+            if self._last_passed_eval is not None and self._last_passed_eval.passed:
+                logger.warning(
+                    "Salvaging passing test suite despite fatal crash: %s",
+                    e,
+                )
+                try:
+                    WorkspaceManager.revert_to_checkpoint(
+                        workspace_dir, self._last_passing_checkpoint
+                    )
+                except Exception as rev_err:
+                    logger.debug("Failed to revert to passing checkpoint: %s", rev_err)
+                return self._finalize_run(
+                    success=True,
+                    iterations=self.config.attempts,
+                    eval_result=self._last_passed_eval,
+                    telemetry=self._telemetry,
+                    art_dir=art_dir,
+                    workspace_dir=workspace_dir,
+                )
+
+            # No passing result to salvage: return clean structured failure result
+            fail_eval = EvaluationResult(
+                passed=False,
+                execution_error=str(e),
+                summary=f"Fatal error during test generation loop: {e}",
+            )
+            session_telemetry = self._telemetry.finalize(
+                final_eval=fail_eval,
+                success=False,
+                iterations=self.config.attempts,
+            )
+            run_res = TestGenRunResult(
+                success=False,
+                strategy_name=self.strategy.name,
+                iterations=self.config.attempts,
+                final_evaluation=fail_eval,
+                artifacts_dir=art_dir or workspace_dir,
+                metrics=session_telemetry.to_dict(),
+            )
+            if art_dir:
+                self._record_final_summary(
+                    artifacts_dir=art_dir,
+                    final_result=run_res,
+                    telemetry=session_telemetry,
+                )
+            return run_res
 
     def _run_loop(
         self,
@@ -93,7 +147,7 @@ class ConvergenceLoop:
             self.config.attempts,
         )
 
-        telemetry = TelemetryCollector()
+        telemetry = self._telemetry
 
         # 1. Initialize git baseline & harness setup
         WorkspaceManager.init_git(workspace_dir)
@@ -193,9 +247,16 @@ class ConvergenceLoop:
 
             if is_conv:
                 logger.info("Test suite converged on attempt %d!", attempt)
-                WorkspaceManager.create_checkpoint(
-                    workspace_dir, f"testgen: attempt {attempt} converged"
-                )
+                try:
+                    WorkspaceManager.create_checkpoint(
+                        workspace_dir, f"testgen: attempt {attempt} converged"
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "Failed to create convergence checkpoint for attempt %d: %s",
+                        attempt,
+                        e,
+                    )
                 return self._finalize_run(
                     success=True,
                     iterations=attempt,
@@ -396,23 +457,56 @@ class ConvergenceLoop:
                     "Rolling back workspace to checkpoint before attempt %d",
                     attempt,
                 )
-                WorkspaceManager.revert_to_checkpoint(workspace_dir, last_checkpoint)
+                try:
+                    WorkspaceManager.revert_to_checkpoint(
+                        workspace_dir, last_checkpoint
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "Failed to revert workspace to checkpoint %s: %s",
+                        last_checkpoint,
+                        e,
+                    )
                 return last_checkpoint, last_passing_checkpoint, last_passed_eval
 
-            new_checkpoint = WorkspaceManager.create_checkpoint(
-                workspace_dir, f"testgen: attempt {attempt} failed"
-            )
-            return new_checkpoint, last_passing_checkpoint, last_passed_eval
+            try:
+                new_checkpoint = WorkspaceManager.create_checkpoint(
+                    workspace_dir, f"testgen: attempt {attempt} failed"
+                )
+                return new_checkpoint, last_passing_checkpoint, last_passed_eval
+            except Exception as e:
+                logger.warning(
+                    "Failed to create failed-attempt checkpoint for attempt %d: %s",
+                    attempt,
+                    e,
+                )
+                return last_checkpoint, last_passing_checkpoint, last_passed_eval
 
-        new_passing_checkpoint = WorkspaceManager.create_checkpoint(
-            workspace_dir,
-            f"testgen: attempt {attempt} passed (coverage {cov_str})",
-        )
-        return (
-            new_passing_checkpoint,
-            new_passing_checkpoint,
-            eval_result,
-        )
+        # Attempt passed: record the passing evaluation first
+        self._last_passed_eval = eval_result
+        try:
+            new_passing_checkpoint = WorkspaceManager.create_checkpoint(
+                workspace_dir,
+                f"testgen: attempt {attempt} passed (coverage {cov_str})",
+            )
+            self._last_passing_checkpoint = new_passing_checkpoint
+            return (
+                new_passing_checkpoint,
+                new_passing_checkpoint,
+                eval_result,
+            )
+        except Exception as e:
+            logger.warning(
+                "Failed to create passing checkpoint for attempt %d: %s. "
+                "Preserving passing evaluation result.",
+                attempt,
+                e,
+            )
+            return (
+                last_checkpoint,
+                last_passing_checkpoint,
+                eval_result,
+            )
 
     def _handle_exhaustion(
         self,
@@ -433,9 +527,16 @@ class ConvergenceLoop:
 
         if last_passed_eval is not None and not eval_result.passed:
             logger.info("Restoring workspace to last passing checkpoint")
-            WorkspaceManager.revert_to_checkpoint(
-                workspace_dir, last_passing_checkpoint
-            )
+            try:
+                WorkspaceManager.revert_to_checkpoint(
+                    workspace_dir, last_passing_checkpoint
+                )
+            except Exception as e:
+                logger.warning(
+                    "Failed to restore workspace to last passing checkpoint %s: %s",
+                    last_passing_checkpoint,
+                    e,
+                )
 
         # Check 1: Tests must exist and pass
         tests_pass = effective_eval.passed and effective_eval.tests_count > 0

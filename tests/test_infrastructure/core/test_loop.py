@@ -839,3 +839,114 @@ def test_convergence_loop_evaluation_crash_sets_execution_error_without_fake_tes
     # failing_testcases must remain empty, never populated with synthetic
     # pseudo-testcases
     assert res.final_evaluation.failing_testcases == []
+
+
+def test_checkpoint_failure_on_passing_attempt_does_not_abort_loop(
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import patch
+
+    from test_infrastructure.core.workspace import WorkspaceError, WorkspaceManager
+
+    eval_init = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass = EvaluationResult(
+        passed=True,
+        tests_count=2,
+        successes_count=2,
+        coverage_percent=50.0,
+        coverage_summary={"lines": {"percent": 50.0}},
+    )
+
+    strategy = MockStrategy([eval_init, eval_pass])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+
+    orig_create = WorkspaceManager.create_checkpoint
+
+    def mock_create(project_dir: Path, msg: str) -> str:
+        if "attempt 1 passed" in msg:
+            raise WorkspaceError("Simulated git indexing crash during checkpoint")
+        return orig_create(project_dir, msg)
+
+    with patch.object(WorkspaceManager, "create_checkpoint", side_effect=mock_create):
+        res = loop.run(tmp_path)
+
+    # Must not raise and must successfully salvage the passing evaluation
+    assert res.success is True
+    assert res.final_evaluation.passed is True
+    assert res.final_evaluation.successes_count == 2
+
+
+def test_last_resort_recovery_salvages_passing_attempt_on_fatal_crash(
+    tmp_path: Path,
+) -> None:
+    eval_init = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass1 = EvaluationResult(
+        passed=True,
+        tests_count=2,
+        successes_count=2,
+        coverage_percent=50.0,
+        coverage_summary={"lines": {"percent": 50.0}},
+    )
+
+    class FatalCrashOnAttempt2Strategy(MockStrategy):
+        @override
+        def build_prompt(
+            self,
+            project_dir: Path,
+            evaluation: EvaluationResult,
+            attempt: int,
+            min_coverage: float | None = None,
+        ) -> str:
+            if attempt == 2:
+                raise RuntimeError("Catastrophic python crash in prompt synthesis")
+            return super().build_prompt(project_dir, evaluation, attempt, min_coverage)
+
+    strategy = FatalCrashOnAttempt2Strategy([eval_init, eval_pass1])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+    )
+
+    # When attempt 2 suffers an unhandled fatal error, loop.run() must salvage
+    # attempt 1's passing evaluation as a last resort
+    res = loop.run(tmp_path)
+    assert res.success is True
+    assert res.final_evaluation.passed is True
+    assert res.final_evaluation.tests_count == 2
+
+
+def test_fatal_crash_without_prior_pass_returns_structured_failure(
+    tmp_path: Path,
+) -> None:
+    class FatalCrashStrategy(MockStrategy):
+        @override
+        def setup_workspace(
+            self,
+            project_dir: Path,
+            timeout_s: float,
+            initial_assets: Path | None = None,
+            overwrite: bool = False,
+            target_kind: Literal["lib", "bin"] | None = None,
+        ) -> None:
+            raise RuntimeError("Fatal filesystem setup failure")
+
+    strategy = FatalCrashStrategy([])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+
+    # Must return a structured TestGenRunResult(success=False) rather than raising
+    res = loop.run(tmp_path)
+    assert res.success is False
+    err_msg = res.final_evaluation.execution_error or ""
+    assert "Fatal filesystem setup failure" in err_msg
