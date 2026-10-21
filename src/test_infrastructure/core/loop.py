@@ -712,6 +712,19 @@ class ConvergenceLoop:
                 "Strategy finalize_workspace failed on %s: %s", workspace_dir, e
             )
 
+        # Commit workspace finalization changes (e.g. template removal, runner updates)
+        if success:
+            try:
+                WorkspaceManager.create_checkpoint(
+                    workspace_dir, "testgen: finalized workspace"
+                )
+            except Exception as e:
+                logger.debug(
+                    "Failed to create workspace finalization checkpoint on %s: %s",
+                    workspace_dir,
+                    e,
+                )
+
         metrics_dict = session_telemetry.to_dict()
 
         run_res = TestGenRunResult(

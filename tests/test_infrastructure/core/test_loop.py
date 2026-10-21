@@ -728,6 +728,54 @@ def test_finalize_run_calls_strategy_finalize_workspace(tmp_path: Path) -> None:
     assert strategy.finalize_called is True
 
 
+def test_finalize_run_creates_clean_final_checkpoint(tmp_path: Path) -> None:
+    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+
+    class TemplateModifyingStrategy(MockStrategy):
+        @override
+        def setup_workspace(
+            self,
+            project_dir: Path,
+            timeout_s: float,
+            initial_assets: Path | None = None,
+            overwrite: bool = False,
+            target_kind: Literal["lib", "bin"] | None = None,
+        ) -> None:
+            super().setup_workspace(
+                project_dir, timeout_s, initial_assets, overwrite, target_kind
+            )
+            (project_dir / "TEMP_TEMPLATE.md").write_text(
+                "ephemeral guide", encoding="utf-8"
+            )
+
+        @override
+        def finalize_workspace(self, project_dir: Path) -> None:
+            super().finalize_workspace(project_dir)
+            tmpl = project_dir / "TEMP_TEMPLATE.md"
+            if tmpl.exists():
+                tmpl.unlink()
+
+    strategy = TemplateModifyingStrategy([eval_pass])
+    agent = FakeAgentBinary()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+
+    from test_infrastructure.core.workspace import WorkspaceManager
+
+    # Git working tree must be completely clean (no unstaged deletions or modifications)
+    status_res = WorkspaceManager._run_git_cmd(tmp_path, ["status", "--porcelain"])
+    assert status_res.stdout.strip() == ""
+
+    # Git log should include finalization commit
+    log_res = WorkspaceManager._run_git_cmd(tmp_path, ["log", "--oneline", "-n", "1"])
+    assert "testgen: finalized workspace" in log_res.stdout
+
+
 def test_convergence_loop_handles_evaluation_crash_and_cleans_workspace(
     tmp_path: Path,
 ) -> None:
