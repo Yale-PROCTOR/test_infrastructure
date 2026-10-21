@@ -485,3 +485,59 @@ def test_sanitize_output_combined_tokens_and_paths() -> None:
         "2028-12-31 23:59:59 +0000 in /other/path/target\n"
     )
     assert compiled.match(different_run) is not None
+
+
+def test_sanitize_output_pattern_dev_inode() -> None:
+    pattern = "File Mode: 0100644\nDev/Inode: 0/1228817\nUID/GID: 1000/1000\n"
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(pattern)
+    assert changed
+
+    import re
+
+    compiled = re.compile(new_pat)
+    different_run = "File Mode: 0100644\nDev/Inode: 0/1340486\nUID/GID: 1000/1000\n"
+    assert compiled.match(different_run) is not None
+
+
+def test_sanitize_output_pattern_epoch_time_fields() -> None:
+    pattern = "path: a.txt\nctime: 1792601605\nmtime: 1792601605\n"
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(pattern)
+    assert changed
+
+    import re
+
+    compiled = re.compile(new_pat)
+    different_run = "path: a.txt\nctime: 1792601752\nmtime: 1792601752\n"
+    assert compiled.match(different_run) is not None
+
+
+def test_sanitize_output_pattern_show_index_composite() -> None:
+    pattern = (
+        "File Path: base.txt\n"
+        "    Stage: 0\n"
+        " Blob SHA: df967b96a579e45a18b8251732d16804b2e56a55\n"
+        "File Mode: 0100644\n"
+        "File Size: 5 bytes\n"
+        "Dev/Inode: 0/1228817\n"
+        "  UID/GID: 1000/1000\n"
+        "    ctime: 1792601605\n"
+        "    mtime: 1792601605\n"
+    )
+    new_pat, changed = VectorSanitizer.sanitize_output_pattern(pattern)
+    assert changed
+
+    import re
+
+    compiled = re.compile(new_pat)
+    different_run = (
+        "File Path: base.txt\n"
+        "    Stage: 0\n"
+        " Blob SHA: ba2906d0666cf726c7eaadd2cd3db615dedfdf3a\n"
+        "File Mode: 0100644\n"
+        "File Size: 5 bytes\n"
+        "Dev/Inode: 0/1340486\n"
+        "  UID/GID: 1000/1000\n"
+        "    ctime: 1792601752\n"
+        "    mtime: 1792601752\n"
+    )
+    assert compiled.match(different_run) is not None

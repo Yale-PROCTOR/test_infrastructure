@@ -22,6 +22,9 @@ TIMESTAMP_REGEX = re.compile(
 TIMESTAMP_REPLACEMENT = (
     r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
 )
+DEV_INODE_REGEX = re.compile(r"\b(Dev/Inode|inode|Inode):\s*\d+(?:/\d+)?\b")
+EPOCH_TIME_FIELD_REGEX = re.compile(r"\b(ctime|mtime|atime):\s*\d+\b")
+EPOCH_TIMESTAMP_REGEX = re.compile(r"\b1\d{9}\b")
 
 
 class VectorSanitizer:
@@ -147,6 +150,15 @@ class VectorSanitizer:
 
             for m in TIMESTAMP_REGEX.finditer(pattern):
                 spans.append((m.start(), m.end(), TIMESTAMP_REPLACEMENT))
+
+            for m in DEV_INODE_REGEX.finditer(pattern):
+                spans.append((m.start(), m.end(), rf"{m.group(1)}:\s*\d+(?:/\d+)?"))
+
+            for m in EPOCH_TIME_FIELD_REGEX.finditer(pattern):
+                spans.append((m.start(), m.end(), rf"{m.group(1)}:\s*\d+"))
+
+            for m in EPOCH_TIMESTAMP_REGEX.finditer(pattern):
+                spans.append((m.start(), m.end(), r"\d{9,10}"))
 
         if not spans:
             return pattern, False
