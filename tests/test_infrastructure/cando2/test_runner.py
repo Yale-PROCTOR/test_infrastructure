@@ -281,6 +281,13 @@ def test_runner_run_tests_passes_bin_name_flag(tmp_path: Path, monkeypatch) -> N
     assert res.ok is True
     assert len(captured_cmds) == 1
     cmd = captured_cmds[0]
+    assert "--rust-root-dir" in cmd
+    rust_idx = cmd.index("--rust-root-dir")
+    assert cmd[rust_idx + 1] == str(tmp_path.resolve())
+    assert "--test-vectors-dir" in cmd
+    vec_idx = cmd.index("--test-vectors-dir")
+    assert cmd[vec_idx + 1] == str((tmp_path / "test_vectors").resolve())
+    assert "--test-root-dir" not in cmd
     assert "bin" in cmd
     bin_idx = cmd.index("bin")
     assert cmd[bin_idx + 1] == "-n"

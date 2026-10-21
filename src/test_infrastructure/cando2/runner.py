@@ -505,6 +505,7 @@ class Cando2Runner:
                                 candidate_bin = f.resolve()
                                 break
 
+        runner_dir: Path | None = None
         try:
             if kind == "lib":
                 runner_dir = layout.find_runner_dir()
@@ -544,17 +545,6 @@ class Cando2Runner:
         overall_timeout = min(
             int(timeout_s),
             per_vector_timeout * max(len(test_vectors), 1) + 60,
-        )
-
-        if (cwd.parent / "translated_rust").exists():
-            benchmark_root = cwd.parent
-        else:
-            benchmark_root = cwd
-
-        abs_benchmark_root = (
-            benchmark_root.parent.resolve() / benchmark_root.name
-            if not benchmark_root.is_absolute()
-            else benchmark_root
         )
 
         run_env = get_deterministic_env(extra_env=cov_env)
@@ -640,18 +630,25 @@ class Cando2Runner:
 
                     v_cmd = [
                         str(runner_exe.resolve()),
-                        "--test-root-dir",
-                        str(abs_benchmark_root),
-                        "--rust",
-                        "--log-level",
-                        "none",
-                        "--output",
-                        str(report_path.resolve()),
-                        "--timeout",
-                        str(per_vector_timeout),
-                        "-v",
-                        str(rel_v),
+                        "--test-vectors-dir",
+                        str(test_vectors_dir.resolve()),
+                        "--rust-root-dir",
+                        str(cwd.resolve()),
                     ]
+                    if kind == "lib" and runner_dir is not None:
+                        v_cmd.extend(["--runner-root-dir", str(runner_dir.resolve())])
+                    v_cmd.extend(
+                        [
+                            "--log-level",
+                            "none",
+                            "--output",
+                            str(report_path.resolve()),
+                            "--timeout",
+                            str(per_vector_timeout),
+                            "-v",
+                            str(rel_v),
+                        ]
+                    )
                     if complete_vectors:
                         v_cmd.append("--complete-vectors")
                     v_cmd.append(subcommand)
@@ -683,16 +680,23 @@ class Cando2Runner:
             else:
                 cmd = [
                     str(runner_exe.resolve()),
-                    "--test-root-dir",
-                    str(abs_benchmark_root),
-                    "--rust",
-                    "--log-level",
-                    "none",
-                    "--output",
-                    str(report_path.resolve()),
-                    "--timeout",
-                    str(per_vector_timeout),
+                    "--test-vectors-dir",
+                    str(test_vectors_dir.resolve()),
+                    "--rust-root-dir",
+                    str(cwd.resolve()),
                 ]
+                if kind == "lib" and runner_dir is not None:
+                    cmd.extend(["--runner-root-dir", str(runner_dir.resolve())])
+                cmd.extend(
+                    [
+                        "--log-level",
+                        "none",
+                        "--output",
+                        str(report_path.resolve()),
+                        "--timeout",
+                        str(per_vector_timeout),
+                    ]
+                )
                 if complete_vectors:
                     cmd.append("--complete-vectors")
                 cmd.append(subcommand)
