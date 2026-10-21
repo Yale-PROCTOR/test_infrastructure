@@ -54,6 +54,8 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "Relocatable Oracles" in prompt
     assert "Build & Linker Configuration" in prompt
     assert "cargo:rustc-cfg" in prompt
+    assert "Bulk Vector Generation via Scripting" in prompt
+    assert "Coverage Reporting Prerequisite" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
@@ -90,6 +92,8 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert "Relocatable Oracles (CRITICAL)" in prompt
     assert "Relocation Verification" in prompt
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
+    assert "Bulk Vector Generation via Scripting" in prompt
+    assert "Coverage Reporting Prerequisite" in prompt
 
 
 def test_binary_prompt_includes_project_classification_rubric(tmp_path: Path) -> None:

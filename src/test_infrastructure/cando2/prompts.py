@@ -82,6 +82,7 @@ def _build_instructions(kind: str) -> str:
    - **Fastest path**: You do NOT need to manually guess or compute exact output states or return values!
    - Draft test vectors by specifying `lib_state_in` inputs and either omitting `lib_state_out` or setting `"_auto_complete": true`.
    - Running `.scripts/run_tests.sh` executes the function, automatically captures ground truth outputs into `lib_state_out`, and seals the vector on disk.
+   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized draft vectors in bulk into `test_vectors/` in a single tool call, then run `.scripts/run_tests.sh` to seal them.
    - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...) covering edge cases, different input ranges, and error handling.
 4. **Quality Gate & Relocatable Oracles**:
    - **Quality Gate**: Leaving all test vectors as empty `{}` or default `{"lib_state_in": {}, "lib_state_out": {}}` placeholders will **FAIL** convergence verification even if tests pass.
@@ -112,6 +113,7 @@ def _build_instructions(kind: str) -> str:
      ```
    - Running `.scripts/run_tests.sh` automatically executes the candidate binary, records the ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
    - The harness automatically sanitizes workspace directory paths in captured outputs into portable forms.
+   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized draft vectors in bulk into `test_vectors/` in a single tool call, then run `.scripts/run_tests.sh` to seal them.
 
 3. **Vector Structure & Assertions**:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).
@@ -183,8 +185,9 @@ To execute tests and view live evaluation feedback at any time, run:
 ```bash
 .scripts/run_tests.sh{cov_flag}
 ```
-Iterate on your test vectors and harness until all tests pass{cov_note} before completing your turn.
-Do not run custom ad-hoc test scripts or assume substrings match exact patterns without `"is_regex": true`.
+- **Coverage Reporting Prerequisite**: Code coverage metrics are only computed and displayed when ALL executed tests pass without errors or failures. If any test fails or compilation fails, coverage calculation is skipped. Ensure all tests are passing green first to see updated coverage numbers.
+- Iterate on your test vectors and harness until all tests pass{cov_note} before completing your turn.
+- Do not run custom ad-hoc test scripts or assume substrings match exact patterns without `"is_regex": true`.
 """
 
 

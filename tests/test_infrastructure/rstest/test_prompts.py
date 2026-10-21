@@ -32,6 +32,8 @@ path = "src/main.rs"
     assert "is_regex" in prompt
     assert "Build & Linker Configuration" in prompt
     assert "cargo:rustc-cfg" in prompt
+    assert "Bulk Vector Generation via Scripting" in prompt
+    assert "Coverage Reporting Prerequisite" in prompt
 
 
 def test_build_rstest_prompt_lib_with_compiler_errors(tmp_path: Path) -> None:
@@ -67,6 +69,8 @@ path = "src/lib.rs"
     assert "WRITE SCOPE" in prompt
     assert "AUTONOMY" in prompt
     assert "RELOCATABILITY" in prompt
+    assert "Bulk Vector Generation via Scripting" in prompt
+    assert "Coverage Reporting Prerequisite" in prompt
 
 
 def test_build_rstest_prompt_low_coverage(tmp_path: Path) -> None:
