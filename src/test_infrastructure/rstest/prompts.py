@@ -59,6 +59,7 @@ def _build_boundaries(
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
   - All other external directories are strictly forbidden and blocked by sandbox policies.
+  - Do NOT inspect, read, or execute tools against parent directories outside this workspace. All harness contracts and testing patterns are fully self-contained in this workspace and .scripts/.
   - All permanent test suites, JSON test vectors, and harnesses must be created in `./tests/`.
 - **RELOCATABILITY**: Never hardcode absolute filesystem paths into tests or expected outputs. All tests and test vectors must pass when the workspace is copied to a new directory.
 - **AUTONOMY**: You are running non-interactively. DO NOT ask questions, DO NOT request user confirmation, and DO NOT ask 'Shall I proceed?'. Directly implement all changes by writing the files before finishing your turn.
@@ -79,6 +80,7 @@ def _build_lib_instructions(crate_name: str) -> str:
    - In `test_lib_interface`, instantiate the library object, call the corresponding library functions with `vector.lib_state_in`, and assert on `vector.lib_state_out`.
 3. Create JSON test vectors in `tests/test_vectors/*.json` covering valid inputs, edge cases, and expected outputs.
    - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized test vectors in bulk into `tests/test_vectors/` in a single tool call.
+   - **JSON Escaping Rule (CRITICAL)**: In JSON strings, all backslashes MUST be escaped. When writing regular expressions, always double-escape backslashes (e.g. use `"\\\\s+"`, `"\\\\d+"`, `"\\\\b"`, `"\\\\S+"` instead of `"\\s+"`). Single backslashes like `"\\s"` are invalid JSON syntax and will cause test loading to fail.
    - **Relocatable Oracles**: Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
 4. **Direct Unit Tests (`#[test]`)**:
    - You can also write direct Rust `#[test]` functions inside `tests/int_tests.rs` (or `tests/api_tests.rs`) to directly call library functions (e.g. new, add, remove, filter, sort, iterators) and reach target coverage quickly.
@@ -100,6 +102,7 @@ def _build_bin_instructions(crate_name: str) -> str:
 2. **Initial Test Vectors Setup**: The proc macro `#[files("tests/test_vectors/**/*.json")]` requires at least one `.json` vector file in `tests/test_vectors/` to compile. Start by creating initial JSON test vectors in `tests/test_vectors/*.json` (e.g. `01_help.json`, `02_no_args.json`) or author direct `#[test]` functions in `tests/int_tests.rs`.
 3. Author JSON test vectors in `tests/test_vectors/*.json` specifying `argv`, `stdin`, `stdout`, `stderr`, and `rc`.
    - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized test vectors in bulk into `tests/test_vectors/` in a single tool call.
+   - **JSON Escaping Rule (CRITICAL)**: In JSON strings, all backslashes MUST be escaped. When writing regular expressions, always double-escape backslashes (e.g. use `"\\\\s+"`, `"\\\\d+"`, `"\\\\b"`, `"\\\\S+"` instead of `"\\s+"`). Single backslashes like `"\\s"` are invalid JSON syntax and will cause test loading to fail.
    - **Relocatable Oracles (CRITICAL)**: Tests must remain passing if the project is copied elsewhere.
      - Never hardcode absolute filesystem paths, current working directory (`pwd`), or binary path invocations (`argv[0]`) into exact-match patterns.
      - If CLI output prints `argv[0]`, usage banners with binary paths, or file paths, use `"is_regex": true` with path wildcards (e.g. `{{"pattern": "(?s)^Usage: \\\\S+ \\\\[options\\\\].*$", "is_regex": true}}`).

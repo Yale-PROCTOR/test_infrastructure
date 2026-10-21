@@ -45,6 +45,7 @@ def _build_boundaries(
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
   - All other external directories are strictly forbidden and blocked by sandbox policies.
+  - Do NOT inspect, read, or execute tools against parent directories outside this workspace. All harness contracts and testing patterns are fully self-contained in this workspace and .scripts/.
 - **AUTONOMY**: You are running non-interactively. DO NOT ask questions, DO NOT request confirmation. Directly implement all changes by writing the files before finishing your turn.
 """
 
@@ -95,13 +96,17 @@ def _build_instructions(kind: str) -> str:
    Before authoring test vectors, inspect the project's purpose (`Cargo.toml`, `src/`, `--help`):
    - **Stream / Data Transformation Tools** (e.g. text filters, data encoders, line processors):
      - Standard output is the public user contract.
-     - Using `"_auto_complete": true` to capture expected output patterns is recommended.
+     - Using `"_auto_complete": true` to capture expected output patterns is recommended (Pattern 1 in `.scripts/TESTING_PATTERNS.md`).
+   - **Stateful CLI & Filesystem Tools** (e.g. version control, archivers, database tools):
+     - Commands mutate or inspect filesystem state (e.g. creating repositories, staging files, commits).
+     - Tests must run in isolated directories to prevent dirtying the project tree.
+     - Follow Pattern 2 in `.scripts/TESTING_PATTERNS.md` to use `setup` scripts with `$DEFAULT_RUN_DIR` and `${WORKING_DIR_FILE}`.
    - **Code Generators, Compilers, Assemblers & Transpilers**:
      - Emitted low-level code (assembly, bytecode, machine binary) is an **intermediate artifact**, NOT an exact output text contract.
      - **CRITICAL**: **DO NOT** use `"_auto_complete": true` to capture raw generated code to `stdout` (`-o -`). Snapshotting raw generated code creates brittle tests that overfit to internal register allocations, stack frame offsets, and instruction selection.
-     - **MANDATORY**: Follow the patterns in `.scripts/TESTING_PATTERNS.md` (direct compilation to files with `rc: 0`, diagnostic error tests with `rc: 1`, and multi-file `setup` scripts).
+     - Follow Pattern 3 in `.scripts/TESTING_PATTERNS.md` (direct compilation to files with `rc: 0`, diagnostic error tests with `rc: 1`, and multi-file `setup` scripts).
 
-2. **Recommended Workflow: Draft & Automatic Output Completion (Preferred)** (For Stream / Data Transformation Tools):
+2. **Recommended Workflow: Draft & Automatic Output Completion (Preferred)**:
    - **Fastest path**: You do NOT need to guess exact stdout or exit codes! You do NOT need to manually probe outputs with custom bash scripts!
    - Draft parameterized test vectors in `test_vectors/` (e.g. `1.json`, `2.json`, ...) providing only the inputs:
      ```json
@@ -113,7 +118,7 @@ def _build_instructions(kind: str) -> str:
      ```
    - Running `.scripts/run_tests.sh` automatically executes the candidate binary, records the ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
    - The harness automatically sanitizes workspace directory paths in captured outputs into portable forms.
-   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized draft vectors in bulk into `test_vectors/` in a single tool call, then run `.scripts/run_tests.sh` to seal them.
+   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized draft vectors in bulk with `"_auto_complete": true` into `test_vectors/` in a single tool call, then run `.scripts/run_tests.sh` to seal them.
 
 3. **Vector Structure & Assertions**:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).
@@ -121,6 +126,7 @@ def _build_instructions(kind: str) -> str:
    - `rc`: Expected exit status code (integer, default `0`).
    - `stdout`: Expected stdout assertion. NOTE: `"pattern"` defaults to an **exact string match** across the entire output. If you want substring matching or regular expressions, you MUST set `"is_regex": true` (e.g. `{"pattern": ".*expected substring.*", "is_regex": true}`).
    - `stderr`: (Optional) Expected stderr assertion (same exact-vs-regex rules as stdout).
+   - **JSON Escaping Rule (CRITICAL)**: In JSON strings, all backslashes MUST be escaped. When writing regular expressions, always double-escape backslashes (e.g. use `"\\\\s+"`, `"\\\\d+"`, `"\\\\b"`, `"\\\\S+"` instead of `"\\s+"`). Single backslashes like `"\\s"` are invalid JSON syntax and will cause test loading to fail.
 
 4. **Relocatable Oracles (CRITICAL) & Review**:
    - Tests must pass when the project is moved or copied to another directory.

@@ -34,6 +34,8 @@ path = "src/main.rs"
     assert "cargo:rustc-cfg" in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
     assert "Coverage Reporting Prerequisite" in prompt
+    assert "JSON Escaping Rule (CRITICAL)" in prompt
+    assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
 
 
 def test_build_rstest_prompt_lib_with_compiler_errors(tmp_path: Path) -> None:
@@ -71,6 +73,8 @@ path = "src/lib.rs"
     assert "RELOCATABILITY" in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
     assert "Coverage Reporting Prerequisite" in prompt
+    assert "JSON Escaping Rule (CRITICAL)" in prompt
+    assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
 
 
 def test_build_rstest_prompt_low_coverage(tmp_path: Path) -> None:

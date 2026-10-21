@@ -94,6 +94,8 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
     assert "Coverage Reporting Prerequisite" in prompt
+    assert "JSON Escaping Rule (CRITICAL)" in prompt
+    assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
 
 
 def test_binary_prompt_includes_project_classification_rubric(tmp_path: Path) -> None:
@@ -109,6 +111,7 @@ def test_binary_prompt_includes_project_classification_rubric(tmp_path: Path) ->
 
     assert "Project Classification & Testing Guardrails" in prompt
     assert "Stream / Data Transformation" in prompt
+    assert "Stateful CLI & Filesystem Tools" in prompt
     assert "Code Generators, Compilers, Assemblers & Transpilers" in prompt
 
 
