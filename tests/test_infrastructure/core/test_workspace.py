@@ -98,6 +98,68 @@ def test_git_checkpoint_and_revert(tmp_path: Path) -> None:
     assert not file2.exists()
 
 
+def test_checkpoint_with_nested_uncommitted_git_repo(tmp_path: Path) -> None:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "file1.txt").write_text("root file\n", encoding="utf-8")
+
+    # Nested git repo with no commits checked out
+    sub = proj / "myrepo"
+    sub.mkdir()
+    (sub / ".git").mkdir()
+    (sub / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    # Creating a checkpoint must not fail with git submodule error
+    commit = WorkspaceManager.create_checkpoint(proj, "checkpoint with nested repo")
+    assert len(commit) == 40
+    # Empty nested directory after .git cleanup should be removed
+    assert not sub.exists()
+
+
+def test_checkpoint_with_nested_git_repo_with_files(tmp_path: Path) -> None:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "file1.txt").write_text("root file\n", encoding="utf-8")
+
+    # Nested directory containing both a file and a .git directory
+    fixtures = proj / "fixtures" / "repo"
+    fixtures.mkdir(parents=True)
+    (fixtures / "data.txt").write_text("fixture data\n", encoding="utf-8")
+    (fixtures / ".git").mkdir()
+    (fixtures / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    commit = WorkspaceManager.create_checkpoint(proj, "checkpoint with fixture repo")
+    assert len(commit) == 40
+    # Data file remains and is committed as a normal file
+    assert (fixtures / "data.txt").exists()
+    assert not (fixtures / ".git").exists()
+
+
+def test_revert_to_checkpoint_cleans_nested_git_repos(tmp_path: Path) -> None:
+    import subprocess
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "file1.txt").write_text("v1\n", encoding="utf-8")
+    WorkspaceManager.create_checkpoint(proj, "v1")
+
+    # Create untracked nested git repo (using real git init)
+    nested = proj / "nested_repo"
+    nested.mkdir()
+    subprocess.run(
+        ["git", "init", "-b", "main"],
+        cwd=nested,
+        check=True,
+        capture_output=True,
+    )
+    (nested / "untracked.txt").write_text("should be cleaned\n", encoding="utf-8")
+    assert nested.exists()
+
+    # Revert must clean the untracked nested repo (requires git clean -ffd)
+    WorkspaceManager.revert_to_checkpoint(proj, "HEAD")
+    assert not nested.exists()
+
+
 def test_redirect_streams(tmp_path: Path) -> None:
     import subprocess
     import sys

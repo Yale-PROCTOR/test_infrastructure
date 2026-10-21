@@ -69,6 +69,30 @@ class WorkspaceError(RuntimeError):
 class WorkspaceManager:
     """Manages workspace staging and git transactional checkpoints/reverts."""
 
+    @classmethod
+    def _sanitize_nested_git_repos(cls, project_dir: Path) -> None:
+        """Removes any nested `.git` directories or files inside the project tree.
+
+        Git aborts with a fatal error on `git add -A` when encountering an
+        uncommitted nested repository ('does not have a commit checked out')
+        or creates broken embedded submodule links. Nested `.git` folders are
+        never valid in a Rust crate tree and are either ephemeral test outputs
+        or transient fixtures.
+        """
+        root_git = (project_dir / ".git").resolve()
+        for p in list(project_dir.rglob(".git")):
+            if p.resolve() == root_git:
+                continue
+            logger.info("Purging nested .git artifact at %s", p)
+            if p.is_dir():
+                shutil.rmtree(p)
+            else:
+                p.unlink(missing_ok=True)
+            parent = p.parent
+            if parent != project_dir and parent.exists() and not any(parent.iterdir()):
+                with suppress(OSError):
+                    parent.rmdir()
+
     @staticmethod
     def _drop_borrowed_gitdir(project_dir: Path) -> None:
         """Remove a `.git` file that points at a repository living elsewhere."""
@@ -131,6 +155,7 @@ class WorkspaceManager:
             dirs_exist_ok=True,
         )
         cls._drop_borrowed_gitdir(target)
+        cls._sanitize_nested_git_repos(target)
         try:
             from test_infrastructure.core.skeleton import SkeletonExtractor
 
@@ -190,6 +215,7 @@ class WorkspaceManager:
         """Initializes git repository if not already initialized."""
         project_dir = project_dir.resolve()
         cls._drop_borrowed_gitdir(project_dir)
+        cls._sanitize_nested_git_repos(project_dir)
         git_dir = project_dir / ".git"
 
         if not git_dir.exists():
@@ -225,6 +251,7 @@ class WorkspaceManager:
         project_dir = project_dir.resolve()
         cls.init_git(project_dir)
 
+        cls._sanitize_nested_git_repos(project_dir)
         cls._run_git_cmd(project_dir, ["add", "-A"])
         # Check if there are changes to commit
         status_res = cls._run_git_cmd(project_dir, ["status", "--porcelain"])
@@ -251,7 +278,8 @@ class WorkspaceManager:
         project_dir = project_dir.resolve()
         logger.debug("Reverting workspace %s to %s", project_dir, commit_ish)
         cls._run_git_cmd(project_dir, ["reset", "--hard", commit_ish])
-        cls._run_git_cmd(project_dir, ["clean", "-fd"])
+        cls._run_git_cmd(project_dir, ["clean", "-ffd"])
+        cls._sanitize_nested_git_repos(project_dir)
 
     @classmethod
     def get_diff(cls, project_dir: Path, base_commit: str = "HEAD~1") -> str:
