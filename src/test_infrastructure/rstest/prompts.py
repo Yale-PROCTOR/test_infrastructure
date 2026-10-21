@@ -53,7 +53,9 @@ def _build_boundaries(
 - Project Kind: `{kind}`
 {coverage_line}
 - **READ-ONLY SOURCE**: Source code in `src/` and `Cargo.toml` is strictly read-only. Do NOT modify any files in `src/` or edit `Cargo.toml`.
-- **WRITE SCOPE**: You are ONLY permitted to create and edit files inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, or test helper files).
+- **WRITE SCOPE**:
+  - You are permitted to create and edit files inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, or test helper files).
+  - **Build & Linker Configuration**: If the crate fails to compile because items were configured out (`note: found an item that was configured out`) or requires native libraries, you may edit or create `build.rs` to select required feature cfgs (`println!("cargo:rustc-cfg=feature=\\"...\\"");`) or link native dependencies (`println!("cargo:rustc-link-lib=...");`).
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
   - All other external directories are strictly forbidden and blocked by sandbox policies.

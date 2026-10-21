@@ -30,6 +30,8 @@ path = "src/main.rs"
     assert "No tests found" in prompt
     assert "Relocatable Oracles (CRITICAL)" in prompt
     assert "is_regex" in prompt
+    assert "Build & Linker Configuration" in prompt
+    assert "cargo:rustc-cfg" in prompt
 
 
 def test_build_rstest_prompt_lib_with_compiler_errors(tmp_path: Path) -> None:

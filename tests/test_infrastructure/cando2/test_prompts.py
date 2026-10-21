@@ -52,6 +52,8 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
         "Recommended Workflow: Draft Vectors with Automatic Output Completion" in prompt
     )
     assert "Relocatable Oracles" in prompt
+    assert "Build & Linker Configuration" in prompt
+    assert "cargo:rustc-cfg" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
