@@ -35,6 +35,9 @@ _OPENCODE_SANDBOX_CONFIG = """{
     },
     "ruff": {
       "disabled": true
+    },
+    "ty": {
+      "disabled": true
     }
   },
   "permission": {

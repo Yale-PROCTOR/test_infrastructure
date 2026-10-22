@@ -41,6 +41,7 @@ def test_ensure_opencode_config(tmp_path: Path) -> None:
     assert '"pyright"' in content
     assert '"pylsp"' in content
     assert '"ruff"' in content
+    assert '"ty"' in content
 
 
 def test_opencode_trajectory_parser() -> None:
