@@ -990,3 +990,124 @@ def test_runner_setup_script_failure_captured_in_report(
     assert tc.name == "failing_setup/cando_vector"
     assert "Setup script failed" in str(tc.diff)
     assert "Fatal fixture initialization error" in str(tc.diff)
+
+
+def test_runner_run_tests_hierarchical_empty_report(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    vec_dir = tmp_path / "test_vectors" / "test_empty_rep"
+    vec_dir.mkdir(parents=True)
+    (vec_dir / "cando_vector.json").write_text(
+        '{"argv": ["-a"], "rc": 0}', encoding="utf-8"
+    )
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    def mock_run_cmd(cmd, *args, **kwargs):
+        if "-v" in cmd:
+            report_idx = cmd.index("--output") + 1
+            rep_path = Path(cmd[report_idx])
+            # Create an empty report file
+            rep_path.write_text("", encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cmd)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.failures == 1
+    assert len(res.incorrect_testcases) == 1
+    assert "Empty report produced" in str(res.incorrect_testcases[0].diff)
+
+
+def test_runner_run_tests_hierarchical_malformed_report(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+    vec_dir = tmp_path / "test_vectors" / "test_bad_rep"
+    vec_dir.mkdir(parents=True)
+    (vec_dir / "cando_vector.json").write_text(
+        '{"argv": ["-a"], "rc": 0}', encoding="utf-8"
+    )
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_binrunner = tmp_path / "fake_binrunner"
+    fake_binrunner.touch()
+    monkeypatch.setattr(
+        runner, "build_binrunner", lambda *args, **kwargs: fake_binrunner
+    )
+
+    def mock_run_cmd(cmd, *args, **kwargs):
+        if "-v" in cmd:
+            report_idx = cmd.index("--output") + 1
+            rep_path = Path(cmd[report_idx])
+            # Create a malformed report file
+            rep_path.write_text("{not valid json", encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cmd)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.failures == 1
+    assert len(res.incorrect_testcases) == 1
+    assert "Could not parse report" in str(res.incorrect_testcases[0].diff)
+
+
+def test_runner_run_tests_flat_empty_report(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text("{}", encoding="utf-8")
+
+    runner_dir = tmp_path / "runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *args, **kwargs: fake_exe)
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        report_idx = cmd.index("--output") + 1
+        rep_path = Path(cmd[report_idx])
+        rep_path.write_text("", encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+    assert res.tests == 1
+    assert res.errors == 1
+    assert len(res.incorrect_testcases) == 1
+    assert "empty report file" in str(res.incorrect_testcases[0].message)

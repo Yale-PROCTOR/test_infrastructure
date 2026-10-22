@@ -666,9 +666,31 @@ class Cando2Runner:
                             timeout_s=per_vector_timeout + 15,
                         )
                         if report_path.exists():
-                            v_rep = json.loads(report_path.read_text(encoding="utf-8"))
-                            report.update(v_rep)
-                            report_path.unlink()
+                            try:
+                                report_text = report_path.read_text(
+                                    encoding="utf-8"
+                                ).strip()
+                                if report_text:
+                                    v_rep = json.loads(report_text)
+                                    report.update(v_rep)
+                                else:
+                                    report[str(rel_v)] = {
+                                        "result": "Panic",
+                                        "diff": f"Empty report produced for {rel_v}",
+                                    }
+                            except Exception as e:
+                                logger.warning(
+                                    "Could not parse cando2 report for %s: %s",
+                                    rel_v,
+                                    e,
+                                )
+                                report[str(rel_v)] = {
+                                    "result": "Panic",
+                                    "diff": f"Could not parse report for {rel_v}: {e}",
+                                }
+                            finally:
+                                if report_path.exists():
+                                    report_path.unlink()
                         else:
                             report[str(rel_v)] = {
                                 "result": "Panic",
@@ -726,7 +748,11 @@ class Cando2Runner:
                     return self._create_all_error(test_vectors, msg)
 
                 try:
-                    report_text = report_path.read_text(encoding="utf-8")
+                    report_text = report_path.read_text(encoding="utf-8").strip()
+                    if not report_text:
+                        return self._create_all_error(
+                            test_vectors, "cando2 produced an empty report file"
+                        )
                     report = json.loads(report_text)
                 except Exception as e:
                     return self._create_all_error(
