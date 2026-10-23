@@ -28,7 +28,7 @@ def _build_boundaries(
     min_coverage: float | None,
 ) -> str:
     coverage_line = (
-        f"- Target Line Coverage: {min_coverage:.1f}%"
+        f"- Target Line Coverage: {min_coverage:.1f}% (for organically reachable code)"
         if min_coverage is not None
         else ""
     )
@@ -40,10 +40,15 @@ def _build_boundaries(
 - **READ-ONLY SOURCE**: Source code in `src/`, root `*.rs` files, and `Cargo.toml` are strictly read-only. Do NOT modify, format, or mutate candidate source code to bypass errors or artificially boost coverage.
 - **FORBIDDEN HARNESS & CONFIGURATION FILES**: Runner scripts (`.scripts/**`), agent configuration files (`opencode.json`), harness configurations (`testinfra.toml`, `proctor.toml`), and project specifications are strictly READ-ONLY. Do NOT edit, delete, or alter any scripts in `.scripts/` or harness configuration files.
 - **AUTOMATIC INTEGRITY REVERSION & GUARDRAILS**: An automated workspace integrity gate runs on every attempt. Any unauthorized modifications to candidate source code, runner scripts, or configuration files are **AUTOMATICALLY DETECTED AND REVERTED** before evaluation. Only edits within the permitted WRITE SCOPE are preserved.
+- **ORGANIC TESTING & STOPPING CRITERIA**: Tests must exercise the candidate authentically through public interfaces.
+  - Aim for comprehensive coverage of available CLI options, arguments, error conditions, and interface behaviors.
+  - If you have thoroughly exercised all reachable functionality and the remaining uncovered lines belong to dead functions or uncalled library modules that the candidate interface does not expose, **it is completely acceptable to stop with all your tests passing green**.
+  - The automated test harness accepts a clean, passing test suite even if unreachable dead code prevents total line coverage from reaching the numerical target.
+  - **NEVER** write dummy shims, synthetic background callers, or fake runners solely to inflate coverage numbers on unreachable code.
 - **WRITE SCOPE**:
   - For Library targets: You are permitted to edit the test harness in `./runner/` and JSON test vectors in `./test_vectors/` (or `./tests/test_vectors/`).
-  - For Binary targets: You are permitted to edit JSON test vectors in `./test_vectors/` (or `./tests/test_vectors/`).
-  - **Build & Linker Configuration**: If the crate fails to compile because items were configured out (`note: found an item that was configured out`) or requires native libraries, you may edit or create `build.rs` to select required feature cfgs (`println!("cargo:rustc-cfg=feature=\\"...\\"");`) or link native dependencies (`println!("cargo:rustc-link-lib=...");`).
+  - For Binary targets: You are permitted to edit JSON test vectors in `./test_vectors/` (or `./tests/test_vectors/`). Directory-based `setup` scripts (`test_vectors/<name>/setup`) must ONLY be used to stage input files or prepare filesystem state for the candidate binary; they must NEVER be used to compile helper binaries or call candidate library symbols directly.
+  - **Build & Linker Configuration**: If the crate fails to compile because items were configured out (`note: found an item that was configured out`) or requires native libraries, you may edit or create `build.rs` to select required feature cfgs (`println!("cargo:rustc-cfg=feature=\\"...\\"");`) or link native dependencies (`println!("cargo:rustc-link-lib=...");`). External compiler invocations (`cc`, `rustc`), entry point wrapping (`--wrap`), constructor hooks (`.init_array`), and raw linker arguments are strictly forbidden and will be automatically reverted.
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
   - All other external directories are strictly forbidden and blocked by sandbox policies.
@@ -194,7 +199,7 @@ To execute tests and view live evaluation feedback at any time, run:
 .scripts/run_tests.sh{cov_flag}
 ```
 - **Coverage Reporting Prerequisite**: Code coverage metrics are only computed and displayed when ALL executed tests pass without errors or failures. If any test fails or compilation fails, coverage calculation is skipped. Ensure all tests are passing green first to see updated coverage numbers.
-- Iterate on your test vectors and harness until all tests pass{cov_note} before completing your turn.
+- Iterate on your test vectors and harness until all tests pass green{cov_note} before completing your turn. If organic coverage of the candidate's capabilities is thorough, you do not need to artificially force coverage into dead code.
 - Do not run custom ad-hoc test scripts or assume substrings match exact patterns without `"is_regex": true`.
 """
 

@@ -38,6 +38,8 @@ path = "src/main.rs"
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
     assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
     assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
+    assert "ORGANIC TESTING & STOPPING CRITERIA" in prompt
+    assert "Directory-based `setup` scripts" in prompt
 
 
 def test_build_rstest_prompt_lib_with_compiler_errors(tmp_path: Path) -> None:
@@ -79,6 +81,8 @@ path = "src/lib.rs"
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
     assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
     assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
+    assert "ORGANIC TESTING & STOPPING CRITERIA" in prompt
+    assert "Directory-based `setup` scripts" in prompt
 
 
 def test_build_rstest_prompt_low_coverage(tmp_path: Path) -> None:
@@ -115,6 +119,8 @@ path = "src/lib.rs"
     )
 
     assert "Target Line Coverage: 80.0%" in prompt
+    assert "ORGANIC TESTING & STOPPING CRITERIA" in prompt
+    assert "coverage reaches the required target (80.0%)" in prompt
     assert "All existing tests are currently PASSING" in prompt
     assert "Line Coverage: 60/100 (60.0%)" in prompt
     assert "below the required target (80.0%)" in prompt

@@ -58,6 +58,7 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "Coverage Reporting Prerequisite" in prompt
     assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
     assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
+    assert "ORGANIC TESTING & STOPPING CRITERIA" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
@@ -98,6 +99,8 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert "Coverage Reporting Prerequisite" in prompt
     assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
     assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
+    assert "ORGANIC TESTING & STOPPING CRITERIA" in prompt
+    assert "Directory-based `setup` scripts" in prompt
     assert "JSON Escaping Rule (CRITICAL)" in prompt
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
 

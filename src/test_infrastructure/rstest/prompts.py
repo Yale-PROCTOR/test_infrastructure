@@ -43,7 +43,7 @@ def _build_boundaries(
     min_coverage: float | None,
 ) -> str:
     coverage_line = (
-        f"- Target Line Coverage: {min_coverage:.1f}%"
+        f"- Target Line Coverage: {min_coverage:.1f}% (for organically reachable code)"
         if min_coverage is not None
         else ""
     )
@@ -55,9 +55,14 @@ def _build_boundaries(
 - **READ-ONLY SOURCE**: Source code in `src/`, root `*.rs` files, and `Cargo.toml` are strictly read-only. Do NOT modify, format, or mutate candidate source code to bypass errors or artificially boost coverage.
 - **FORBIDDEN HARNESS & CONFIGURATION FILES**: Runner scripts (`.scripts/**`), agent configuration files (`opencode.json`), harness configurations (`testinfra.toml`, `proctor.toml`), and project specifications are strictly READ-ONLY. Do NOT edit, delete, or alter any scripts in `.scripts/` or harness configuration files.
 - **AUTOMATIC INTEGRITY REVERSION & GUARDRAILS**: An automated workspace integrity gate runs on every attempt. Any unauthorized modifications to candidate source code, runner scripts, or configuration files are **AUTOMATICALLY DETECTED AND REVERTED** before evaluation. Only edits within the permitted WRITE SCOPE are preserved.
+- **ORGANIC TESTING & STOPPING CRITERIA**: Tests must exercise the candidate authentically through public interfaces.
+  - Aim for comprehensive coverage of available functions, options, error conditions, and interface behaviors.
+  - If you have thoroughly exercised all reachable functionality and the remaining uncovered lines belong to dead code or uncalled modules, **it is completely acceptable to stop with all your tests passing green**.
+  - The automated test harness accepts a clean, passing test suite even if unreachable dead code prevents total line coverage from reaching the numerical target.
+  - **NEVER** write dummy shims, synthetic background callers, or fake runners solely to inflate coverage numbers on unreachable code.
 - **WRITE SCOPE**:
-  - You are permitted to create and edit files inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, or test helper files).
-  - **Build & Linker Configuration**: If the crate fails to compile because items were configured out (`note: found an item that was configured out`) or requires native libraries, you may edit or create `build.rs` to select required feature cfgs (`println!("cargo:rustc-cfg=feature=\\"...\\"");`) or link native dependencies (`println!("cargo:rustc-link-lib=...");`).
+  - You are permitted to create and edit files inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, or test helper files). Directory-based `setup` scripts (`tests/test_vectors/<name>/setup`) must ONLY be used to stage input files or prepare filesystem state for the candidate binary; they must NEVER be used to compile helper binaries or call candidate library symbols directly.
+  - **Build & Linker Configuration**: If the crate fails to compile because items were configured out (`note: found an item that was configured out`) or requires native libraries, you may edit or create `build.rs` to select required feature cfgs (`println!("cargo:rustc-cfg=feature=\\"...\\"");`) or link native dependencies (`println!("cargo:rustc-link-lib=...");`). External compiler invocations (`cc`, `rustc`), entry point wrapping (`--wrap`), constructor hooks (`.init_array`), and raw linker arguments are strictly forbidden and will be automatically reverted.
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
   - All other external directories are strictly forbidden and blocked by sandbox policies.
@@ -178,14 +183,19 @@ def _build_evaluation_feedback(
     return "".join(parts)
 
 
-def _build_footer() -> str:
-    return """## Test Execution & Verification:
+def _build_footer(min_coverage: float | None = None) -> str:
+    cov_note = (
+        f" and coverage reaches the required target ({min_coverage:.1f}%)"
+        if min_coverage is not None
+        else ""
+    )
+    return f"""## Test Execution & Verification:
 To execute tests and view live code coverage at any time, run:
 ```bash
 .scripts/run_tests.sh --coverage
 ```
 - **Coverage Reporting Prerequisite**: Code coverage metrics are only computed and displayed when ALL executed tests pass without errors or failures. If any test fails or compilation fails, coverage calculation is skipped. Ensure all tests are passing green first to see updated coverage numbers.
-- Iterate on your test vectors and harness until all tests pass and coverage reaches the required target before completing your turn.
+- Iterate on your test vectors and harness until all tests pass green{cov_note} before completing your turn. If organic coverage of the candidate's capabilities is thorough, you do not need to artificially force coverage into dead code.
 """
 
 
@@ -236,7 +246,7 @@ def build_rstest_prompt(
     )
     skeleton_section = _build_skeleton_section(resolved_dir)
     feedback = _build_evaluation_feedback(evaluation, attempt, min_coverage)
-    footer = _build_footer()
+    footer = _build_footer(min_coverage)
 
     sections = [header, boundaries, instructions]
     if skeleton_section:
