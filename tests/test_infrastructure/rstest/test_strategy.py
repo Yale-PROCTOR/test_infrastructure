@@ -125,10 +125,14 @@ def test_rstest_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
     (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
     checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
 
-    # Permitted: editing tests/int_tests.rs and tests/test_vectors/1.json
+    # Permitted: tests/int_tests.rs, tests/test_vectors, and safe build.rs
     (tmp_path / "tests" / "test_vectors").mkdir(parents=True)
     (tmp_path / "tests" / "int_tests.rs").write_text("fn test() {}\n", encoding="utf-8")
     (tmp_path / "tests" / "test_vectors" / "1.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "build.rs").write_text(
+        'fn main() { println!("cargo:rustc-cfg=feature=\\"foo\\""); }\n',
+        encoding="utf-8",
+    )
     assert strat.validate_workspace_integrity(tmp_path, checkpoint) == []
 
     # Forbidden: editing src/lib.rs
@@ -156,3 +160,11 @@ def test_rstest_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
     )
     forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
     assert ".scripts/run_tests.sh" in forbidden
+
+    # Forbidden: unsafe build.rs with process command
+    (tmp_path / "build.rs").write_text(
+        'fn main() { std::process::Command::new("cc").status(); }\n',
+        encoding="utf-8",
+    )
+    forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
+    assert "build.rs" in forbidden

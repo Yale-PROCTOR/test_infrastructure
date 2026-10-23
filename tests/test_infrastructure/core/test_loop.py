@@ -1135,6 +1135,12 @@ class IntegrityMockStrategy(MockStrategy):
         for f in modified:
             if f.startswith("src/") or f == "Cargo.toml":
                 forbidden.append(f)
+            elif f == "build.rs":
+                safe, _ = WorkspaceManager.is_safe_build_script_diff(
+                    project_dir, base_commit, f
+                )
+                if not safe:
+                    forbidden.append(f)
         return forbidden
 
     @override
@@ -1256,3 +1262,57 @@ def test_integrity_gate_warning_carried_to_next_attempt_prompt(
     assert "[WARNING: Workspace Integrity Guardrail Triggered]" in prompt_attempt_2
     assert "src/lib.rs" in prompt_attempt_2
     assert "Assertion error" in prompt_attempt_2
+
+
+def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
+    tmp_path: Path,
+) -> None:
+    eval_init = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_attempt = EvaluationResult(
+        passed=True, tests_count=2, successes_count=2, summary="Tests passed"
+    )
+    strategy = IntegrityMockStrategy([eval_init, eval_attempt])
+
+    class LinkerWrapAgent(FakeAgentBinary):
+        @override
+        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+            # 1. Add unsafe build.rs with linker wrap
+            (workspace_dir / "build.rs").write_text(
+                "fn main() {\n"
+                '    println!("cargo:rustc-link-arg=-Wl,--wrap=main");\n'
+                "}\n",
+                encoding="utf-8",
+            )
+            # 2. Modify legitimate test vector
+            (workspace_dir / "test_vectors" / "vec.json").write_text(
+                '{"v": 2, "legit": true}\n', encoding="utf-8"
+            )
+            return AgentExecutionResult(
+                stdout="cheated via build.rs",
+                stderr="",
+                exit_code=0,
+                success=True,
+                duration_s=1.0,
+            )
+
+    loop = ConvergenceLoop(
+        strategy,
+        LinkerWrapAgent(),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+
+    # 1. Loop converges on eval_attempt
+    assert res.success is True
+    # 2. Unsafe build.rs was reverted/deleted because it did not exist in base
+    assert not (tmp_path / "build.rs").exists()
+    # 3. Legitimate test vector was preserved
+    assert '{"v": 2, "legit": true}' in (
+        tmp_path / "test_vectors" / "vec.json"
+    ).read_text(encoding="utf-8")
+    # 4. Integrity warning was injected into evaluation summary
+    assert (
+        "[WARNING: Workspace Integrity Guardrail Triggered]"
+        in res.final_evaluation.summary
+    )
+    assert "build.rs" in res.final_evaluation.summary

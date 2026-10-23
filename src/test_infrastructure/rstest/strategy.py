@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any, Literal, override
 
@@ -9,6 +10,8 @@ from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.rstest.preparer import ProjectPreparer
 from test_infrastructure.rstest.prompts import build_rstest_prompt
 from test_infrastructure.rstest.runner import TestRunner
+
+logger = logging.getLogger(__name__)
 
 
 class RstestStrategy(TestGenStrategy):
@@ -229,6 +232,20 @@ class RstestStrategy(TestGenStrategy):
                 and posix_path != "build.rs"
             ):
                 forbidden_edits.append(posix_path)
+                continue
+
+            # 6. Candidate root build.rs: must only contain safe cargo directives
+            if posix_path == "build.rs":
+                safe, reason = WorkspaceManager.is_safe_build_script_diff(
+                    project_dir, base_commit, posix_path
+                )
+                if not safe:
+                    logger.warning(
+                        "Workspace integrity check flagged %s: %s",
+                        posix_path,
+                        reason,
+                    )
+                    forbidden_edits.append(posix_path)
                 continue
 
         return sorted(forbidden_edits)

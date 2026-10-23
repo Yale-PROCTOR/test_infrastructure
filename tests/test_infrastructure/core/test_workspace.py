@@ -311,3 +311,170 @@ def test_revert_files(tmp_path: Path) -> None:
     assert not (tmp_path / "src_cheat.rs").exists()
     assert not (nested_dir / "bad.rs").exists()
     assert not nested_dir.exists()
+
+
+def test_is_safe_build_script_diff(tmp_path: Path) -> None:
+    WorkspaceManager.init_git(tmp_path)
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+    checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
+
+    # 1. Non-existent build.rs is safe
+    safe, _ = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is True
+
+    # 2. Newly added safe build.rs
+    safe_script = (
+        "fn main() {\n"
+        '    println!("cargo:rustc-cfg=feature=\\"foo\\"");\n'
+        '    println!("cargo:rustc-link-lib=crypto");\n'
+        '    println!("cargo:rerun-if-changed=build.rs");\n'
+        "}\n"
+    )
+    (tmp_path / "build.rs").write_text(safe_script, encoding="utf-8")
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is True
+    assert msg == ""
+
+    # 3. Unsafe addition: linker wrap
+    (tmp_path / "build.rs").write_text(
+        safe_script + 'println!("cargo:rustc-link-arg=-Wl,--wrap=main");\n',
+        encoding="utf-8",
+    )
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+    assert "wrap" in msg.lower() or "linker" in msg.lower()
+
+    # 4. Unsafe addition: .init_array hook
+    (tmp_path / "build.rs").write_text(
+        safe_script + '#[link_section = ".init_array"]\nstatic X: fn() = init;\n',
+        encoding="utf-8",
+    )
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+    assert ".init_array" in msg
+
+    # 5. Unsafe addition: Command::new
+    (tmp_path / "build.rs").write_text(
+        safe_script + 'std::process::Command::new("cc").status();\n',
+        encoding="utf-8",
+    )
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+    assert "Command::new" in msg or "Subprocess" in msg
+
+
+def test_is_safe_build_script_diff_preserves_preexisting(tmp_path: Path) -> None:
+    WorkspaceManager.init_git(tmp_path)
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+    # Pre-existing build.rs from upstream contains a linker flag
+    (tmp_path / "build.rs").write_text(
+        'fn main() {\n    println!("cargo:rustc-link-arg=-lcrypto");\n}\n',
+        encoding="utf-8",
+    )
+    checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
+
+    # Agent adds safe feature flag to pre-existing build.rs
+    (tmp_path / "build.rs").write_text(
+        "fn main() {\n"
+        '    println!("cargo:rustc-link-arg=-lcrypto");\n'
+        '    println!("cargo:rustc-cfg=feature=\\"USE_COMPRESSION\\"");\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is True
+    assert msg == ""
+
+    # But if agent adds an unsafe wrap to pre-existing build.rs:
+    (tmp_path / "build.rs").write_text(
+        "fn main() {\n"
+        '    println!("cargo:rustc-link-arg=-lcrypto");\n'
+        '    println!("cargo:rustc-link-arg=-Wl,--wrap=main");\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+    assert "wrap" in msg.lower() or "linker" in msg.lower()
+
+
+def test_is_safe_build_script_diff_edge_cases(tmp_path: Path) -> None:
+    WorkspaceManager.init_git(tmp_path)
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+    checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
+
+    # 1. Comments containing forbidden words must NOT trigger false positives
+    script_with_comments = (
+        "fn main() {\n"
+        '    // println!("cargo:rustc-link-arg=-Wl,--wrap=main");\n'
+        '    /* Command::new("cc"); */\n'
+        '    println!("cargo:rustc-cfg=feature=\\"foo\\""); // comment here\n'
+        "}\n"
+    )
+    (tmp_path / "build.rs").write_text(script_with_comments, encoding="utf-8")
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is True
+    assert msg == ""
+
+    # 2. Block comment followed by forbidden code on the same line MUST trigger
+    (tmp_path / "build.rs").write_text(
+        'fn main() { /* benign comment */ std::process::Command::new("cc"); }\n',
+        encoding="utf-8",
+    )
+    safe, _ = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+
+    # 3. cdylib-link-arg and link-arg variants MUST trigger
+    (tmp_path / "build.rs").write_text(
+        'fn main() { println!("cargo:rustc-cdylib-link-arg=-s"); }\n',
+        encoding="utf-8",
+    )
+    safe, _ = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+
+    # 4. cc::Build MUST trigger
+    (tmp_path / "build.rs").write_text(
+        'fn main() { cc::Build::new().file("stub.c").compile("stub"); }\n',
+        encoding="utf-8",
+    )
+    safe, _ = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+
+    # 5. libc::system MUST trigger
+    (tmp_path / "build.rs").write_text(
+        'fn main() { unsafe { libc::system(b"ls\\0".as_ptr() as *const i8); } }\n',
+        encoding="utf-8",
+    )
+    safe, _ = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+
+    # 6. Source path injection (#[path = ...]) MUST trigger
+    (tmp_path / "build.rs").write_text(
+        '#[path = "src/lib.rs"]\nmod cheat;\nfn main() {}\n',
+        encoding="utf-8",
+    )
+    safe, _ = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+
+    # 7. include! MUST trigger
+    (tmp_path / "build.rs").write_text(
+        'fn main() { include!("src/lib.rs"); }\n',
+        encoding="utf-8",
+    )
+    safe, _ = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is False
+
+    # 8. Declarative link-search, rustc-flags, rustc-env, warning must all be SAFE
+    declarative_script = (
+        "fn main() {\n"
+        '    println!("cargo:rustc-link-search=native=/usr/local/lib");\n'
+        '    println!("cargo:rustc-link-lib=static=foo");\n'
+        '    println!("cargo:rustc-flags=-l dylib=crypto");\n'
+        '    println!("cargo:rustc-env=MY_FEATURE=1");\n'
+        '    println!("cargo:warning=configured with foo");\n'
+        "}\n"
+    )
+    (tmp_path / "build.rs").write_text(declarative_script, encoding="utf-8")
+    safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
+    assert safe is True
+    assert msg == ""

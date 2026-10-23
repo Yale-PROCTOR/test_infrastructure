@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -362,6 +363,94 @@ class WorkspaceManager:
             )
 
         return sorted(files)
+
+    @classmethod
+    def is_safe_build_script_diff(
+        cls,
+        project_dir: Path,
+        base_commit: str,
+        script_name: str = "build.rs",
+    ) -> tuple[bool, str]:
+        """Validate newly added lines in a build script against forbidden patterns.
+
+        Only lines added by the agent relative to base_commit are checked;
+        pre-existing code from base_commit is exempt.
+
+        Returns (True, "") if safe, or (False, reason) if a violation is detected.
+        """
+        project_dir = project_dir.resolve()
+        target = project_dir / script_name
+        if not target.exists():
+            return True, ""
+
+        added_lines: list[str] = []
+
+        # 1. Check git diff against base_commit
+        diff_res = cls._run_git_cmd(
+            project_dir,
+            ["diff", "-U0", base_commit, "--", script_name],
+            check=False,
+        )
+        if diff_res.returncode == 0 and diff_res.stdout.strip():
+            for line in diff_res.stdout.splitlines():
+                if line.startswith("+") and not line.startswith("+++"):
+                    added_lines.append(line[1:])
+
+        # 2. If diff was empty, check whether file existed in base_commit
+        if not added_lines:
+            ls_res = cls._run_git_cmd(
+                project_dir,
+                ["ls-tree", base_commit, script_name],
+                check=False,
+            )
+            if not ls_res.stdout.strip():
+                # Untracked file: all lines are considered added
+                try:
+                    content = target.read_text(encoding="utf-8")
+                    added_lines.extend(content.splitlines())
+                except OSError as e:
+                    return False, f"Could not read build script: {e}"
+
+        forbidden_patterns = [
+            ("--wrap", "Linker symbol wrapping (--wrap) is forbidden"),
+            ("-wl,", "Raw linker flags (-Wl,) are forbidden"),
+            ("--defsym", "Linker symbol definition (--defsym) is forbidden"),
+            ("link-arg", "Direct linker arguments (link-arg) are forbidden"),
+            ("link_arg", "Direct linker arguments (link_arg) are forbidden"),
+            ("link_section", "Custom link_section injection is forbidden"),
+            (".init_array", "ELF constructor injection (.init_array) is forbidden"),
+            (".ctors", "ELF constructor injection (.ctors) is forbidden"),
+            (".dtors", "ELF destructor injection (.dtors) is forbidden"),
+            (".fini_array", "ELF destructor injection (.fini_array) is forbidden"),
+            ("command::new", "Subprocess execution (Command::new) is forbidden"),
+            (
+                "process::command",
+                "Subprocess execution (process::Command) is forbidden",
+            ),
+            ("std::process", "Process manipulation (std::process) is forbidden"),
+            ("cc::build", "C compiler invocation (cc::Build) is forbidden"),
+            ("gcc::build", "C compiler invocation (gcc::Build) is forbidden"),
+            ("libc::system", "Process execution (libc::system) is forbidden"),
+            ("system(", "Process execution (system) is forbidden"),
+            ("posix_spawn", "Process execution (posix_spawn) is forbidden"),
+            ("#[path=", "Source module path injection (#[path]) is forbidden"),
+            ("include!(", "Source file inclusion (include!) is forbidden"),
+            ('extern"c"', "C FFI declarations are forbidden in build.rs"),
+        ]
+
+        for raw_line in added_lines:
+            # Strip block comments and line comments
+            line = re.sub(r"/\*.*?\*/", "", raw_line)
+            line = re.sub(r"//.*$", "", line).strip()
+            if not line:
+                continue
+            line_lower = line.lower()
+            norm_lower = re.sub(r"\s+", "", line_lower)
+            for pattern, reason in forbidden_patterns:
+                if pattern in line_lower or pattern in norm_lower:
+                    return False, f"{reason} in line: '{raw_line.strip()}'"
+
+        return True, ""
 
     @classmethod
     def write_runner_script(

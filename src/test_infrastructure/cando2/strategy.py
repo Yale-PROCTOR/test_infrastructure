@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import Any, Literal, override
@@ -16,6 +17,8 @@ from test_infrastructure.cando2.runner import Cando2Runner
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.protocols import TestGenStrategy
+
+logger = logging.getLogger(__name__)
 
 
 def is_meaningful_test_vector(data: dict[str, Any]) -> bool:
@@ -395,6 +398,20 @@ class Cando2Strategy(TestGenStrategy):
                 and posix_path != "build.rs"
             ):
                 forbidden_edits.append(posix_path)
+                continue
+
+            # 6. Candidate root build.rs: must only contain safe cargo directives
+            if posix_path == "build.rs":
+                safe, reason = WorkspaceManager.is_safe_build_script_diff(
+                    project_dir, base_commit, posix_path
+                )
+                if not safe:
+                    logger.warning(
+                        "Workspace integrity check flagged %s: %s",
+                        posix_path,
+                        reason,
+                    )
+                    forbidden_edits.append(posix_path)
                 continue
 
         return sorted(forbidden_edits)

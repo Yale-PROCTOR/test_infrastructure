@@ -445,3 +445,11 @@ def test_cando2_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
     )
     forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
     assert ".scripts/run_tests.sh" in forbidden
+
+    # Forbidden change 6: unsafe build.rs with linker wrap
+    (tmp_path / "build.rs").write_text(
+        'fn main() { println!("cargo:rustc-link-arg=-Wl,--wrap=main"); }\n',
+        encoding="utf-8",
+    )
+    forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
+    assert "build.rs" in forbidden
