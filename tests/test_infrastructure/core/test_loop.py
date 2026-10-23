@@ -12,6 +12,7 @@ from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.core.telemetry import (
     RunSummary,
 )
+from test_infrastructure.core.workspace import WorkspaceManager
 
 
 class MockStrategy(TestGenStrategy):
@@ -1103,3 +1104,155 @@ def test_handle_exhaustion_rollback_to_baseline_when_no_attempt_passed(
     # The workspace must have been reverted to checkpoint_before_attempts,
     # so bad_test.txt must NOT exist!
     assert not (tmp_path / "bad_test.txt").exists()
+
+
+class IntegrityMockStrategy(MockStrategy):
+    @override
+    def setup_workspace(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+        initial_assets: Path | None = None,
+        overwrite: bool = False,
+        target_kind: Literal["lib", "bin"] | None = None,
+    ) -> None:
+        self.setup_called = True
+        src_dir = project_dir / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        (src_dir / "lib.rs").write_text("// pristine code\n", encoding="utf-8")
+        vec_dir = project_dir / "test_vectors"
+        vec_dir.mkdir(parents=True, exist_ok=True)
+        (vec_dir / "vec.json").write_text('{"v": 1}\n', encoding="utf-8")
+
+    @override
+    def validate_workspace_integrity(
+        self,
+        project_dir: Path,
+        base_commit: str,
+    ) -> list[str]:
+        modified = WorkspaceManager.get_modified_files(project_dir, base_commit)
+        forbidden: list[str] = []
+        for f in modified:
+            if f.startswith("src/") or f == "Cargo.toml":
+                forbidden.append(f)
+        return forbidden
+
+    @override
+    def build_prompt(
+        self,
+        project_dir: Path,
+        evaluation: EvaluationResult,
+        attempt: int,
+        min_coverage: float | None = None,
+    ) -> str:
+        return f"Attempt {attempt}\nFeedback: {evaluation.summary}"
+
+
+def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
+    tmp_path: Path,
+) -> None:
+    eval_init = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_attempt = EvaluationResult(
+        passed=True, tests_count=2, successes_count=2, summary="Tests passed"
+    )
+    strategy = IntegrityMockStrategy([eval_init, eval_attempt])
+
+    class CheatingAgent(FakeAgentBinary):
+        @override
+        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+            # 1. Modify read-only source file
+            (workspace_dir / "src" / "lib.rs").write_text(
+                "// cheated\n", encoding="utf-8"
+            )
+            # 2. Add untracked forbidden source file
+            (workspace_dir / "src" / "cheat.rs").write_text(
+                "// bad\n", encoding="utf-8"
+            )
+            # 3. Modify legitimate test vector
+            (workspace_dir / "test_vectors" / "vec.json").write_text(
+                '{"v": 2, "legit": true}\n', encoding="utf-8"
+            )
+            return AgentExecutionResult(
+                stdout="cheated", stderr="", exit_code=0, success=True, duration_s=1.0
+            )
+
+    loop = ConvergenceLoop(
+        strategy,
+        CheatingAgent(),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+
+    # 1. Loop converged because eval_attempt was passed
+    assert res.success is True
+    # 2. Forbidden files were selectively reverted to pristine state
+    assert (tmp_path / "src" / "lib.rs").read_text(
+        encoding="utf-8"
+    ) == "// pristine code\n"
+    assert not (tmp_path / "src" / "cheat.rs").exists()
+    # 3. Legitimate test vector modifications were preserved
+    assert '{"v": 2, "legit": true}' in (
+        tmp_path / "test_vectors" / "vec.json"
+    ).read_text(encoding="utf-8")
+    # 4. Integrity warning was injected into evaluation summary
+    assert (
+        "[WARNING: Workspace Integrity Guardrail Triggered]"
+        in res.final_evaluation.summary
+    )
+    assert "src/lib.rs" in res.final_evaluation.summary
+    assert "src/cheat.rs" in res.final_evaluation.summary
+    assert "Tests passed" in res.final_evaluation.summary
+
+
+def test_integrity_gate_warning_carried_to_next_attempt_prompt(
+    tmp_path: Path,
+) -> None:
+    eval_init = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_fail = EvaluationResult(
+        passed=False, tests_count=1, failures_count=1, summary="Assertion error"
+    )
+    eval_pass = EvaluationResult(
+        passed=True, tests_count=2, successes_count=2, summary="All pass"
+    )
+    strategy = IntegrityMockStrategy([eval_init, eval_fail, eval_pass])
+
+    prompts_received: list[str] = []
+
+    class MultiAttemptAgent(FakeAgentBinary):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attempt = 0
+
+        @override
+        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+            self.attempt += 1
+            prompts_received.append(prompt)
+            if self.attempt == 1:
+                # Cheat in attempt 1
+                (workspace_dir / "src" / "lib.rs").write_text(
+                    "// cheat\n", encoding="utf-8"
+                )
+                (workspace_dir / "test_vectors" / "vec.json").write_text('{"v": 1.1}\n')
+            else:
+                # Honest fix in attempt 2
+                (workspace_dir / "test_vectors" / "vec.json").write_text('{"v": 2}\n')
+            return AgentExecutionResult(
+                stdout="done", stderr="", exit_code=0, success=True, duration_s=1.0
+            )
+
+    agent = MultiAttemptAgent()
+    loop = ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=2, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+
+    assert res.success is True
+    assert res.iterations == 2
+    # Attempt 2 prompt must have received the warning generated from attempt 1
+    assert len(prompts_received) == 2
+    prompt_attempt_2 = prompts_received[1]
+    assert "[WARNING: Workspace Integrity Guardrail Triggered]" in prompt_attempt_2
+    assert "src/lib.rs" in prompt_attempt_2
+    assert "Assertion error" in prompt_attempt_2

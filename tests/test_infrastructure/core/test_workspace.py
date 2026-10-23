@@ -280,3 +280,34 @@ def test_get_modified_files(tmp_path: Path) -> None:
     modified_after_commit = WorkspaceManager.get_modified_files(tmp_path, checkpoint)
     assert "committed.rs" in modified_after_commit
     assert "initial.rs" in modified_after_commit
+
+
+def test_revert_files(tmp_path: Path) -> None:
+    WorkspaceManager.init_git(tmp_path)
+    (tmp_path / "main.rs").write_text("fn original() {}\n", encoding="utf-8")
+    (tmp_path / "vec.json").write_text('{"initial": true}\n', encoding="utf-8")
+    checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
+
+    # 1. Edit tracked main.rs (and stage it) and vec.json (uncommitted)
+    (tmp_path / "main.rs").write_text("fn cheated() {}\n", encoding="utf-8")
+    WorkspaceManager._run_git_cmd(tmp_path, ["add", "main.rs"])
+    (tmp_path / "vec.json").write_text('{"new_vector": true}\n', encoding="utf-8")
+    # 2. Add untracked forbidden files (one flat, one nested)
+    (tmp_path / "src_cheat.rs").write_text("fn cheat() {}\n", encoding="utf-8")
+    nested_dir = tmp_path / "src" / "nested"
+    nested_dir.mkdir(parents=True)
+    (nested_dir / "bad.rs").write_text("fn bad() {}\n", encoding="utf-8")
+
+    # Selectively revert only the forbidden files
+    WorkspaceManager.revert_files(
+        tmp_path, checkpoint, ["main.rs", "src_cheat.rs", "src/nested/bad.rs"]
+    )
+
+    # main.rs must be restored to original in working tree and index
+    assert (tmp_path / "main.rs").read_text(encoding="utf-8") == "fn original() {}\n"
+    # vec.json must be preserved with agent modifications
+    assert '{"new_vector": true}' in (tmp_path / "vec.json").read_text(encoding="utf-8")
+    # src_cheat.rs and nested bad.rs must be deleted, and empty directory removed
+    assert not (tmp_path / "src_cheat.rs").exists()
+    assert not (nested_dir / "bad.rs").exists()
+    assert not nested_dir.exists()

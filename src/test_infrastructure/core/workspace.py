@@ -288,6 +288,38 @@ class WorkspaceManager:
         cls._sanitize_nested_git_repos(project_dir)
 
     @classmethod
+    def revert_files(
+        cls, project_dir: Path, base_commit: str, files: list[str]
+    ) -> None:
+        """Revert specific files to base_commit and remove forbidden files."""
+        project_dir = project_dir.resolve()
+        for f in files:
+            posix_path = Path(f).as_posix()
+            res = cls._run_git_cmd(
+                project_dir,
+                ["checkout", base_commit, "--", posix_path],
+                check=False,
+            )
+            if res.returncode != 0:
+                # File did not exist in base_commit. Remove from working tree and index.
+                target = project_dir / posix_path
+                if target.is_dir():
+                    shutil.rmtree(target, ignore_errors=True)
+                elif target.is_file() or target.is_symlink():
+                    target.unlink(missing_ok=True)
+                cls._run_git_cmd(
+                    project_dir, ["rm", "-f", "--cached", posix_path], check=False
+                )
+                # Clean up empty parent directories up to project_dir
+                parent = target.parent
+                while parent != project_dir and parent.exists():
+                    try:
+                        parent.rmdir()
+                        parent = parent.parent
+                    except OSError:
+                        break
+
+    @classmethod
     def get_diff(cls, project_dir: Path, base_commit: str = "HEAD~1") -> str:
         """Returns the diff against base_commit or HEAD."""
         project_dir = project_dir.resolve()

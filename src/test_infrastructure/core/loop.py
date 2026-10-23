@@ -351,6 +351,47 @@ class ConvergenceLoop:
                 agent_result.error_message,
             )
 
+        # Integrity Gate: detect and selectively revert edits to read-only code/configs
+        integrity_warning: str | None = None
+        try:
+            forbidden_files = self.strategy.validate_workspace_integrity(
+                workspace_dir, checkpoint_before_attempts
+            )
+            if forbidden_files:
+                file_list = ", ".join(forbidden_files)
+                logger.warning(
+                    "Agent modified forbidden read-only files on attempt %d: %s. "
+                    "Selectively reverting forbidden files to preserve candidate "
+                    "codebase integrity.",
+                    attempt,
+                    file_list,
+                )
+                WorkspaceManager.revert_files(
+                    workspace_dir, checkpoint_before_attempts, forbidden_files
+                )
+                bullet_files = "\n".join(f"- {f}" for f in forbidden_files)
+                integrity_warning = (
+                    "[WARNING: Workspace Integrity Guardrail Triggered]\n"
+                    "The following candidate source code or configuration files were "
+                    "modified during your attempt and have been AUTOMATICALLY REVERTED "
+                    "to their original state:\n"
+                    f"{bullet_files}\n\n"
+                    "All candidate Rust source code (src/**, root *.rs, Cargo.toml), "
+                    "runner scripts (.scripts/**), and harness/agent configuration "
+                    "files (opencode.json, testinfra.toml, etc.) are strictly "
+                    "READ-ONLY.\nTest generation must be achieved exclusively by "
+                    "creating/updating test vectors and harness files, NEVER by "
+                    "mutating candidate source code or bypassing harness "
+                    "configurations."
+                )
+        except Exception as e:
+            logger.warning(
+                "Failed to validate workspace integrity on attempt %d: %s",
+                attempt,
+                e,
+                exc_info=True,
+            )
+
         if self.config.complete_vectors:
             logger.info("Attempting automatic test vector output completion...")
             try:
@@ -424,6 +465,17 @@ class ConvergenceLoop:
                         new_eval = pruned_eval
                 except Exception as e:
                     logger.warning("Re-evaluation after pruning failed: %s", e)
+
+        if integrity_warning:
+            new_eval = new_eval.model_copy(
+                update={
+                    "summary": (
+                        f"{integrity_warning}\n\n{new_eval.summary}"
+                        if new_eval.summary
+                        else integrity_warning
+                    )
+                }
+            )
 
         diff_text = WorkspaceManager.get_diff(workspace_dir, checkpoint_before_attempts)
 
