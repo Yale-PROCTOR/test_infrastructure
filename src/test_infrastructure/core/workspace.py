@@ -295,6 +295,43 @@ class WorkspaceManager:
         return res.stdout
 
     @classmethod
+    def get_modified_files(
+        cls, project_dir: Path, base_commit: str = "HEAD"
+    ) -> list[str]:
+        """Returns relative file paths modified or added since base_commit."""
+        project_dir = project_dir.resolve()
+        files: set[str] = set()
+
+        # 1. Changes between base_commit and current HEAD (committed by agent if any)
+        res_committed = cls._run_git_cmd(
+            project_dir, ["diff", "--name-only", base_commit, "HEAD"], check=False
+        )
+        if res_committed.stdout.strip():
+            files.update(
+                f.strip() for f in res_committed.stdout.splitlines() if f.strip()
+            )
+
+        # 2. Uncommitted changes in working tree relative to base_commit
+        res_working = cls._run_git_cmd(
+            project_dir, ["diff", "--name-only", base_commit], check=False
+        )
+        if res_working.stdout.strip():
+            files.update(
+                f.strip() for f in res_working.stdout.splitlines() if f.strip()
+            )
+
+        # 3. Untracked files
+        res_untracked = cls._run_git_cmd(
+            project_dir, ["ls-files", "--others", "--exclude-standard"], check=False
+        )
+        if res_untracked.stdout.strip():
+            files.update(
+                f.strip() for f in res_untracked.stdout.splitlines() if f.strip()
+            )
+
+        return sorted(files)
+
+    @classmethod
     def write_runner_script(
         cls,
         project_dir: Path,

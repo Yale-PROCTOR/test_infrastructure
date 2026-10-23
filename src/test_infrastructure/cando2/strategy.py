@@ -342,3 +342,59 @@ class Cando2Strategy(TestGenStrategy):
                     pruned_count += 1
 
         return pruned_count
+
+    @override
+    def validate_workspace_integrity(
+        self,
+        project_dir: Path,
+        base_commit: str,
+    ) -> list[str]:
+        from test_infrastructure.core.workspace import WorkspaceManager
+
+        modified_files = WorkspaceManager.get_modified_files(project_dir, base_commit)
+        forbidden_edits: list[str] = []
+
+        forbidden_configs = {
+            "opencode.json",
+            "testinfra.toml",
+            "proctor.toml",
+            "SKELETON.json",
+            "SKELETON.md",
+        }
+
+        for f in modified_files:
+            posix_path = Path(f).as_posix()
+
+            # 1. Harness & agent configuration files
+            if (
+                posix_path in forbidden_configs
+                or Path(posix_path).name in forbidden_configs
+            ):
+                forbidden_edits.append(posix_path)
+                continue
+
+            # 2. Harness runner scripts in .scripts/
+            if posix_path == ".scripts" or posix_path.startswith(".scripts/"):
+                forbidden_edits.append(posix_path)
+                continue
+
+            # 3. Candidate Cargo manifest
+            if posix_path == "Cargo.toml":
+                forbidden_edits.append(posix_path)
+                continue
+
+            # 4. Candidate source files in src/
+            if posix_path == "src" or posix_path.startswith("src/"):
+                forbidden_edits.append(posix_path)
+                continue
+
+            # 5. Any Rust source files outside runner/ or build.rs
+            if (
+                posix_path.endswith(".rs")
+                and not posix_path.startswith("runner/")
+                and posix_path != "build.rs"
+            ):
+                forbidden_edits.append(posix_path)
+                continue
+
+        return sorted(forbidden_edits)

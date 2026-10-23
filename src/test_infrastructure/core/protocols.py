@@ -93,3 +93,15 @@ class TestGenStrategy(abc.ABC):
         Returns the number of pruned testcases.
         """
         return 0
+
+    def validate_workspace_integrity(
+        self,
+        project_dir: Path,
+        base_commit: str,
+    ) -> list[str]:
+        """Validate workspace integrity by checking for unauthorized file modifications.
+
+        Returns a list of forbidden modified file paths, or an empty list if all
+        modifications are within permitted write boundaries.
+        """
+        return []

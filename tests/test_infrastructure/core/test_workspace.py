@@ -257,3 +257,26 @@ def test_write_runner_script_read_only(tmp_path: Path) -> None:
     assert script_path2.is_file()
     assert (script_path2.stat().st_mode & 0o200) != 0  # User write bit present
     assert "--auto-complete" in script_path2.read_text(encoding="utf-8")
+
+
+def test_get_modified_files(tmp_path: Path) -> None:
+    WorkspaceManager.init_git(tmp_path)
+    (tmp_path / "initial.rs").write_text("fn initial() {}\n", encoding="utf-8")
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "test"\n', encoding="utf-8")
+    checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
+
+    # 1. Uncommitted edit
+    (tmp_path / "initial.rs").write_text("fn initial_modified() {}\n", encoding="utf-8")
+    # 2. Untracked file
+    (tmp_path / "untracked.py").write_text("print('hello')\n", encoding="utf-8")
+
+    modified = WorkspaceManager.get_modified_files(tmp_path, checkpoint)
+    assert "initial.rs" in modified
+    assert "untracked.py" in modified
+
+    # 3. Committed edit
+    (tmp_path / "committed.rs").write_text("fn committed() {}\n", encoding="utf-8")
+    WorkspaceManager.create_checkpoint(tmp_path, "attempt 1")
+    modified_after_commit = WorkspaceManager.get_modified_files(tmp_path, checkpoint)
+    assert "committed.rs" in modified_after_commit
+    assert "initial.rs" in modified_after_commit

@@ -383,3 +383,65 @@ def test_cando2_strategy_prune_failing_tests(tmp_path: Path) -> None:
     assert good_flat.exists()
     assert good_dir.exists()
     assert (good_dir / "cando_vector.json").exists()
+
+
+def test_cando2_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
+    from test_infrastructure.core.workspace import WorkspaceManager
+
+    strategy = Cando2Strategy()
+    WorkspaceManager.init_git(tmp_path)
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "test"\n', encoding="utf-8")
+    (tmp_path / "src_app_main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+    checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
+
+    # Permitted changes: editing vector, adding runner, build.rs, or helper scripts
+    (tmp_path / "test_vectors").mkdir()
+    (tmp_path / "test_vectors" / "1.json").write_text('{"argv": []}', encoding="utf-8")
+    (tmp_path / "build.rs").write_text("fn main() {}", encoding="utf-8")
+    (tmp_path / "runner" / "src").mkdir(parents=True)
+    (tmp_path / "runner" / "src" / "main.rs").write_text(
+        "fn main() {}", encoding="utf-8"
+    )
+    (tmp_path / "gen_vectors.py").write_text("print(1)", encoding="utf-8")
+
+    forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
+    assert forbidden == []
+
+    # Forbidden change 1: editing root .rs file (candidate code)
+    (tmp_path / "src_app_main.rs").write_text(
+        "fn main() { cheating(); }\n", encoding="utf-8"
+    )
+    assert strategy.validate_workspace_integrity(tmp_path, checkpoint) == [
+        "src_app_main.rs"
+    ]
+
+    # Forbidden change 2: editing src/lib.rs
+    (tmp_path / "src" / "lib.rs").write_text(
+        "pub fn foo() { cheat(); }\n", encoding="utf-8"
+    )
+    forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
+    assert "src/lib.rs" in forbidden
+    assert "src_app_main.rs" in forbidden
+
+    # Forbidden change 3: editing Cargo.toml
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "cheated"\n', encoding="utf-8"
+    )
+    forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
+    assert "Cargo.toml" in forbidden
+
+    # Forbidden change 4: tampering with opencode.json permissions
+    (tmp_path / "opencode.json").write_text('{"permission": "all"}', encoding="utf-8")
+    forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
+    assert "opencode.json" in forbidden
+
+    # Forbidden change 5: tampering with .scripts/run_tests.sh
+    (tmp_path / ".scripts").mkdir(exist_ok=True)
+    (tmp_path / ".scripts" / "run_tests.sh").write_text(
+        "#!/bin/sh\nexit 0\n", encoding="utf-8"
+    )
+    forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
+    assert ".scripts/run_tests.sh" in forbidden

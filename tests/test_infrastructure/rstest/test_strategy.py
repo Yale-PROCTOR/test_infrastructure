@@ -112,3 +112,47 @@ def test_rstest_strategy_prune_failing_tests(tmp_path: Path) -> None:
     assert pruned == 1
     assert not bad_vec.exists()
     assert good_vec.exists()
+
+
+def test_rstest_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
+    from test_infrastructure.core.workspace import WorkspaceManager
+
+    strat = RstestStrategy()
+    WorkspaceManager.init_git(tmp_path)
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "test"\n', encoding="utf-8")
+    (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
+    checkpoint = WorkspaceManager.create_checkpoint(tmp_path, "base")
+
+    # Permitted: editing tests/int_tests.rs and tests/test_vectors/1.json
+    (tmp_path / "tests" / "test_vectors").mkdir(parents=True)
+    (tmp_path / "tests" / "int_tests.rs").write_text("fn test() {}\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_vectors" / "1.json").write_text("{}", encoding="utf-8")
+    assert strat.validate_workspace_integrity(tmp_path, checkpoint) == []
+
+    # Forbidden: editing src/lib.rs
+    (tmp_path / "src" / "lib.rs").write_text(
+        "pub fn foo() { cheat(); }\n", encoding="utf-8"
+    )
+    assert strat.validate_workspace_integrity(tmp_path, checkpoint) == ["src/lib.rs"]
+
+    # Forbidden: editing Cargo.toml
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "cheat"\n', encoding="utf-8"
+    )
+    forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
+    assert "Cargo.toml" in forbidden
+
+    # Forbidden: editing opencode.json
+    (tmp_path / "opencode.json").write_text('{"cheat": true}', encoding="utf-8")
+    forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
+    assert "opencode.json" in forbidden
+
+    # Forbidden: editing .scripts/run_tests.sh
+    (tmp_path / ".scripts").mkdir(exist_ok=True)
+    (tmp_path / ".scripts" / "run_tests.sh").write_text(
+        "#!/bin/sh\nexit 0\n", encoding="utf-8"
+    )
+    forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
+    assert ".scripts/run_tests.sh" in forbidden
