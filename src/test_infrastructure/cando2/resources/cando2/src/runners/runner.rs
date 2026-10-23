@@ -159,21 +159,22 @@ impl<S: RunnableState<E> + PartialEq + Clone, E: Clone + Serialize + Debug> Test
 }
 
 /// Wrapper around diffy to format diffs.
-/// Creates a colored diff using expected and got rather
-/// than original and modified
+/// Creates a plain (uncolored) diff using expected and got rather
+/// than original and modified. The output is consumed by machines and
+/// LLMs, so it must not contain ANSI escape codes.
 pub fn get_diff(expected: &str, got: &str) -> String {
     let patch = DiffOptions::new()
         .set_original_filename("expected")
         .set_modified_filename("got")
         .create_patch(expected, got);
-    let f = PatchFormatter::new().with_color();
+    let f = PatchFormatter::new();
     format!("{}", f.fmt_patch(&patch))
 }
 
 /// Gets diff of `expected` vs `got`.
 ///
 /// Evaluates as regex if specified in `expected.is_regex`, and not if otherwise
-/// gets a colored diff (if any) from diffy
+/// gets a plain diff (if any) from diffy
 ///
 /// # Returns
 ///
@@ -586,5 +587,20 @@ pub fn parse_exit_status<S: RunnableState<E> + PartialEq + Clone, E: Clone + Ser
                 Ok(code)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::get_diff;
+
+    #[test]
+    fn get_diff_is_plain_text() {
+        let diff = get_diff("ok add\n", "OK add\n");
+        assert!(!diff.contains('\x1b'), "diff contains ANSI escapes: {diff:?}");
+        assert!(diff.contains("--- expected"), "{diff:?}");
+        assert!(diff.contains("+++ got"), "{diff:?}");
+        assert!(diff.contains("-ok add"), "{diff:?}");
+        assert!(diff.contains("+OK add"), "{diff:?}");
     }
 }
