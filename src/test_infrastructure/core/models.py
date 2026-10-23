@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+
+EvaluationStatus = Literal["ok", "failed", "build_failed", "harness_error", "no_tests"]
 
 
 class EvaluationResult(BaseModel):
@@ -14,6 +16,20 @@ class EvaluationResult(BaseModel):
     per-vector outcomes in `failures_count` / `errors_count` / `failing_testcases`.
     `errors_count` counts only vectors that ran and errored; it does NOT include
     harness-level failures, which leave the counts at 0.
+
+    `status` classifies why a run is (not) ok, and `passed == (status == "ok")`:
+
+    - `ok`: the suite passed.
+    - `build_failed`: the candidate project did not compile (`compiler_errors`).
+    - `harness_error`: the harness could not run (`execution_error` only), e.g. the
+      runner build failed, `test_vectors/` is missing or no report was produced.
+    - `failed`: vectors ran and some failed or errored.
+    - `no_tests`: nothing failed, but no vector ran (all counts are 0).
+
+    Count invariant: `tests_count == successes + failures + errors + skipped` holds
+    only when vectors actually ran. For `build_failed` and `harness_error`,
+    `tests_count` is the number of vectors that were meant to run and the other
+    counts are 0.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -31,6 +47,21 @@ class EvaluationResult(BaseModel):
     failing_testcases: list[dict[str, Any]] = Field(default_factory=list)
     coverage_percent: float | None = None
     coverage_summary: dict[str, Any] | None = None
+
+    @computed_field
+    @property
+    def status(self) -> EvaluationStatus:
+        if self.passed:
+            return "ok"
+        if self.compiler_errors:
+            return "build_failed"
+        if self.execution_error:
+            return "harness_error"
+        if self.failures_count > 0 or self.errors_count > 0:
+            return "failed"
+        if self.tests_count == 0:
+            return "no_tests"
+        return "failed"
 
 
 CommandKind = Literal["generate", "setup", "run", "teardown"]

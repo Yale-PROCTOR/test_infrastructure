@@ -453,3 +453,31 @@ def test_cando2_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
     )
     forbidden = strategy.validate_workspace_integrity(tmp_path, checkpoint)
     assert "build.rs" in forbidden
+
+
+def test_cando2_strategy_evaluate_status_by_situation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    strategy = Cando2Strategy()
+    cases = [
+        (Cando2RunResult(tests=2, successes=2), "ok"),
+        (Cando2RunResult(tests=2, successes=1, failures=1), "failed"),
+        (Cando2RunResult(tests=0), "no_tests"),
+        (
+            Cando2RunResult(
+                tests=2,
+                compiler_errors=["E0425"],
+                execution_error="cargo build failed",
+            ),
+            "build_failed",
+        ),
+        (
+            Cando2RunResult(tests=2, execution_error="runner produced no report"),
+            "harness_error",
+        ),
+    ]
+    for run_result, expected in cases:
+        monkeypatch.setattr(
+            strategy._runner, "run_tests", lambda *a, _r=run_result, **k: _r
+        )
+        assert strategy.evaluate(tmp_path, timeout_s=10.0).status == expected

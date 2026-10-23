@@ -168,3 +168,22 @@ def test_rstest_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
     )
     forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
     assert "build.rs" in forbidden
+
+
+def test_rstest_strategy_evaluate_status_by_situation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from test_infrastructure.rstest.models import TestRunResult
+
+    strat = RstestStrategy()
+    cases = [
+        (TestRunResult(tests=2, successes=2), "ok"),
+        (TestRunResult(tests=2, successes=1, failures=1), "failed"),
+        (TestRunResult(tests=0), "no_tests"),
+        (TestRunResult(tests=2, execution_error="runner died"), "harness_error"),
+    ]
+    for run_result, expected in cases:
+        monkeypatch.setattr(
+            strat._runner, "run_tests", lambda *a, _r=run_result, **k: _r
+        )
+        assert strat.evaluate(tmp_path, timeout_s=10.0).status == expected

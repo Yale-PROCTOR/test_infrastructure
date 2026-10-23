@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from test_infrastructure.core.models import (
     EvaluationResult,
@@ -116,3 +120,54 @@ def test_test_gen_run_result() -> None:
     )
     assert run_res.success is True
     assert run_res.strategy_name == "rstest"
+
+
+@pytest.mark.parametrize(
+    ("fields", "status"),
+    [
+        ({"passed": True, "tests_count": 2, "successes_count": 2}, "ok"),
+        ({"passed": False, "tests_count": 2, "failures_count": 1}, "failed"),
+        ({"passed": False, "tests_count": 2, "errors_count": 1}, "failed"),
+        (
+            {"passed": False, "tests_count": 3, "compiler_errors": ["E0425"]},
+            "build_failed",
+        ),
+        (
+            {
+                "passed": False,
+                "tests_count": 3,
+                "compiler_errors": ["E0425"],
+                "execution_error": "cargo build failed",
+            },
+            "build_failed",
+        ),
+        (
+            {"passed": False, "execution_error": "test_vectors/ missing"},
+            "harness_error",
+        ),
+        (
+            {"passed": False, "tests_count": 3, "execution_error": "no report"},
+            "harness_error",
+        ),
+        ({"passed": False}, "no_tests"),
+        ({"passed": False, "tests_count": 0, "summary": "nothing ran"}, "no_tests"),
+    ],
+)
+def test_evaluation_result_status(fields: dict[str, Any], status: str) -> None:
+    res = EvaluationResult(**fields)
+    assert res.status == status
+    assert res.passed == (res.status == "ok")
+
+
+def test_evaluation_result_status_is_serialized() -> None:
+    res = EvaluationResult(passed=False, execution_error="boom")
+    assert json.loads(res.model_dump_json())["status"] == "harness_error"
+    assert res.model_dump()["status"] == "harness_error"
+
+
+def test_evaluation_result_status_follows_model_copy() -> None:
+    """Status is derived, so loop-level `model_copy(update=...)` stays coherent."""
+    res = EvaluationResult(passed=True, tests_count=2, successes_count=2)
+    flipped = res.model_copy(update={"passed": False, "failures_count": 1})
+    assert res.status == "ok"
+    assert flipped.status == "failed"
