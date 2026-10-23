@@ -36,6 +36,8 @@ path = "src/main.rs"
     assert "Coverage Reporting Prerequisite" in prompt
     assert "JSON Escaping Rule (CRITICAL)" in prompt
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
+    assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
+    assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
 
 
 def test_build_rstest_prompt_lib_with_compiler_errors(tmp_path: Path) -> None:
@@ -75,6 +77,8 @@ path = "src/lib.rs"
     assert "Coverage Reporting Prerequisite" in prompt
     assert "JSON Escaping Rule (CRITICAL)" in prompt
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
+    assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
+    assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
 
 
 def test_build_rstest_prompt_low_coverage(tmp_path: Path) -> None:

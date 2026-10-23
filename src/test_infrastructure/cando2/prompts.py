@@ -37,7 +37,9 @@ def _build_boundaries(
 - Project Name: `{project_name}`
 - Project Kind: `{kind}`
 {coverage_line}
-- **READ-ONLY SOURCE**: Source code in `src/` and `Cargo.toml` is strictly read-only. Do NOT modify any files in `src/` or edit `Cargo.toml`.
+- **READ-ONLY SOURCE**: Source code in `src/`, root `*.rs` files, and `Cargo.toml` are strictly read-only. Do NOT modify, format, or mutate candidate source code to bypass errors or artificially boost coverage.
+- **FORBIDDEN HARNESS & CONFIGURATION FILES**: Runner scripts (`.scripts/**`), agent configuration files (`opencode.json`), harness configurations (`testinfra.toml`, `proctor.toml`), and project specifications are strictly READ-ONLY. Do NOT edit, delete, or alter any scripts in `.scripts/` or harness configuration files.
+- **AUTOMATIC INTEGRITY REVERSION & GUARDRAILS**: An automated workspace integrity gate runs on every attempt. Any unauthorized modifications to candidate source code, runner scripts, or configuration files are **AUTOMATICALLY DETECTED AND REVERTED** before evaluation. Only edits within the permitted WRITE SCOPE are preserved.
 - **WRITE SCOPE**:
   - For Library targets: You are permitted to edit the test harness in `./runner/` and JSON test vectors in `./test_vectors/` (or `./tests/test_vectors/`).
   - For Binary targets: You are permitted to edit JSON test vectors in `./test_vectors/` (or `./tests/test_vectors/`).

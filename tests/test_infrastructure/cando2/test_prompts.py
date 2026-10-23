@@ -56,6 +56,8 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "cargo:rustc-cfg" in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
     assert "Coverage Reporting Prerequisite" in prompt
+    assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
+    assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
 
 
 def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
@@ -94,6 +96,8 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
     assert "Coverage Reporting Prerequisite" in prompt
+    assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
+    assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
     assert "JSON Escaping Rule (CRITICAL)" in prompt
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
 
