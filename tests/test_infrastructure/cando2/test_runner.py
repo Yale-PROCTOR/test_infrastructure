@@ -1110,6 +1110,75 @@ def test_runner_run_tests_flat_empty_report(tmp_path: Path, monkeypatch) -> None
 
     res = runner.run_tests(tmp_path, timeout_s=10.0)
     assert res.tests == 1
-    assert res.errors == 1
+    assert res.errors == 0
+    assert "empty report file" in res.execution_error
     assert len(res.incorrect_testcases) == 1
-    assert "empty report file" in str(res.incorrect_testcases[0].message)
+    assert res.incorrect_testcases[0].message == "not run: see execution_error"
+
+
+def _make_lib_project(tmp_path: Path, vectors: int = 2) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    for i in range(1, vectors + 1):
+        (vectors_dir / f"{i}.json").write_text(
+            '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+        )
+    runner_dir = tmp_path / "runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+
+
+def test_build_failure_reports_diagnostics_once(tmp_path: Path, monkeypatch) -> None:
+    _make_lib_project(tmp_path)
+    runner = Cando2Runner()
+    raw_stderr = "Compiling demo\nerror[E0425]: cannot find value\n" * 20
+    monkeypatch.setattr(
+        runner,
+        "build_project",
+        lambda *a, **k: (False, ["error[E0425]: cannot find value"], raw_stderr),
+    )
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+
+    assert res.compiler_errors == ["error[E0425]: cannot find value"]
+    assert res.execution_error == "cargo build failed"
+    assert not res.ok
+
+
+def test_build_failure_without_diagnostics_keeps_raw_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _make_lib_project(tmp_path)
+    runner = Cando2Runner()
+    monkeypatch.setattr(
+        runner,
+        "build_project",
+        lambda *a, **k: (False, [], "Project compilation timed out after 10s"),
+    )
+
+    res = runner.run_tests(tmp_path, timeout_s=10.0)
+
+    assert res.compiler_errors == []
+    assert res.execution_error == "Project compilation timed out after 10s"
+
+
+def test_create_all_error_reports_message_once() -> None:
+    vectors = [Path("a.json"), Path("b.json"), Path("c.json")]
+    message = "cando2 lib runner failed before producing a report\n" + "x" * 500
+
+    res = Cando2Runner._create_all_error(vectors, message)
+
+    assert res.execution_error == message
+    assert res.tests == 3
+    assert res.errors == 0
+    assert [tc.name for tc in res.incorrect_testcases] == ["a", "b", "c"]
+    for tc in res.incorrect_testcases:
+        assert tc.message == "not run: see execution_error"
+    assert not res.ok

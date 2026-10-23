@@ -7,6 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EvaluationResult(BaseModel):
+    """Authoritative outcome of one evaluation of a test suite.
+
+    Each fact is reported in one place: rustc diagnostics in `compiler_errors`,
+    harness-level failures (build, missing report, ...) in `execution_error`, and
+    per-vector outcomes in `failures_count` / `errors_count` / `failing_testcases`.
+    `errors_count` counts only vectors that ran and errored; it does NOT include
+    harness-level failures, which leave the counts at 0.
+    """
+
     model_config = ConfigDict(frozen=True)
     __test__ = False
 

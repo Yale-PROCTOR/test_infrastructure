@@ -120,3 +120,23 @@ def test_verify_relocation_failure_and_feedback(tmp_path: Path) -> None:
     assert '"is_regex": true' in feedback
     # Verify cleanup
     assert not mock_strat.evaluate_calls[0].exists()
+
+
+def test_verify_relocation_fails_on_harness_error_without_error_count(
+    tmp_path: Path,
+) -> None:
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    (ws / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+    harness_failure = EvaluationResult(
+        passed=False, tests_count=1, execution_error="runner produced no report"
+    )
+    mock_strat = MockRelocationStrategy([harness_failure])
+
+    ok, res, feedback = RelocationVerifier.verify_relocation(
+        ws, mock_strat, timeout_s=30.0
+    )
+
+    assert ok is False
+    assert res.errors_count == 0
+    assert feedback is not None

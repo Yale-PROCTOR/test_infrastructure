@@ -433,10 +433,12 @@ class Cando2Runner:
                 cwd, target_dir, timeout_s, extra_env=cov_env
             )
             if not ok:
+                # rustc diagnostics live in `compiler_errors`; only fall back to the
+                # raw cargo output when there are none to carry the explanation.
                 return Cando2RunResult(
                     tests=len(test_vectors),
                     compiler_errors=comp_errs,
-                    execution_error=exec_err,
+                    execution_error="cargo build failed" if comp_errs else exec_err,
                 )
 
             if collect_coverage:
@@ -865,12 +867,18 @@ class Cando2Runner:
 
     @staticmethod
     def _create_all_error(test_vectors: list[Path], message: str) -> Cando2RunResult:
+        """Harness-level failure: no vector ran.
+
+        The message is reported once in `execution_error`. Per-vector entries only
+        reference it, and `errors` stays 0 because no vector produced an outcome.
+        """
         return Cando2RunResult(
             tests=len(test_vectors),
-            errors=len(test_vectors),
             execution_error=message,
             incorrect_testcases=[
-                Cando2TestCaseFailure(name=v.stem, message=message)
+                Cando2TestCaseFailure(
+                    name=v.stem, message="not run: see execution_error"
+                )
                 for v in test_vectors
             ],
         )

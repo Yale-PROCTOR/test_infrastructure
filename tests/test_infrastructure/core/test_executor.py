@@ -5,11 +5,13 @@ from unittest.mock import MagicMock
 
 from test_infrastructure.core.agents.fake import FakeAgentBinary
 from test_infrastructure.core.executor import (
+    build_evaluation_metrics,
     execute_command,
     execute_generate,
     execute_run,
     execute_setup,
     execute_teardown,
+    format_evaluation_error,
 )
 from test_infrastructure.core.models import (
     EvaluationResult,
@@ -158,3 +160,15 @@ def test_execute_command_dispatch(tmp_path: Path) -> None:
     res, ok = execute_command(cfg_teardown, tmp_path, strategy=mock_strat)
     assert res is None
     assert ok is True
+
+
+def test_harness_error_reported_without_error_count() -> None:
+    """A harness-level failure carries its message in execution_error only."""
+    harness_failure = EvaluationResult(
+        passed=False, tests_count=3, execution_error="runner produced no report"
+    )
+
+    assert format_evaluation_error(harness_failure) == "runner produced no report"
+    metrics = build_evaluation_metrics(harness_failure)
+    assert metrics["errors_count"] == 0
+    assert metrics["passed"] is False
