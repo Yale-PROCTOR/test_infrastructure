@@ -30,6 +30,11 @@ class EvaluationResult(BaseModel):
     only when vectors actually ran. For `build_failed` and `harness_error`,
     `tests_count` is the number of vectors that were meant to run and the other
     counts are 0.
+
+    `warnings` lists machine-readable advisories that do not change `passed` or
+    `status`, as `"<code>: <text>"` strings. Known codes:
+    `test_vector_quality_gate` (every test vector is an empty or unmodified
+    placeholder, so "all green" is vacuous).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -47,6 +52,7 @@ class EvaluationResult(BaseModel):
     failing_testcases: list[dict[str, Any]] = Field(default_factory=list)
     coverage_percent: float | None = None
     coverage_summary: dict[str, Any] | None = None
+    warnings: list[str] = Field(default_factory=list)
 
     @computed_field
     @property

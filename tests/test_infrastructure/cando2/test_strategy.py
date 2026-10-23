@@ -232,6 +232,35 @@ def test_cando2_strategy_evaluate_quality_warning(tmp_path: Path, monkeypatch) -
     eval_res = strategy.evaluate(tmp_path, timeout_s=10.0)
     assert "[WARNING: Test Vector Quality Gate Failed]" in eval_res.summary
     assert strategy.is_converged(eval_res) is False
+    assert eval_res.warnings == [
+        (
+            "test_vector_quality_gate: all test vectors are empty or unmodified "
+            "placeholders"
+        )
+    ]
+    # Structured signal does not change pass/fail on its own.
+    assert eval_res.passed is True
+
+
+def test_cando2_strategy_evaluate_meaningful_vectors_no_warning(
+    tmp_path: Path, monkeypatch
+) -> None:
+    vec_dir = tmp_path / "test_vectors"
+    vec_dir.mkdir()
+    (vec_dir / "1.json").write_text(
+        '{"lib_state_in": {"size": 4}, "lib_state_out": {"returns": 4}}',
+        encoding="utf-8",
+    )
+
+    strategy = Cando2Strategy()
+    mock_run_result = Cando2RunResult(tests=1, successes=1)
+    monkeypatch.setattr(
+        strategy._runner, "run_tests", lambda *args, **kwargs: mock_run_result
+    )
+
+    eval_res = strategy.evaluate(tmp_path, timeout_s=10.0)
+    assert eval_res.warnings == []
+    assert "Quality Gate" not in eval_res.summary
 
 
 def test_cando2_strategy_complete_test_vectors(tmp_path: Path, monkeypatch) -> None:

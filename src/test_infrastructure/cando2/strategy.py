@@ -196,7 +196,12 @@ class Cando2Strategy(TestGenStrategy):
         )
 
         summary = run_res.format_readable()
+        warnings: list[str] = []
         if not has_meaningful_test_vectors(project_dir):
+            warnings.append(
+                "test_vector_quality_gate: all test vectors are empty or unmodified "
+                "placeholders"
+            )
             summary += (
                 "\n\n[WARNING: Test Vector Quality Gate Failed]\n"
                 "All test vectors in test_vectors/ are empty or unmodified "
@@ -220,6 +225,7 @@ class Cando2Strategy(TestGenStrategy):
             failing_testcases=[tc.model_dump() for tc in run_res.incorrect_testcases],
             coverage_percent=run_res.coverage_percent,
             coverage_summary=run_res.coverage_summary,
+            warnings=warnings,
         )
 
     @override

@@ -171,3 +171,10 @@ def test_evaluation_result_status_follows_model_copy() -> None:
     flipped = res.model_copy(update={"passed": False, "failures_count": 1})
     assert res.status == "ok"
     assert flipped.status == "failed"
+
+
+def test_evaluation_result_warnings_default_to_empty() -> None:
+    res = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    assert res.warnings == []
+    dumped = json.loads(res.model_dump_json())
+    assert dumped["warnings"] == []
