@@ -783,12 +783,15 @@ class Cando2Runner:
                         with contextlib.suppress(Exception):
                             vec_data = json.loads(vec_path.read_text(encoding="utf-8"))
 
+                    # `_classify_outcome` already carries the diff as the message
+                    # for comparison failures; do not emit the same text twice.
+                    diff_str = str(diff_val) if diff_val else None
                     incorrect_testcases.append(
                         Cando2TestCaseFailure(
                             name=name,
                             outcome=result.get("result"),
                             message=msg,
-                            diff=str(diff_val) if diff_val else None,
+                            diff=None if diff_str == msg else diff_str,
                             test_vector_path=vec_path,
                             test_vector_data=vec_data,
                         )

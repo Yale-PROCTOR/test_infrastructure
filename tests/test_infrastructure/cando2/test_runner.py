@@ -147,7 +147,9 @@ def test_runner_run_tests_success(tmp_path: Path, monkeypatch) -> None:
     assert res.failures == 1
     assert len(res.incorrect_testcases) == 1
     assert res.incorrect_testcases[0].name == "2"
-    assert res.incorrect_testcases[0].diff == "mismatch"
+    # The diff is carried once, in `message`; `diff` is not duplicated.
+    assert res.incorrect_testcases[0].message == "mismatch"
+    assert res.incorrect_testcases[0].diff is None
     assert not (tmp_path / ".cando2_lib_report.json").exists()
 
 
