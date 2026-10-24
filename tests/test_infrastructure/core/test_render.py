@@ -145,3 +145,15 @@ def test_render_is_a_pure_function_of_the_fields() -> None:
     b = a.model_copy(update={"summary": "something else entirely"})
     assert render_evaluation(a) == render_evaluation(b)
     assert "something else entirely" not in render_evaluation(b)
+
+
+def test_max_failures_bounds_the_failing_testcase_list() -> None:
+    res = EvaluationResult(
+        failures_count=5,
+        failing_testcases=[{"name": f"v{i}", "message": "bad"} for i in range(5)],
+    )
+    text = render_evaluation(res, max_failures=2)
+    assert "- v1: bad" in text
+    assert "- v2: bad" not in text
+    assert "3 more" in text
+    assert "- v4: bad" in render_evaluation(res)

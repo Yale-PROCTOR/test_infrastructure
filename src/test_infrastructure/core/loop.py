@@ -192,7 +192,7 @@ class ConvergenceLoop:
         if self.strategy.is_converged(
             eval_result, min_coverage=self.config.min_coverage
         ):
-            reloc_ok, reloc_eval, reloc_feedback = RelocationVerifier.verify_relocation(
+            reloc_ok, reloc_eval, _ = RelocationVerifier.verify_relocation(
                 workspace_dir,
                 self.strategy,
                 timeout_s=self.config.timeout_s,
@@ -213,11 +213,6 @@ class ConvergenceLoop:
                 )
             logger.warning(
                 "Initial tests passed locally but failed relocatability verification."
-            )
-            eval_result = eval_result.model_copy(
-                update={
-                    "summary": f"{eval_result.summary}\n\n{reloc_feedback}",
-                }
             )
 
         last_checkpoint = checkpoint_before_attempts
@@ -357,7 +352,6 @@ class ConvergenceLoop:
             )
 
         # Integrity Gate: detect and selectively revert edits to read-only code/configs
-        integrity_warning: str | None = None
         reverted_files: list[str] = []
         try:
             forbidden_files = self.strategy.validate_workspace_integrity(
@@ -375,21 +369,6 @@ class ConvergenceLoop:
                 )
                 WorkspaceManager.revert_files(
                     workspace_dir, checkpoint_before_attempts, forbidden_files
-                )
-                bullet_files = "\n".join(f"- {f}" for f in forbidden_files)
-                integrity_warning = (
-                    "[WARNING: Workspace Integrity Guardrail Triggered]\n"
-                    "The following candidate source code or configuration files were "
-                    "modified during your attempt and have been AUTOMATICALLY REVERTED "
-                    "to their original state:\n"
-                    f"{bullet_files}\n\n"
-                    "All candidate Rust source code (src/**, root *.rs, Cargo.toml), "
-                    "runner scripts (.scripts/**), and harness/agent configuration "
-                    "files (opencode.json, testinfra.toml, etc.) are strictly "
-                    "READ-ONLY.\nTest generation must be achieved exclusively by "
-                    "creating/updating test vectors and harness files, NEVER by "
-                    "mutating candidate source code or bypassing harness "
-                    "configurations."
                 )
         except Exception as e:
             logger.warning(
@@ -472,14 +451,9 @@ class ConvergenceLoop:
                 except Exception as e:
                     logger.warning("Re-evaluation after pruning failed: %s", e)
 
-        if integrity_warning:
+        if reverted_files:
             new_eval = new_eval.model_copy(
                 update={
-                    "summary": (
-                        f"{integrity_warning}\n\n{new_eval.summary}"
-                        if new_eval.summary
-                        else integrity_warning
-                    ),
                     "warnings": [
                         *new_eval.warnings,
                         "workspace_integrity: reverted read-only files: "
@@ -512,7 +486,7 @@ class ConvergenceLoop:
             new_eval, min_coverage=self.config.min_coverage
         )
         if is_conv:
-            reloc_ok, reloc_eval, reloc_feedback = RelocationVerifier.verify_relocation(
+            reloc_ok, reloc_eval, _ = RelocationVerifier.verify_relocation(
                 workspace_dir,
                 self.strategy,
                 timeout_s=self.config.timeout_s,
@@ -527,11 +501,6 @@ class ConvergenceLoop:
                     attempt,
                 )
                 is_conv = False
-                new_eval = new_eval.model_copy(
-                    update={
-                        "summary": f"{new_eval.summary}\n\n{reloc_feedback}",
-                    }
-                )
 
         logger.info(
             "Attempt %d completed in %.1fs: %d/%d tests passed, "

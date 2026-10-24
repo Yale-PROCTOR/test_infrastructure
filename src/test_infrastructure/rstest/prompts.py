@@ -5,10 +5,12 @@ from importlib import resources
 from pathlib import Path
 
 from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.render import render_evaluation
 from test_infrastructure.core.skeleton import (
     DEFAULT_SKELETON_JSON,
     DEFAULT_SKELETON_MD,
 )
+from test_infrastructure.core.text import truncate_middle
 from test_infrastructure.rstest.preparer import (
     detect_project_kind,
     get_crate_name,
@@ -121,6 +123,10 @@ def _build_bin_instructions(crate_name: str) -> str:
 {schema_section}"""
 
 
+_MAX_LISTED_FAILURES = 8
+_MAX_FEEDBACK_CHARS = 12000
+
+
 def _build_evaluation_feedback(
     evaluation: EvaluationResult,
     attempt: int,
@@ -136,32 +142,11 @@ def _build_evaluation_feedback(
             f"> **Iterative Refinement**: Your changes from Attempt {attempt - 1} remain in place. Inspect the test failure feedback and compiler errors below to directly fix failing assertions, syntax errors, or uncovered branches.\n\n"
         )
 
-    if evaluation.compiler_errors:
-        errors_text = "\n".join(evaluation.compiler_errors)
-        parts.append(
-            f"### Compiler Errors:\n```text\n{errors_text}\n```\nPlease fix the compilation errors in `tests/int_tests.rs`.\n\n"
-        )
-
-    if evaluation.summary:
-        parts.append(
-            f"### Test Failure Feedback:\n```text\n{evaluation.summary}\n```\n\n"
-        )
-
-    if evaluation.coverage_summary:
-        lines_cov = evaluation.coverage_summary.get("lines", {})
-        funcs_cov = evaluation.coverage_summary.get("functions", {})
-        l_cov = lines_cov.get("covered", 0)
-        l_cnt = lines_cov.get("count", 0)
-        l_pct = lines_cov.get("percent", 0.0)
-        f_cov = funcs_cov.get("covered", 0)
-        f_cnt = funcs_cov.get("count", 0)
-        f_pct = funcs_cov.get("percent", 0.0)
-        parts.append(
-            f"### Code Coverage Status:\n- Line Coverage: {l_cov}/{l_cnt} ({l_pct:.1f}%)\n- Function Coverage: {f_cov}/{f_cnt} ({f_pct:.1f}%)\n\n"
-        )
-
-    if evaluation.execution_error:
-        parts.append(f"### Execution Error:\n{evaluation.execution_error}\n\n")
+    rendered = render_evaluation(evaluation, max_failures=_MAX_LISTED_FAILURES)
+    parts.append(
+        f"### Test Evaluation Feedback:\n```text\n"
+        f"{truncate_middle(rendered, _MAX_FEEDBACK_CHARS)}\n```\n\n"
+    )
 
     if evaluation.passed and evaluation.tests_count > 0:
         target_str = (

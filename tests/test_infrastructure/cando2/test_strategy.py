@@ -263,7 +263,6 @@ def test_cando2_strategy_evaluate_quality_warning(tmp_path: Path, monkeypatch) -
     )
 
     eval_res = strategy.evaluate(tmp_path, timeout_s=10.0)
-    assert "[WARNING: Test Vector Quality Gate Failed]" in eval_res.summary
     assert strategy.is_converged(eval_res) is False
     assert eval_res.warnings == [
         (

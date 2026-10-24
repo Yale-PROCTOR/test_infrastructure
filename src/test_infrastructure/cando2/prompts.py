@@ -5,10 +5,12 @@ from pathlib import Path
 
 from test_infrastructure.cando2.preparer import detect_project_kind
 from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.render import render_evaluation
 from test_infrastructure.core.skeleton import (
     DEFAULT_SKELETON_JSON,
     DEFAULT_SKELETON_MD,
 )
+from test_infrastructure.core.text import truncate_middle
 
 logger = logging.getLogger(__name__)
 
@@ -147,43 +149,23 @@ def _build_instructions(kind: str) -> str:
 """
 
 
+QUALITY_GATE_ADVICE: dict[str, str] = {
+    "test_vector_quality_gate": (
+        "Convergence requires at least one parameterized test vector with "
+        "non-empty input/output state. Do NOT write monolithic unit tests in "
+        "fn run(). Parameterize tests across test vectors."
+    ),
+}
+
+_MAX_LISTED_FAILURES = 8
+_MAX_FEEDBACK_CHARS = 12000
+
+
 def _build_evaluation_feedback(evaluation: EvaluationResult) -> str:
-    sections: list[str] = [
-        "## Previous Evaluation Feedback:",
-    ]
-
-    summary_text = evaluation.summary
-    if len(summary_text) > 8000:
-        summary_text = summary_text[:8000] + "\n... [summary truncated]"
-    sections.append(summary_text)
-
-    if evaluation.compiler_errors:
-        sections.append("\n### Compiler Errors to Fix:")
-        for err in evaluation.compiler_errors:
-            sections.append(f"```text\n{err}\n```")
-
-    if evaluation.execution_error:
-        err_msg = evaluation.execution_error
-        if len(err_msg) > 4000:
-            err_msg = err_msg[:4000] + "\n... [error truncated]"
-        sections.append(f"\n### Execution Error:\n```text\n{err_msg}\n```")
-
-    if evaluation.failing_testcases:
-        sections.append("\n### Failing Test Vector Details:")
-        for tc in evaluation.failing_testcases[:8]:
-            name = tc.get("name", "unknown")
-            msg = tc.get("message") or tc.get("outcome") or "failure"
-            diff = tc.get("diff")
-            if diff and len(str(diff)) > 1500:
-                diff = str(diff)[:1500] + "\n... [diff truncated]"
-            sections.append(f"- **Vector `{name}`**: {msg}")
-            if diff:
-                sections.append(f"  ```diff\n{diff}\n  ```")
-        if len(evaluation.failing_testcases) > 8:
-            remaining = len(evaluation.failing_testcases) - 8
-            sections.append(f"\n... and {remaining} more failing test vector(s).")
-
-    return "\n".join(sections)
+    text = render_evaluation(
+        evaluation, advice=QUALITY_GATE_ADVICE, max_failures=_MAX_LISTED_FAILURES
+    )
+    return f"## Previous Evaluation Feedback:\n{truncate_middle(text, _MAX_FEEDBACK_CHARS)}"
 
 
 def _build_footer(min_coverage: float | None = None) -> str:

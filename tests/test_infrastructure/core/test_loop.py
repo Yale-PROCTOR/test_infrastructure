@@ -9,6 +9,7 @@ from test_infrastructure.core.agents.base import AgentExecutionResult
 from test_infrastructure.core.loop import ConvergenceLoop
 from test_infrastructure.core.models import EvaluationResult, TestGenConfig
 from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.core.render import render_evaluation
 from test_infrastructure.core.telemetry import (
     RunSummary,
 )
@@ -1109,7 +1110,7 @@ class IntegrityMockStrategy(MockStrategy):
         attempt: int,
         min_coverage: float | None = None,
     ) -> str:
-        return f"Attempt {attempt}\nFeedback: {evaluation.summary}"
+        return f"Attempt {attempt}\nFeedback: {render_evaluation(evaluation)}"
 
 
 def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
@@ -1156,14 +1157,11 @@ def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
     assert '{"v": 2, "legit": true}' in (
         tmp_path / "test_vectors" / "vec.json"
     ).read_text(encoding="utf-8")
-    # 4. Integrity warning was injected into evaluation summary
-    assert (
-        "[WARNING: Workspace Integrity Guardrail Triggered]"
-        in res.final_evaluation.summary
-    )
-    assert "src/lib.rs" in res.final_evaluation.summary
-    assert "src/cheat.rs" in res.final_evaluation.summary
-    assert "Tests passed" in res.final_evaluation.summary
+    # 4. Integrity warning was recorded as a structured warning
+    (warning,) = res.final_evaluation.warnings
+    assert warning.startswith("workspace_integrity:")
+    assert "src/lib.rs" in warning
+    assert "src/cheat.rs" in warning
 
 
 def test_integrity_gate_records_a_structured_warning(tmp_path: Path) -> None:
@@ -1254,9 +1252,9 @@ def test_integrity_gate_warning_carried_to_next_attempt_prompt(
     # Attempt 2 prompt must have received the warning generated from attempt 1
     assert len(prompts_received) == 2
     prompt_attempt_2 = prompts_received[1]
-    assert "[WARNING: Workspace Integrity Guardrail Triggered]" in prompt_attempt_2
+    assert "workspace_integrity: reverted read-only files" in prompt_attempt_2
     assert "src/lib.rs" in prompt_attempt_2
-    assert "Assertion error" in prompt_attempt_2
+    assert "Failures:    1" in prompt_attempt_2
 
 
 def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
@@ -1303,12 +1301,10 @@ def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
     assert '{"v": 2, "legit": true}' in (
         tmp_path / "test_vectors" / "vec.json"
     ).read_text(encoding="utf-8")
-    # 4. Integrity warning was injected into evaluation summary
-    assert (
-        "[WARNING: Workspace Integrity Guardrail Triggered]"
-        in res.final_evaluation.summary
-    )
-    assert "build.rs" in res.final_evaluation.summary
+    # 4. Integrity warning was recorded as a structured warning
+    (warning,) = res.final_evaluation.warnings
+    assert warning.startswith("workspace_integrity:")
+    assert "build.rs" in warning
 
 
 def _attempt_patch(artifacts_dir: Path, attempt: int) -> str:
@@ -1474,7 +1470,7 @@ def test_failed_relocation_is_attached_not_merged_initial(
     assert final.failing_testcases == []
     assert [v.kind for v in final.verifications] == ["relocation"]
     assert final.verifications[0].result.failures_count == 3
-    assert "advice text" in final.summary
+    assert "advice text" not in final.summary
 
 
 def test_failed_relocation_build_error_is_not_turned_into_a_failure(
@@ -1514,7 +1510,7 @@ def test_failed_relocation_is_attached_not_merged_in_attempt(
     assert final.failing_testcases == []
     assert final.verifications[0].kind == "relocation"
     assert final.verifications[0].result.failures_count == 3
-    assert "advice text" in final.summary
+    assert "advice text" not in final.summary
     assert loop._last_passed_eval is None
 
 

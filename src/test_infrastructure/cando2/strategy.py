@@ -206,15 +206,6 @@ class Cando2Strategy(TestGenStrategy):
                 "test_vector_quality_gate: all test vectors are empty or unmodified "
                 "placeholders"
             )
-            summary += (
-                "\n\n[WARNING: Test Vector Quality Gate Failed]\n"
-                "All test vectors in test_vectors/ are empty or unmodified "
-                "placeholders.\n"
-                "Convergence requires at least one parameterized test vector with "
-                "non-empty input/output state.\n"
-                "Do NOT write monolithic unit tests in fn run(). Parameterize tests "
-                "across test vectors."
-            )
 
         return EvaluationResult(
             successes_count=run_res.successes,

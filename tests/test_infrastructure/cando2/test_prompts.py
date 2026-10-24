@@ -35,8 +35,8 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     assert "# Task: Author and Validate Rust Tests via cando2 (Attempt 1)" in prompt
     assert "Project Kind: `lib`" in prompt
     assert "runner/src/main.rs" in prompt
-    assert "1 passed, 1 failed" in prompt
-    assert "Vector `vec_1`" in prompt
+    assert "Failures:    1" in prompt
+    assert "- vec_1: VectorComparisonFailed" in prompt
     assert "- 10" in prompt
     assert "Target Line Coverage: 80.0%" in prompt
     assert ".scripts/run_tests.sh --coverage" in prompt
@@ -166,3 +166,68 @@ def test_binary_prompt_has_no_benchmark_specific_names(tmp_path: Path) -> None:
 
     for prohibited in ["chibicc", "b03", "public-tests", "sphincs", "libgit2"]:
         assert prohibited not in prompt.lower()
+
+
+def _bin_project(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_bin"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+
+
+def test_feedback_is_rendered_from_the_fields_not_from_summary(tmp_path: Path) -> None:
+    _bin_project(tmp_path)
+    eval_res = EvaluationResult(
+        failures_count=1,
+        failing_testcases=[{"name": "vec_9", "message": "wrong stdout"}],
+        summary="STALE SUMMARY TEXT",
+    )
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=2)
+    assert "STALE SUMMARY TEXT" not in prompt
+    assert prompt.count("wrong stdout") == 1
+
+
+def test_feedback_lists_a_bounded_number_of_failures(tmp_path: Path) -> None:
+    _bin_project(tmp_path)
+    eval_res = EvaluationResult(
+        failures_count=30,
+        failing_testcases=[{"name": f"v{i}", "message": "bad"} for i in range(30)],
+    )
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=2)
+    assert "- v7: bad" in prompt
+    assert "- v8: bad" not in prompt
+    assert "22 more" in prompt
+
+
+def test_quality_gate_guidance_follows_the_warning(tmp_path: Path) -> None:
+    _bin_project(tmp_path)
+    warned = EvaluationResult(
+        successes_count=1,
+        warnings=["test_vector_quality_gate: all test vectors are placeholders"],
+    )
+    clean = EvaluationResult(successes_count=1)
+    marker = "Convergence requires at least one parameterized test vector"
+    assert marker in build_cando2_prompt(tmp_path, warned, attempt=2)
+    assert marker not in build_cando2_prompt(tmp_path, clean, attempt=2)
+
+
+def test_integrity_and_relocation_feedback_come_from_the_fields(
+    tmp_path: Path,
+) -> None:
+    from test_infrastructure.core.models import VerificationRun
+
+    _bin_project(tmp_path)
+    clone = EvaluationResult(
+        failures_count=1,
+        failing_testcases=[{"name": "argv0", "diff": "-/old\n+/new"}],
+    )
+    eval_res = EvaluationResult(
+        successes_count=2,
+        warnings=["workspace_integrity: reverted read-only files: src/lib.rs"],
+        verifications=[VerificationRun(kind="relocation", result=clone)],
+    )
+    prompt = build_cando2_prompt(tmp_path, eval_res, attempt=2)
+    assert "reverted read-only files: src/lib.rs" in prompt
+    assert "Relocation Verification FAILED" in prompt
+    assert "argv0" in prompt

@@ -66,12 +66,15 @@ def render_verification(run: VerificationRun) -> str:
 
 
 def render_evaluation(
-    result: EvaluationResult, advice: Mapping[str, str] | None = None
+    result: EvaluationResult,
+    advice: Mapping[str, str] | None = None,
+    max_failures: int | None = None,
 ) -> str:
     """Human text for an evaluation, built from its fields only.
 
     `advice` maps a warning code to guidance text and extends the built-in
-    guidance, so strategy-specific advice stays outside `core`.
+    guidance, so strategy-specific advice stays outside `core`. `max_failures`
+    bounds the failing-testcase list (the rest is counted, not listed).
     """
     guidance = {**_WARNING_GUIDANCE, **(advice or {})}
     lines = [
@@ -93,13 +96,17 @@ def render_evaluation(
         lines.append(f"\nExecution Error:\n  {result.execution_error}")
     if result.failing_testcases:
         lines.append("\nFailing Testcases:")
-        for tc in result.failing_testcases:
+        shown = result.failing_testcases[:max_failures]
+        for tc in shown:
             desc = tc.get("message") or tc.get("outcome") or "failed"
             lines.append(f"  - {tc.get('name', 'unknown')}: {desc}")
             if tc.get("diff"):
                 lines.append(f"    Diff: {tc['diff']}")
             if tc.get("test_vector_path"):
                 lines.append(f"    Vector file: {tc['test_vector_path']}")
+        hidden = len(result.failing_testcases) - len(shown)
+        if hidden > 0:
+            lines.append(f"  ... and {hidden} more failing testcase(s).")
     if result.warnings:
         lines.append("\nWarnings:")
         seen: set[str] = set()

@@ -27,7 +27,6 @@ path = "src/main.rs"
 
     assert "Executable (`bin`)" in prompt
     assert "tests/test_vectors/*.json" in prompt
-    assert "No tests found" in prompt
     assert "Relocatable Oracles (CRITICAL)" in prompt
     assert "is_regex" in prompt
     assert "Build & Linker Configuration" in prompt
@@ -69,7 +68,6 @@ path = "src/lib.rs"
     assert "Library (`lib`)" in prompt
     assert "LibState" in prompt
     assert "error[E0425]" in prompt
-    assert "compilation failed" in prompt
     assert "READ-ONLY SOURCE" in prompt
     assert "WRITE SCOPE" in prompt
     assert "AUTONOMY" in prompt
@@ -119,6 +117,47 @@ path = "src/lib.rs"
     assert "ORGANIC TESTING & STOPPING CRITERIA" in prompt
     assert "coverage reaches the required target (80.0%)" in prompt
     assert "All existing tests are currently PASSING" in prompt
-    assert "Line Coverage: 60/100 (60.0%)" in prompt
+    assert "Lines:     60/100 (60.0%)" in prompt
     assert "below the required target (80.0%)" in prompt
     assert "author additional test vectors" in prompt
+
+
+def _lib_project(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "l"\nversion = "0.1.0"\n\n[lib]\nname = "l"\n'
+        'path = "src/lib.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+
+
+def test_feedback_is_rendered_from_the_fields_not_from_summary(tmp_path: Path) -> None:
+    _lib_project(tmp_path)
+    res = EvaluationResult(
+        failures_count=1,
+        failing_testcases=[{"name": "t1", "message": "assertion failed"}],
+        summary="STALE SUMMARY TEXT",
+    )
+    prompt = build_rstest_prompt(tmp_path, res, attempt=2)
+    assert "STALE SUMMARY TEXT" not in prompt
+    assert prompt.count("assertion failed") == 1
+
+
+def test_integrity_and_relocation_feedback_come_from_the_fields(
+    tmp_path: Path,
+) -> None:
+    from test_infrastructure.core.models import VerificationRun
+
+    _lib_project(tmp_path)
+    clone = EvaluationResult(
+        failures_count=1, failing_testcases=[{"name": "argv0", "diff": "-/a\n+/b"}]
+    )
+    res = EvaluationResult(
+        successes_count=2,
+        warnings=["workspace_integrity: reverted read-only files: src/lib.rs"],
+        verifications=[VerificationRun(kind="relocation", result=clone)],
+    )
+    prompt = build_rstest_prompt(tmp_path, res, attempt=2)
+    assert "reverted read-only files: src/lib.rs" in prompt
+    assert "Relocation Verification FAILED" in prompt
