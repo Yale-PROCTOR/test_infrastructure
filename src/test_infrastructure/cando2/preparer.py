@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -110,7 +111,9 @@ def detect_project_kind(
         warn_on_target_kind_disagreement,
     )
 
-    warn_on_target_kind_disagreement(project_dir, target_kind)
+    warn_on_target_kind_disagreement(
+        project_dir, target_kind, structural=structural_target_kind(project_dir)
+    )
 
     if target_kind in ("lib", "bin"):
         return target_kind  # type: ignore[return-value]
@@ -144,9 +147,26 @@ def detect_project_kind(
             except Exception:
                 continue
 
+    structural = structural_target_kind(project_dir)
+    if structural is not None:
+        return structural
+
     cargo_toml = project_dir / "Cargo.toml"
     if not cargo_toml.exists():
         raise FileNotFoundError(f"Cargo.toml not found at {cargo_toml}")
+
+    raise ValueError(
+        f"Could not determine target kind ('lib' or 'bin') for {project_dir}. "
+        "Please specify --target-kind {lib,bin} or declare 'target_kind' "
+        "in testinfra.toml."
+    )
+
+
+@functools.cache
+def _structural_target_kind(project_dir: Path) -> Cando2ProjectKind | None:
+    cargo_toml = project_dir / "Cargo.toml"
+    if not cargo_toml.exists():
+        return None
 
     with cargo_toml.open("rb") as fp:
         cargo_config = tomllib.load(fp)
@@ -167,12 +187,16 @@ def detect_project_kind(
         return "lib"
     if has_bin and not has_lib:
         return "bin"
+    return None
 
-    raise ValueError(
-        f"Could not determine target kind ('lib' or 'bin') for {project_dir}. "
-        "Please specify --target-kind {lib,bin} or declare 'target_kind' "
-        "in testinfra.toml."
-    )
+
+def structural_target_kind(project_dir: Path) -> Cando2ProjectKind | None:
+    """Kind implied by the crate layout alone; None if missing or ambiguous.
+
+    Translated crates that expose both a library and a binary are ambiguous.
+    The result is cached per project, so it is computed once per run.
+    """
+    return _structural_target_kind(project_dir.resolve())
 
 
 def ensure_crate_types(cargo_toml: Path) -> bool:

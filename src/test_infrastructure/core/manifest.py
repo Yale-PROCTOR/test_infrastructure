@@ -129,12 +129,15 @@ _reported_kind_disagreements: set[tuple[str, str, str, str]] = set()
 
 
 def warn_on_target_kind_disagreement(
-    project_dir: Path, requested: str | None = None
+    project_dir: Path,
+    requested: str | None = None,
+    structural: str | None = None,
 ) -> None:
     """Log (once per project) when another source disagrees with proctor.toml.
 
     Resolution is: explicit request, then proctor.toml, then testinfra.toml. Only
-    the order decides which one is used; this makes a disagreement visible, e.g. a
+    the order decides which one is used (`structural` is the kind implied by the
+    crate layout, None when ambiguous); this makes a disagreement visible, e.g. a
     `_lib` benchmark whose proctor.toml was copied from its executable sibling.
     """
     proctor_kind = read_proctor_target_kind(project_dir)
@@ -144,6 +147,7 @@ def warn_on_target_kind_disagreement(
     for source, kind in (
         ("--target-kind", requested),
         ("testinfra.toml", read_testinfra_target_kind(project_dir)),
+        ("Cargo.toml structure", structural),
     ):
         if kind not in ("lib", "bin") or kind == proctor_kind:
             continue

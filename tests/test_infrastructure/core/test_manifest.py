@@ -194,3 +194,65 @@ def test_no_warning_when_the_kinds_agree_or_are_missing(
     with caplog.at_level("WARNING"):
         detect_project_kind(tmp_path)
     assert not [r for r in caplog.records if "proctor.toml" in r.getMessage()]
+
+
+_LIB_ONLY = '[package]\nname = "c"\nversion = "0.1.0"\n\n[lib]\npath = "lib.rs"\n'
+_LIB_AND_BIN = _LIB_ONLY + '\n[[bin]]\nname = "c"\npath = "main.rs"\n'
+
+
+def test_crate_structure_that_contradicts_proctor_toml_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from test_infrastructure.cando2.preparer import detect_project_kind
+
+    _kinds(tmp_path, proctor="executable", manifest=None)
+    (tmp_path / "Cargo.toml").write_text(_LIB_ONLY, encoding="utf-8")
+    with caplog.at_level("WARNING"):
+        assert detect_project_kind(tmp_path) == "bin"
+
+    messages = [r.getMessage() for r in caplog.records if "proctor.toml" in r.message]
+    assert len(messages) == 1
+    assert "Cargo.toml structure" in messages[0]
+    assert "says 'lib'" in messages[0]
+    assert "using 'bin'" in messages[0]
+
+
+def test_ambiguous_or_agreeing_crate_structure_is_silent(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from test_infrastructure.cando2.preparer import detect_project_kind
+
+    both = tmp_path / "both"
+    _kinds(both, proctor="executable", manifest=None)
+    (both / "Cargo.toml").write_text(_LIB_AND_BIN, encoding="utf-8")
+    agree = tmp_path / "agree"
+    _kinds(agree, proctor="library", manifest=None)
+    (agree / "Cargo.toml").write_text(_LIB_ONLY, encoding="utf-8")
+
+    with caplog.at_level("WARNING"):
+        assert detect_project_kind(both) == "bin"
+        assert detect_project_kind(agree) == "lib"
+    assert not [r for r in caplog.records if "proctor.toml" in r.getMessage()]
+
+
+def test_structural_kind_is_none_when_ambiguous_or_missing(tmp_path: Path) -> None:
+    from test_infrastructure.cando2.preparer import structural_target_kind
+
+    missing, both, lib_only = (tmp_path / n for n in ("missing", "both", "lib"))
+    for d in (missing, both, lib_only):
+        d.mkdir()
+    (both / "Cargo.toml").write_text(_LIB_AND_BIN, encoding="utf-8")
+    (lib_only / "Cargo.toml").write_text(_LIB_ONLY, encoding="utf-8")
+
+    assert structural_target_kind(missing) is None
+    assert structural_target_kind(both) is None
+    assert structural_target_kind(lib_only) == "lib"
+
+
+def test_structural_kind_is_computed_once_per_project(tmp_path: Path) -> None:
+    from test_infrastructure.cando2.preparer import structural_target_kind
+
+    (tmp_path / "Cargo.toml").write_text(_LIB_ONLY, encoding="utf-8")
+    assert structural_target_kind(tmp_path) == "lib"
+    (tmp_path / "Cargo.toml").write_text(_LIB_AND_BIN, encoding="utf-8")
+    assert structural_target_kind(tmp_path) == "lib"
