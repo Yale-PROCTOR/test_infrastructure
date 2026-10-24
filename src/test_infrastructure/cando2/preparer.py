@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 RUNNER_DIRNAME = "runner"
 TEST_VECTORS_DIRNAME = "test_vectors"
-TRANSLATED_RUST_DIRNAME = "translated_rust"
 
 RESOURCES_DIR = Path(__file__).resolve().parent / "resources"
 LOCAL_CANDO2_PATH = RESOURCES_DIR / "cando2"
@@ -61,10 +60,6 @@ class Cando2Layout:
     @property
     def test_vectors_dir(self) -> Path:
         return self.project_dir / TEST_VECTORS_DIRNAME
-
-    @property
-    def translated_rust_link(self) -> Path:
-        return self.project_dir / TRANSLATED_RUST_DIRNAME
 
     def report_path(self, subcommand: str) -> Path:
         return self.project_dir / f".cando2_{subcommand}_report.json"
@@ -802,10 +797,6 @@ harness! {{
                     cargo_toml.write_text(new_content, encoding="utf-8")
 
     def teardown(self) -> None:
-        sym = self.layout.translated_rust_link
-        if sym.is_symlink():
-            sym.unlink()
-
         for sub in ["lib", "bin"]:
             rep = self.layout.report_path(sub)
             if rep.exists():
