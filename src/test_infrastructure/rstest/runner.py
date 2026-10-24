@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
 
 from bs4 import BeautifulSoup
 
@@ -58,24 +57,16 @@ def parse_junit_xml(
             content = failure_tag.get_text().strip()
 
             vector_path: Path | None = None
-            vector_data: dict[str, Any] | None = None
 
             match = _FILENAME_IN_FAILURE_PATTERN.search(content)
             if match:
                 vector_path = Path(match.group(1))
-                if vector_path.exists():
-                    with contextlib.suppress(Exception):
-                        vector_data = json.loads(
-                            vector_path.read_text(encoding="utf-8")
-                        )
 
             if not vector_path and test_vectors_dir and test_vectors_dir.exists():
                 for p in sorted(test_vectors_dir.glob("*.json")):
                     stem = p.stem.replace("-", "_")
                     if stem in tc_name:
                         vector_path = p
-                        with contextlib.suppress(Exception):
-                            vector_data = json.loads(p.read_text(encoding="utf-8"))
                         break
 
             incorrect_testcases.append(
@@ -83,7 +74,6 @@ def parse_junit_xml(
                     name=tc_name,
                     message=content,
                     test_vector_path=vector_path,
-                    test_vector_data=vector_data,
                 )
             )
 

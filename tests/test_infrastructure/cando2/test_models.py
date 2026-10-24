@@ -12,14 +12,15 @@ def test_cando2_test_case_failure_model() -> None:
         message="State mismatch",
         diff="Expected 10, got 20",
         test_vector_path=Path("/tmp/1.json"),
-        test_vector_data={"key": "val"},
     )
     assert failure.name == "test_1"
     assert failure.outcome == "VectorComparisonFailed"
     assert failure.message == "State mismatch"
     assert failure.diff == "Expected 10, got 20"
     assert failure.test_vector_path == Path("/tmp/1.json")
-    assert failure.test_vector_data == {"key": "val"}
+    # The vector content is not duplicated into the result; read test_vector_path.
+    assert "test_vector_data" not in Cando2TestCaseFailure.model_fields
+    assert "test_vector_data" not in failure.model_dump()
 
 
 def test_cando2_run_result_ok_property() -> None:

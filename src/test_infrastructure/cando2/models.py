@@ -21,7 +21,6 @@ class Cando2TestCaseFailure(BaseModel):
     message: str | None = None
     diff: str | None = None
     test_vector_path: Path | None = None
-    test_vector_data: dict[str, Any] | None = None
 
 
 class Cando2RunResult(BaseModel):

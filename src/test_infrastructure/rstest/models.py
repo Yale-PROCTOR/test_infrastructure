@@ -40,7 +40,6 @@ class TestCaseFailure(BaseModel):
     name: str
     message: str
     test_vector_path: Path | None = None
-    test_vector_data: dict[str, Any] | None = None
 
 
 class TestRunResult(BaseModel):

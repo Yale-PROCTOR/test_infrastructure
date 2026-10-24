@@ -780,11 +780,6 @@ class Cando2Runner:
                         else test_vectors_dir / name
                     )
                     vec_path = vector_file if vector_file.exists() else None
-                    vec_data = None
-                    if vec_path and vec_path.is_file():
-                        with contextlib.suppress(Exception):
-                            vec_data = json.loads(vec_path.read_text(encoding="utf-8"))
-
                     # `_classify_outcome` already carries the diff as the message
                     # for comparison failures; do not emit the same text twice.
                     diff_str = str(diff_val) if diff_val else None
@@ -795,7 +790,6 @@ class Cando2Runner:
                             message=msg,
                             diff=None if diff_str == msg else diff_str,
                             test_vector_path=vec_path,
-                            test_vector_data=vec_data,
                         )
                     )
 

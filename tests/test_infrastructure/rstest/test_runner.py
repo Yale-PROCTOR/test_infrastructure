@@ -60,7 +60,7 @@ assertion failed: `(left == right)`
     assert len(res.incorrect_testcases) == 1
     tc = res.incorrect_testcases[0]
     assert tc.test_vector_path == vec1
-    assert tc.test_vector_data == {"argv": ["bad"]}
+    assert "test_vector_data" not in tc.model_dump()
 
 
 def test_extract_compiler_errors() -> None:
