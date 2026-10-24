@@ -104,13 +104,16 @@ def detect_project_kind(
        - Only [[bin]] and no library -> 'bin'
     7. If unresolved, raises ValueError requiring explicit --target-kind.
     """
-    if target_kind in ("lib", "bin"):
-        return target_kind  # type: ignore[return-value]
-
     from test_infrastructure.core.manifest import (
         read_proctor_target_kind,
         read_testinfra_target_kind,
+        warn_on_target_kind_disagreement,
     )
+
+    warn_on_target_kind_disagreement(project_dir, target_kind)
+
+    if target_kind in ("lib", "bin"):
+        return target_kind  # type: ignore[return-value]
 
     proctor_kind = read_proctor_target_kind(project_dir)
     if proctor_kind in ("lib", "bin"):

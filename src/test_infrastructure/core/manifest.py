@@ -125,6 +125,42 @@ def read_proctor_target_kind(project_dir: Path) -> str | None:
         return None
 
 
+_reported_kind_disagreements: set[tuple[str, str, str, str]] = set()
+
+
+def warn_on_target_kind_disagreement(
+    project_dir: Path, requested: str | None = None
+) -> None:
+    """Log (once per project) when another source disagrees with proctor.toml.
+
+    Resolution is: explicit request, then proctor.toml, then testinfra.toml. Only
+    the order decides which one is used; this makes a disagreement visible, e.g. a
+    `_lib` benchmark whose proctor.toml was copied from its executable sibling.
+    """
+    proctor_kind = read_proctor_target_kind(project_dir)
+    if proctor_kind is None:
+        return
+    used = requested if requested in ("lib", "bin") else proctor_kind
+    for source, kind in (
+        ("--target-kind", requested),
+        ("testinfra.toml", read_testinfra_target_kind(project_dir)),
+    ):
+        if kind not in ("lib", "bin") or kind == proctor_kind:
+            continue
+        key = (str(project_dir.resolve()), source, kind, used)
+        if key in _reported_kind_disagreements:
+            continue
+        _reported_kind_disagreements.add(key)
+        logger.warning(
+            "proctor.toml declares target kind '%s' but %s says '%s' (%s); using '%s'.",
+            proctor_kind,
+            source,
+            kind,
+            project_dir,
+            used,
+        )
+
+
 def read_project_runner(project_dir: Path) -> Path | None:
     """Reads the test runner directory declared in testinfra.toml metadata.
 

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from test_infrastructure.core.manifest import (
     MANIFEST_FILENAME,
     read_manifest,
@@ -129,3 +131,66 @@ def test_read_proctor_target_kind(tmp_path: Path) -> None:
     # Invalid toml handled gracefully
     (proj / PROCTOR_FILENAME).write_text("invalid toml ][[\n", encoding="utf-8")
     assert read_proctor_target_kind(proj) is None
+
+
+def _kinds(project: Path, *, proctor: str | None, manifest: str | None) -> None:
+    project.mkdir(parents=True, exist_ok=True)
+    if proctor:
+        (project / "proctor.toml").write_text(
+            f'target_kind = "{proctor}"\n', encoding="utf-8"
+        )
+    if manifest:
+        (project / "testinfra.toml").write_text(
+            f'strategy = "cando2"\ntarget_kind = "{manifest}"\n', encoding="utf-8"
+        )
+
+
+def test_kind_disagreement_with_proctor_toml_is_logged_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from test_infrastructure.cando2.preparer import detect_project_kind
+
+    _kinds(tmp_path, proctor="executable", manifest="lib")
+    with caplog.at_level("WARNING"):
+        assert detect_project_kind(tmp_path) == "bin"
+        assert detect_project_kind(tmp_path) == "bin"
+
+    messages = [r.getMessage() for r in caplog.records if "proctor.toml" in r.message]
+    assert len(messages) == 1
+    assert "'bin'" in messages[0]
+    assert "testinfra.toml" in messages[0]
+    assert "'lib'" in messages[0]
+    assert "using 'bin'" in messages[0]
+
+
+def test_explicit_kind_that_differs_from_proctor_toml_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from test_infrastructure.cando2.preparer import detect_project_kind
+
+    _kinds(tmp_path, proctor="executable", manifest=None)
+    with caplog.at_level("WARNING"):
+        assert detect_project_kind(tmp_path, target_kind="lib") == "lib"
+
+    assert any(
+        "--target-kind" in r.getMessage() and "using 'lib'" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.parametrize(
+    ("proctor", "manifest"),
+    [("executable", "bin"), ("library", "lib"), (None, "lib"), ("library", None)],
+)
+def test_no_warning_when_the_kinds_agree_or_are_missing(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    proctor: str | None,
+    manifest: str | None,
+) -> None:
+    from test_infrastructure.cando2.preparer import detect_project_kind
+
+    _kinds(tmp_path, proctor=proctor, manifest=manifest)
+    with caplog.at_level("WARNING"):
+        detect_project_kind(tmp_path)
+    assert not [r for r in caplog.records if "proctor.toml" in r.getMessage()]
