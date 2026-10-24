@@ -394,7 +394,6 @@ def test_cando2_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None
 
     # Before SKELETON exists
     eval_res = EvaluationResult(
-        passed=False,
         failures_count=1,
         summary="1 test failed",
     )
@@ -422,7 +421,6 @@ def test_rstest_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None
     from test_infrastructure.rstest.prompts import build_rstest_prompt
 
     eval_res = EvaluationResult(
-        passed=False,
         failures_count=1,
         summary="1 test failed",
     )

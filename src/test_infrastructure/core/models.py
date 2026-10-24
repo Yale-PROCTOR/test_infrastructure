@@ -31,13 +31,15 @@ class EvaluationResult(BaseModel):
     `errors_count` counts only vectors that ran and errored; it does NOT include
     harness-level failures, which leave the counts at 0.
 
-    `status` classifies why a run is (not) ok, and `passed == (status == "ok")`:
+    `status` is derived from the facts above and classifies why a run is (not) ok;
+    `passed` is derived too, `passed == (status == "ok")`:
 
-    - `ok`: the suite passed.
+    - `ok`: tests ran, none failed or errored, and every verification passed.
     - `build_failed`: the candidate project did not compile (`compiler_errors`).
     - `harness_error`: the harness could not run (`execution_error` only), e.g. the
       runner build failed, `test_vectors/` is missing or no report was produced.
-    - `failed`: vectors ran and some failed or errored.
+    - `failed`: vectors ran and some failed or errored, or a verification failed
+      (the cause is in `verifications[i].result`).
     - `no_tests`: nothing failed, but no vector ran (all counts are 0).
 
     `tests_count` is derived: `successes + failures + errors + skipped`, i.e. the
@@ -48,7 +50,7 @@ class EvaluationResult(BaseModel):
     `verifications` holds the extra runs that checked the primary one (e.g. the
     suite re-run in a relocated clone), each a complete `EvaluationResult`. An empty
     list means no extra check ran. They never overwrite the primary's own counts or
-    failures; the loop sets `passed=False` when one of them failed.
+    failures; a run whose primary is ok but has a failed verification is `failed`.
 
     `warnings` lists machine-readable advisories that do not change `passed` or
     `status`, as `"<code>: <text>"` strings. Known codes:
@@ -59,7 +61,6 @@ class EvaluationResult(BaseModel):
     model_config = ConfigDict(frozen=True)
     __test__ = False
 
-    passed: bool
     successes_count: int = 0
     failures_count: int = 0
     errors_count: int = 0
@@ -86,8 +87,6 @@ class EvaluationResult(BaseModel):
     @computed_field
     @property
     def status(self) -> EvaluationStatus:
-        if self.passed:
-            return "ok"
         if self.compiler_errors:
             return "build_failed"
         if self.execution_error:
@@ -96,7 +95,14 @@ class EvaluationResult(BaseModel):
             return "failed"
         if self.tests_count == 0:
             return "no_tests"
-        return "failed"
+        if any(not v.result.passed for v in self.verifications):
+            return "failed"
+        return "ok"
+
+    @computed_field
+    @property
+    def passed(self) -> bool:
+        return self.status == "ok"
 
 
 VerificationRun.model_rebuild()

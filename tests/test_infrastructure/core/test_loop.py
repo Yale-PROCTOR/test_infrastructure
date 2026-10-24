@@ -110,7 +110,7 @@ class MockStrategy(TestGenStrategy):
 
 
 def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
-    eval_pass = EvaluationResult(passed=True, successes_count=5)
+    eval_pass = EvaluationResult(successes_count=5)
     strategy = MockStrategy([eval_pass])
     agent = FakeAgentBinary()
     loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=3, timeout_s=300.0))
@@ -124,8 +124,8 @@ def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
 
 
 def test_convergence_loop_passes_on_attempt_2(tmp_path: Path) -> None:
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
-    eval_pass = EvaluationResult(passed=True, successes_count=2)
+    eval_fail = EvaluationResult(failures_count=1)
+    eval_pass = EvaluationResult(successes_count=2)
     # initial -> attempt 1 fail -> attempt 2 pass
     strategy = MockStrategy([eval_fail, eval_fail, eval_pass])
 
@@ -143,7 +143,7 @@ def test_convergence_loop_passes_on_attempt_2(tmp_path: Path) -> None:
 
 
 def test_convergence_loop_fails_after_max_attempts(tmp_path: Path) -> None:
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
     strategy = MockStrategy([eval_fail])
     agent = FakeAgentBinary()
     loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=2, timeout_s=300.0))
@@ -161,12 +161,10 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
     artifacts_dir = tmp_path / "artifacts"
 
     eval_fail = EvaluationResult(
-        passed=False,
         failures_count=1,
         summary="Test failed on 1 vector",
     )
     eval_pass = EvaluationResult(
-        passed=True,
         successes_count=2,
         summary="All tests passed",
         coverage_percent=100.0,
@@ -204,8 +202,8 @@ def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
     workspace_dir.mkdir()
     artifacts_dir = tmp_path / "custom_artifacts"
 
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
     strategy = MockStrategy([eval_fail, eval_pass])
 
     agent = FakeAgentBinary()
@@ -241,7 +239,6 @@ def test_convergence_loop_soft_coverage_success(tmp_path: Path) -> None:
     workspace_dir.mkdir()
 
     eval_pass_low_cov = EvaluationResult(
-        passed=True,
         successes_count=5,
         coverage_percent=55.0,
         coverage_summary={"lines": {"count": 100, "covered": 55, "percent": 55.0}},
@@ -265,7 +262,7 @@ def test_convergence_loop_zero_tests_is_failure(tmp_path: Path) -> None:
     workspace_dir = tmp_path / "workspace"
     workspace_dir.mkdir()
 
-    eval_zero_tests = EvaluationResult(passed=True, successes_count=0)
+    eval_zero_tests = EvaluationResult(successes_count=0)
     strategy = MockStrategy([eval_zero_tests, eval_zero_tests])
     agent = FakeAgentBinary()
     loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=2))
@@ -284,11 +281,10 @@ def test_convergence_loop_preserves_passed_attempt_on_subsequent_failure(
     (workspace_dir / "Cargo.toml").write_text('[package]\nname="t"\n', encoding="utf-8")
 
     eval_pass_low = EvaluationResult(
-        passed=True,
         successes_count=2,
         coverage_percent=50.0,
     )
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
 
     # Initial eval: fail -> Attempt 1: pass low -> Attempt 2: fail
     strategy = MockStrategy([eval_fail, eval_pass_low, eval_fail])
@@ -320,9 +316,8 @@ def test_convergence_loop_telemetry_and_efficiency_summary(
     workspace_dir.mkdir()
     artifacts_dir = tmp_path / "artifacts"
 
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
     eval_pass = EvaluationResult(
-        passed=True,
         successes_count=10,
         coverage_percent=95.0,
     )
@@ -357,7 +352,6 @@ def test_convergence_loop_zero_attempts_baseline(tmp_path: Path) -> None:
     artifacts_dir = tmp_path / "artifacts"
 
     eval_pass = EvaluationResult(
-        passed=True,
         successes_count=5,
         coverage_percent=90.0,
     )
@@ -391,9 +385,8 @@ def test_summary_json_preserves_success_when_agent_process_fails(
     workspace_dir.mkdir()
     artifacts_dir = tmp_path / "artifacts"
 
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
     eval_pass = EvaluationResult(
-        passed=True,
         successes_count=5,
         coverage_percent=80.0,
     )
@@ -435,10 +428,8 @@ def test_run_summary_schema_fields() -> None:
 
 
 def test_exhaustion_fails_when_agent_makes_zero_work(tmp_path: Path) -> None:
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
-    eval_pass_no_cov = EvaluationResult(
-        passed=True, successes_count=1, coverage_percent=None
-    )
+    eval_fail = EvaluationResult(failures_count=1)
+    eval_pass_no_cov = EvaluationResult(successes_count=1, coverage_percent=None)
     strategy = MockStrategy([eval_fail, eval_pass_no_cov])
     # Agent performs no modifications to workspace
     agent = FakeAgentBinary()
@@ -452,9 +443,7 @@ def test_exhaustion_fails_when_agent_makes_zero_work(tmp_path: Path) -> None:
 
 
 def test_exhaustion_fails_when_coverage_is_zero(tmp_path: Path) -> None:
-    eval_zero_cov = EvaluationResult(
-        passed=True, successes_count=1, coverage_percent=0.0
-    )
+    eval_zero_cov = EvaluationResult(successes_count=1, coverage_percent=0.0)
     strategy = MockStrategy([eval_zero_cov])
 
     def modify(ws: Path, prompt: str) -> None:
@@ -473,9 +462,7 @@ def test_exhaustion_fails_when_coverage_is_zero(tmp_path: Path) -> None:
 def test_exhaustion_soft_success_with_subthreshold_coverage(
     tmp_path: Path,
 ) -> None:
-    eval_partial = EvaluationResult(
-        passed=True, successes_count=3, coverage_percent=45.0
-    )
+    eval_partial = EvaluationResult(successes_count=3, coverage_percent=45.0)
     strategy = MockStrategy([eval_partial])
 
     def modify(ws: Path, prompt: str) -> None:
@@ -494,10 +481,8 @@ def test_exhaustion_soft_success_with_subthreshold_coverage(
 def test_exhaustion_soft_success_without_coverage_configured(
     tmp_path: Path,
 ) -> None:
-    eval_pass_no_cov = EvaluationResult(
-        passed=True, successes_count=3, coverage_percent=None
-    )
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_pass_no_cov = EvaluationResult(successes_count=3, coverage_percent=None)
+    eval_fail = EvaluationResult(failures_count=1)
     strategy = MockStrategy([eval_fail, eval_pass_no_cov])
 
     def modify(ws: Path, prompt: str) -> None:
@@ -514,8 +499,8 @@ def test_exhaustion_soft_success_without_coverage_configured(
 
 
 def test_loop_invokes_complete_test_vectors_when_enabled(tmp_path: Path) -> None:
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
     # initial -> attempt 1 pass
     strategy = MockStrategy([eval_fail, eval_pass])
 
@@ -531,8 +516,8 @@ def test_loop_invokes_complete_test_vectors_when_enabled(tmp_path: Path) -> None
 
 
 def test_loop_skips_complete_test_vectors_when_disabled(tmp_path: Path) -> None:
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
     # initial -> attempt 1 pass
     strategy = MockStrategy([eval_fail, eval_pass])
 
@@ -548,8 +533,8 @@ def test_loop_skips_complete_test_vectors_when_disabled(tmp_path: Path) -> None:
 
 
 def test_loop_runner_script_auto_complete_lifecycle(tmp_path: Path) -> None:
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
     strategy = MockStrategy([eval_fail, eval_pass])
 
     runner_script = tmp_path / ".scripts" / "run_tests.sh"
@@ -579,7 +564,7 @@ def test_loop_runner_script_auto_complete_lifecycle(tmp_path: Path) -> None:
 
 
 def test_loop_delivery_sanitizes_vectors_on_success(tmp_path: Path) -> None:
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
     strategy = MockStrategy([eval_pass])
 
     vectors_dir = tmp_path / "test_vectors"
@@ -650,15 +635,9 @@ def test_loop_sanitization_removes_all_directive_aliases(tmp_path: Path) -> None
 
 
 def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -> None:
-    eval_initial = EvaluationResult(
-        passed=False, failures_count=1, summary="Initial fail"
-    )
-    eval_att1 = EvaluationResult(
-        passed=True, successes_count=1, summary="Attempt 1 local pass"
-    )
-    eval_att2 = EvaluationResult(
-        passed=True, successes_count=1, summary="Attempt 2 local pass"
-    )
+    eval_initial = EvaluationResult(failures_count=1, summary="Initial fail")
+    eval_att1 = EvaluationResult(successes_count=1, summary="Attempt 1 local pass")
+    eval_att2 = EvaluationResult(successes_count=1, summary="Attempt 2 local pass")
     strategy = MockStrategy([eval_initial, eval_att1, eval_att2])
 
     agent = FakeAgentBinary()
@@ -675,7 +654,6 @@ def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -
         (
             False,
             EvaluationResult(
-                passed=False,
                 failures_count=1,
                 summary="Relocation fail",
                 failing_testcases=[{"name": "01", "diff": "path diff"}],
@@ -684,7 +662,7 @@ def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -
         ),
         (
             True,
-            EvaluationResult(passed=True, successes_count=1, summary="Relocation pass"),
+            EvaluationResult(successes_count=1, summary="Relocation pass"),
             None,
         ),
     ]
@@ -706,7 +684,7 @@ def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -
 
 
 def test_finalize_run_calls_strategy_finalize_workspace(tmp_path: Path) -> None:
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
     strategy = MockStrategy([eval_pass])
 
     agent = FakeAgentBinary()
@@ -721,7 +699,7 @@ def test_finalize_run_calls_strategy_finalize_workspace(tmp_path: Path) -> None:
 
 
 def test_finalize_run_creates_clean_final_checkpoint(tmp_path: Path) -> None:
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
 
     class TemplateModifyingStrategy(MockStrategy):
         @override
@@ -773,11 +751,10 @@ def test_convergence_loop_handles_evaluation_crash_and_cleans_workspace(
     tmp_path: Path,
 ) -> None:
     eval_fail = EvaluationResult(
-        passed=False,
         failures_count=1,
         failing_testcases=[{"name": "t1"}],
     )
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
 
     class CrashOnAttempt1Strategy(MockStrategy):
         @override
@@ -833,11 +810,10 @@ def test_convergence_loop_handles_evaluation_crash_and_cleans_workspace(
 
 def test_convergence_loop_handles_vector_completion_crash(tmp_path: Path) -> None:
     eval_fail = EvaluationResult(
-        passed=False,
         failures_count=1,
         failing_testcases=[{"name": "t1"}],
     )
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
 
     class CrashCompletionStrategy(MockStrategy):
         @override
@@ -862,7 +838,7 @@ def test_convergence_loop_handles_vector_completion_crash(tmp_path: Path) -> Non
 def test_convergence_loop_evaluation_crash_sets_execution_error_without_fake_testcases(
     tmp_path: Path,
 ) -> None:
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
 
     class AlwaysCrashStrategy(MockStrategy):
         @override
@@ -897,9 +873,8 @@ def test_checkpoint_failure_on_passing_attempt_does_not_abort_loop(
 
     from test_infrastructure.core.workspace import WorkspaceError, WorkspaceManager
 
-    eval_init = EvaluationResult(passed=False, failures_count=1)
+    eval_init = EvaluationResult(failures_count=1)
     eval_pass = EvaluationResult(
-        passed=True,
         successes_count=2,
         coverage_percent=50.0,
         coverage_summary={"lines": {"percent": 50.0}},
@@ -932,9 +907,8 @@ def test_checkpoint_failure_on_passing_attempt_does_not_abort_loop(
 def test_last_resort_recovery_salvages_passing_attempt_on_fatal_crash(
     tmp_path: Path,
 ) -> None:
-    eval_init = EvaluationResult(passed=False, failures_count=1)
+    eval_init = EvaluationResult(failures_count=1)
     eval_pass1 = EvaluationResult(
-        passed=True,
         successes_count=2,
         coverage_percent=50.0,
         coverage_summary={"lines": {"percent": 50.0}},
@@ -1011,9 +985,7 @@ def test_convergence_loop_invokes_agent_setup_workspace_upfront(
             self.setup_called = True
             (workspace_dir / "agent_config.json").write_text("{}", encoding="utf-8")
 
-    strategy = MockStrategy(
-        [EvaluationResult(passed=True, successes_count=1, summary="All passed")]
-    )
+    strategy = MockStrategy([EvaluationResult(successes_count=1, summary="All passed")])
     agent = TrackingAgent()
     loop = ConvergenceLoop(
         strategy,
@@ -1034,19 +1006,15 @@ def test_convergence_loop_invokes_agent_setup_workspace_upfront(
 
 def test_convergence_loop_pruning_net_gaining_attempt(tmp_path: Path) -> None:
     # Initial: 0 tests pass
-    eval_init = EvaluationResult(
-        passed=False,
-    )
+    eval_init = EvaluationResult()
     # Attempt 1: 5 pass, 1 fails (net gain of 5)
     eval_attempt1 = EvaluationResult(
-        passed=False,
         successes_count=5,
         failures_count=1,
         failing_testcases=[{"name": "fail_1"}],
     )
     # Pruned re-evaluation: 5 pass, 0 fail
     eval_pruned = EvaluationResult(
-        passed=True,
         successes_count=5,
         coverage_percent=85.0,
     )
@@ -1070,7 +1038,7 @@ def test_handle_exhaustion_rollback_to_baseline_when_no_attempt_passed(
     tmp_path: Path,
 ) -> None:
     # All evaluations fail with 0 passing tests
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
     strategy = MockStrategy([eval_fail, eval_fail])
 
     class FailingAgent(FakeAgentBinary):
@@ -1147,10 +1115,8 @@ class IntegrityMockStrategy(MockStrategy):
 def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
     tmp_path: Path,
 ) -> None:
-    eval_init = EvaluationResult(passed=False, failures_count=1)
-    eval_attempt = EvaluationResult(
-        passed=True, successes_count=2, summary="Tests passed"
-    )
+    eval_init = EvaluationResult(failures_count=1)
+    eval_attempt = EvaluationResult(successes_count=2, summary="Tests passed")
     strategy = IntegrityMockStrategy([eval_init, eval_attempt])
 
     class CheatingAgent(FakeAgentBinary):
@@ -1203,11 +1169,9 @@ def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
 def test_integrity_gate_warning_carried_to_next_attempt_prompt(
     tmp_path: Path,
 ) -> None:
-    eval_init = EvaluationResult(passed=False, failures_count=1)
-    eval_fail = EvaluationResult(
-        passed=False, failures_count=1, summary="Assertion error"
-    )
-    eval_pass = EvaluationResult(passed=True, successes_count=2, summary="All pass")
+    eval_init = EvaluationResult(failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1, summary="Assertion error")
+    eval_pass = EvaluationResult(successes_count=2, summary="All pass")
     strategy = IntegrityMockStrategy([eval_init, eval_fail, eval_pass])
 
     prompts_received: list[str] = []
@@ -1255,10 +1219,8 @@ def test_integrity_gate_warning_carried_to_next_attempt_prompt(
 def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
     tmp_path: Path,
 ) -> None:
-    eval_init = EvaluationResult(passed=False, failures_count=1)
-    eval_attempt = EvaluationResult(
-        passed=True, successes_count=2, summary="Tests passed"
-    )
+    eval_init = EvaluationResult(failures_count=1)
+    eval_attempt = EvaluationResult(successes_count=2, summary="Tests passed")
     strategy = IntegrityMockStrategy([eval_init, eval_attempt])
 
     class LinkerWrapAgent(FakeAgentBinary):
@@ -1318,7 +1280,7 @@ def test_attempt_patch_diff_is_per_attempt_delta(tmp_path: Path) -> None:
     workspace_dir.mkdir()
     artifacts_dir = tmp_path / "artifacts"
 
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
     strategy = MockStrategy([eval_fail])
 
     def action(ws: Path, prompt: str) -> None:
@@ -1359,7 +1321,7 @@ def test_attempt_patch_diff_excludes_integrity_reverted_edits(tmp_path: Path) ->
         ) -> list[str]:
             return ["forbidden.txt"] if (project_dir / "forbidden.txt").exists() else []
 
-    strategy = GuardedStrategy([EvaluationResult(passed=False, failures_count=1)])
+    strategy = GuardedStrategy([EvaluationResult(failures_count=1)])
 
     def action(ws: Path, prompt: str) -> None:
         (ws / "forbidden.txt").write_text("nope\n", encoding="utf-8")
@@ -1383,8 +1345,8 @@ def test_final_patch_diff_is_cumulative_over_all_attempts(tmp_path: Path) -> Non
     workspace_dir.mkdir()
     artifacts_dir = tmp_path / "artifacts"
 
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
-    eval_pass = EvaluationResult(passed=True, successes_count=2)
+    eval_fail = EvaluationResult(failures_count=1)
+    eval_pass = EvaluationResult(successes_count=2)
     strategy = MockStrategy([eval_fail, eval_fail, eval_pass])
 
     def action(ws: Path, prompt: str) -> None:
@@ -1412,7 +1374,7 @@ def test_final_patch_diff_is_empty_when_run_is_rolled_back(tmp_path: Path) -> No
     workspace_dir.mkdir()
     artifacts_dir = tmp_path / "artifacts"
 
-    eval_fail = EvaluationResult(passed=False, failures_count=1)
+    eval_fail = EvaluationResult(failures_count=1)
     strategy = MockStrategy([eval_fail])
 
     def action(ws: Path, prompt: str) -> None:
@@ -1444,7 +1406,6 @@ def _relocation_patch(
 
 def _failed_relocation_clone() -> EvaluationResult:
     return EvaluationResult(
-        passed=False,
         failures_count=3,
         failing_testcases=[{"name": "clone_only", "test_vector_path": "/gone/1.json"}],
     )
@@ -1453,7 +1414,7 @@ def _failed_relocation_clone() -> EvaluationResult:
 def test_failed_relocation_is_attached_not_merged_initial(
     tmp_path: Path, monkeypatch
 ) -> None:
-    primary = EvaluationResult(passed=True, successes_count=4, summary="local pass")
+    primary = EvaluationResult(successes_count=4, summary="local pass")
     strategy = MockStrategy([primary])
     _relocation_patch(monkeypatch, [(False, _failed_relocation_clone(), "advice text")])
     loop = ConvergenceLoop(
@@ -1476,8 +1437,8 @@ def test_failed_relocation_is_attached_not_merged_initial(
 def test_failed_relocation_build_error_is_not_turned_into_a_failure(
     tmp_path: Path, monkeypatch
 ) -> None:
-    primary = EvaluationResult(passed=True, successes_count=1)
-    clone = EvaluationResult(passed=False, compiler_errors=["error[E0425]"])
+    primary = EvaluationResult(successes_count=1)
+    clone = EvaluationResult(compiler_errors=["error[E0425]"])
     _relocation_patch(monkeypatch, [(False, clone, "advice")])
     loop = ConvergenceLoop(
         MockStrategy([primary]),
@@ -1492,8 +1453,8 @@ def test_failed_relocation_build_error_is_not_turned_into_a_failure(
 def test_failed_relocation_is_attached_not_merged_in_attempt(
     tmp_path: Path, monkeypatch
 ) -> None:
-    initial = EvaluationResult(passed=False, failures_count=1, summary="start")
-    att1 = EvaluationResult(passed=True, successes_count=2, summary="local pass")
+    initial = EvaluationResult(failures_count=1, summary="start")
+    att1 = EvaluationResult(successes_count=2, summary="local pass")
     _relocation_patch(monkeypatch, [(False, _failed_relocation_clone(), "advice text")])
     loop = ConvergenceLoop(
         MockStrategy([initial, att1]),
@@ -1517,8 +1478,8 @@ def test_failed_relocation_is_attached_not_merged_in_attempt(
 def test_passed_relocation_is_attached_and_keeps_passed(
     tmp_path: Path, monkeypatch
 ) -> None:
-    primary = EvaluationResult(passed=True, successes_count=1)
-    clone = EvaluationResult(passed=True, successes_count=1)
+    primary = EvaluationResult(successes_count=1)
+    clone = EvaluationResult(successes_count=1)
     _relocation_patch(monkeypatch, [(True, clone, None)])
     loop = ConvergenceLoop(
         MockStrategy([primary]),

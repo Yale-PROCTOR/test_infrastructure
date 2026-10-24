@@ -19,7 +19,6 @@ def test_rstest_strategy_interface(tmp_path: Path) -> None:
     assert strat.name == "rstest"
 
     eval_pass = EvaluationResult(
-        passed=True,
         successes_count=3,
         coverage_percent=85.0,
     )
@@ -27,11 +26,11 @@ def test_rstest_strategy_interface(tmp_path: Path) -> None:
     assert strat.is_converged(eval_pass, min_coverage=80.0) is True
     assert strat.is_converged(eval_pass, min_coverage=90.0) is False
 
-    eval_no_cov = EvaluationResult(passed=True, successes_count=3)
+    eval_no_cov = EvaluationResult(successes_count=3)
     assert strat.is_converged(eval_no_cov) is True
     assert strat.is_converged(eval_no_cov, min_coverage=80.0) is False
 
-    eval_fail = EvaluationResult(passed=False, successes_count=2, failures_count=1)
+    eval_fail = EvaluationResult(successes_count=2, failures_count=1)
     assert strat.is_converged(eval_fail) is False
 
     prompt = strat.build_prompt(tmp_path, eval_fail, attempt=1)
@@ -95,7 +94,6 @@ def test_rstest_strategy_prune_failing_tests(tmp_path: Path) -> None:
     bad_vec.write_text('{"argv": ["--bad"]}\n', encoding="utf-8")
 
     eval_result = EvaluationResult(
-        passed=False,
         successes_count=1,
         failures_count=1,
         failing_testcases=[

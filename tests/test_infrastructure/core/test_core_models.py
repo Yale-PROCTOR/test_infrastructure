@@ -9,12 +9,12 @@ import pytest
 from test_infrastructure.core.models import (
     EvaluationResult,
     TestGenRunResult,
+    VerificationRun,
 )
 
 
 def test_evaluation_result() -> None:
     res = EvaluationResult(
-        passed=True,
         successes_count=5,
         failures_count=0,
         errors_count=0,
@@ -110,7 +110,7 @@ def test_test_gen_config_aliases_and_strategy_kwargs() -> None:
 
 
 def test_test_gen_run_result() -> None:
-    eval_res = EvaluationResult(passed=True, successes_count=3)
+    eval_res = EvaluationResult(successes_count=3)
     run_res = TestGenRunResult(
         success=True,
         strategy_name="rstest",
@@ -124,32 +124,19 @@ def test_test_gen_run_result() -> None:
 @pytest.mark.parametrize(
     ("fields", "status"),
     [
-        ({"passed": True, "tests_count": 2, "successes_count": 2}, "ok"),
-        ({"passed": False, "tests_count": 2, "failures_count": 1}, "failed"),
-        ({"passed": False, "tests_count": 2, "errors_count": 1}, "failed"),
+        ({"successes_count": 2}, "ok"),
+        ({"successes_count": 1, "skipped_count": 1}, "ok"),
+        ({"successes_count": 1, "failures_count": 1}, "failed"),
+        ({"successes_count": 1, "errors_count": 1}, "failed"),
+        ({"successes_count": 3, "compiler_errors": ["E0425"]}, "build_failed"),
         (
-            {"passed": False, "tests_count": 3, "compiler_errors": ["E0425"]},
+            {"compiler_errors": ["E0425"], "execution_error": "cargo build failed"},
             "build_failed",
         ),
-        (
-            {
-                "passed": False,
-                "tests_count": 3,
-                "compiler_errors": ["E0425"],
-                "execution_error": "cargo build failed",
-            },
-            "build_failed",
-        ),
-        (
-            {"passed": False, "execution_error": "test_vectors/ missing"},
-            "harness_error",
-        ),
-        (
-            {"passed": False, "tests_count": 3, "execution_error": "no report"},
-            "harness_error",
-        ),
-        ({"passed": False}, "no_tests"),
-        ({"passed": False, "tests_count": 0, "summary": "nothing ran"}, "no_tests"),
+        ({"execution_error": "test_vectors/ missing"}, "harness_error"),
+        ({"successes_count": 3, "execution_error": "no report"}, "harness_error"),
+        ({}, "no_tests"),
+        ({"summary": "nothing ran"}, "no_tests"),
     ],
 )
 def test_evaluation_result_status(fields: dict[str, Any], status: str) -> None:
@@ -158,22 +145,77 @@ def test_evaluation_result_status(fields: dict[str, Any], status: str) -> None:
     assert res.passed == (res.status == "ok")
 
 
+def test_passed_is_derived_not_a_constructor_field() -> None:
+    assert "passed" not in EvaluationResult.model_fields
+    assert "passed" in EvaluationResult.model_computed_fields
+    assert (
+        json.loads(EvaluationResult(successes_count=1).model_dump_json())["passed"]
+        is True
+    )
+
+
+def _verification(kind: str, **fields: Any) -> VerificationRun:
+    return VerificationRun(kind=kind, result=EvaluationResult(**fields))
+
+
+def test_failed_verification_makes_an_otherwise_ok_run_failed() -> None:
+    res = EvaluationResult(
+        successes_count=4,
+        verifications=[_verification("relocation", failures_count=2)],
+    )
+    assert res.status == "failed"
+    assert res.passed is False
+    assert res.successes_count == 4
+    assert res.failures_count == 0
+
+
+def test_passing_verifications_keep_the_run_ok() -> None:
+    res = EvaluationResult(
+        successes_count=4,
+        verifications=[
+            _verification("relocation", successes_count=4),
+            _verification("repeat", successes_count=4),
+        ],
+    )
+    assert res.status == "ok"
+    assert res.passed is True
+
+
+def test_verifications_do_not_mask_the_primary_cause() -> None:
+    res = EvaluationResult(
+        compiler_errors=["E0425"],
+        verifications=[_verification("relocation", successes_count=1)],
+    )
+    assert res.status == "build_failed"
+
+
+def test_one_failed_verification_among_many_fails_the_run() -> None:
+    res = EvaluationResult(
+        successes_count=1,
+        verifications=[
+            _verification("relocation", successes_count=1),
+            _verification("repeat", failures_count=1),
+        ],
+    )
+    assert res.passed is False
+
+
 def test_evaluation_result_status_is_serialized() -> None:
-    res = EvaluationResult(passed=False, execution_error="boom")
+    res = EvaluationResult(execution_error="boom")
     assert json.loads(res.model_dump_json())["status"] == "harness_error"
     assert res.model_dump()["status"] == "harness_error"
 
 
 def test_evaluation_result_status_follows_model_copy() -> None:
     """Status is derived, so loop-level `model_copy(update=...)` stays coherent."""
-    res = EvaluationResult(passed=True, successes_count=2)
+    res = EvaluationResult(successes_count=2)
     flipped = res.model_copy(update={"passed": False, "failures_count": 1})
     assert res.status == "ok"
     assert flipped.status == "failed"
 
 
 def test_evaluation_result_warnings_default_to_empty() -> None:
-    res = EvaluationResult(passed=True, successes_count=1)
+    res = EvaluationResult(successes_count=1)
     assert res.warnings == []
     dumped = json.loads(res.model_dump_json())
     assert dumped["warnings"] == []
@@ -181,7 +223,6 @@ def test_evaluation_result_warnings_default_to_empty() -> None:
 
 def test_tests_count_is_the_sum_of_the_outcome_counts() -> None:
     res = EvaluationResult(
-        passed=False,
         successes_count=3,
         failures_count=2,
         errors_count=1,
@@ -197,41 +238,46 @@ def test_tests_count_is_not_a_constructor_field() -> None:
 
 
 def test_tests_count_follows_model_copy() -> None:
-    res = EvaluationResult(passed=True, successes_count=2)
+    res = EvaluationResult(successes_count=2)
     flipped = res.model_copy(update={"passed": False, "failures_count": 1})
     assert res.tests_count == 2
     assert flipped.tests_count == 3
 
 
 def test_tests_count_is_zero_when_nothing_ran() -> None:
-    build_failed = EvaluationResult(passed=False, compiler_errors=["E0425"])
-    harness = EvaluationResult(passed=False, execution_error="no report")
+    build_failed = EvaluationResult(compiler_errors=["E0425"])
+    harness = EvaluationResult(execution_error="no report")
     assert build_failed.tests_count == 0
     assert harness.tests_count == 0
 
 
 def test_verifications_default_to_empty() -> None:
-    assert EvaluationResult(passed=True, successes_count=1).verifications == []
+    assert EvaluationResult(successes_count=1).verifications == []
 
 
 def test_verification_run_round_trips_and_has_its_own_status() -> None:
     from test_infrastructure.core.models import VerificationRun
 
-    inner = EvaluationResult(passed=False, compiler_errors=["error[E0425]"])
+    inner = EvaluationResult(compiler_errors=["error[E0425]"])
     outer = EvaluationResult(
-        passed=True,
         successes_count=1,
         verifications=[VerificationRun(kind="relocation", result=inner)],
     )
     restored = EvaluationResult.model_validate_json(outer.model_dump_json())
     assert restored.verifications[0].kind == "relocation"
     assert restored.verifications[0].result.status == "build_failed"
-    assert restored.status == "ok"
+    assert restored.status == "failed"
+    assert restored.passed is False
 
 
 def test_model_copy_keeps_verifications() -> None:
     from test_infrastructure.core.models import VerificationRun
 
-    run = VerificationRun(kind="relocation", result=EvaluationResult(passed=True))
-    res = EvaluationResult(passed=True, successes_count=1, verifications=[run])
+    run = VerificationRun(
+        kind="relocation",
+        result=EvaluationResult(
+            successes_count=1,
+        ),
+    )
+    res = EvaluationResult(successes_count=1, verifications=[run])
     assert res.model_copy(update={"summary": "x"}).verifications == [run]

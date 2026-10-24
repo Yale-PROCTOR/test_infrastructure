@@ -19,7 +19,6 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     )
 
     eval_res = EvaluationResult(
-        passed=False,
         successes_count=1,
         failures_count=1,
         summary="1 passed, 1 failed",
@@ -71,7 +70,6 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
     eval_res = EvaluationResult(
-        passed=False,
         failures_count=0,
         errors_count=1,
         summary="Compilation failed",
@@ -112,7 +110,7 @@ def test_binary_prompt_includes_project_classification_rubric(tmp_path: Path) ->
     src_dir.mkdir()
     (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
-    eval_res = EvaluationResult(passed=True, successes_count=1, summary="All passed")
+    eval_res = EvaluationResult(successes_count=1, summary="All passed")
     prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
 
     assert "Project Classification & Testing Guardrails" in prompt
@@ -129,7 +127,7 @@ def test_binary_prompt_warns_against_raw_code_auto_complete(tmp_path: Path) -> N
     src_dir.mkdir()
     (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
-    eval_res = EvaluationResult(passed=True, successes_count=1, summary="All passed")
+    eval_res = EvaluationResult(successes_count=1, summary="All passed")
     prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
 
     assert "DO NOT" in prompt
@@ -149,7 +147,7 @@ def test_binary_prompt_references_testing_patterns_guide(tmp_path: Path) -> None
     src_dir.mkdir()
     (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
-    eval_res = EvaluationResult(passed=True, successes_count=1, summary="All passed")
+    eval_res = EvaluationResult(successes_count=1, summary="All passed")
     prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
 
     assert ".scripts/TESTING_PATTERNS.md" in prompt
@@ -163,7 +161,7 @@ def test_binary_prompt_has_no_benchmark_specific_names(tmp_path: Path) -> None:
     src_dir.mkdir()
     (src_dir / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
-    eval_res = EvaluationResult(passed=True, successes_count=1, summary="All passed")
+    eval_res = EvaluationResult(successes_count=1, summary="All passed")
     prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1)
 
     for prohibited in ["chibicc", "b03", "public-tests", "sphincs", "libgit2"]:

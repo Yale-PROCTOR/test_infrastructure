@@ -112,7 +112,6 @@ class ConvergenceLoop:
 
             # No passing result to salvage: return clean structured failure result
             fail_eval = EvaluationResult(
-                passed=False,
                 execution_error=str(e),
                 summary=f"Fatal error during test generation loop: {e}",
             )
@@ -185,7 +184,6 @@ class ConvergenceLoop:
         except Exception as e:
             logger.error("Initial evaluation raised exception: %s", e, exc_info=True)
             eval_result = EvaluationResult(
-                passed=False,
                 execution_error=str(e),
                 summary=f"Initial evaluation failed: {e}",
             )
@@ -217,7 +215,6 @@ class ConvergenceLoop:
             )
             eval_result = eval_result.model_copy(
                 update={
-                    "passed": False,
                     "summary": f"{eval_result.summary}\n\n{reloc_feedback}",
                 }
             )
@@ -249,7 +246,6 @@ class ConvergenceLoop:
                     exc_info=True,
                 )
                 eval_result = EvaluationResult(
-                    passed=False,
                     execution_error=str(e),
                     summary=f"Attempt {attempt} aborted due to unexpected error: {e}",
                 )
@@ -429,7 +425,6 @@ class ConvergenceLoop:
                 exc_info=True,
             )
             new_eval = EvaluationResult(
-                passed=False,
                 execution_error=str(e),
                 summary=f"Evaluation aborted on attempt {attempt}: {e}",
             )
@@ -526,7 +521,6 @@ class ConvergenceLoop:
                 is_conv = False
                 new_eval = new_eval.model_copy(
                     update={
-                        "passed": False,
                         "summary": f"{new_eval.summary}\n\n{reloc_feedback}",
                     }
                 )

@@ -96,7 +96,6 @@ class RstestStrategy(TestGenStrategy):
             cov_summary = run_res.coverage.model_dump()
 
         return EvaluationResult(
-            passed=run_res.ok,
             successes_count=run_res.successes,
             failures_count=run_res.failures,
             errors_count=run_res.errors,

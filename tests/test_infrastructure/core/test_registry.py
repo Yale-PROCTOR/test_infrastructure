@@ -46,7 +46,7 @@ class DummyStrategy(TestGenStrategy):
         timeout_s: float,
         collect_coverage: bool = False,
     ) -> EvaluationResult:
-        return EvaluationResult(passed=True, successes_count=1)
+        return EvaluationResult(successes_count=1)
 
     @override
     def build_prompt(

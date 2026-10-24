@@ -17,18 +17,14 @@ def test_cando2_strategy_metadata_and_convergence() -> None:
     assert strategy.name == "cando2"
 
     eval_pass = EvaluationResult(
-        passed=True,
         successes_count=5,
     )
     assert strategy.is_converged(eval_pass) is True
 
-    eval_no_tests = EvaluationResult(
-        passed=True,
-    )
+    eval_no_tests = EvaluationResult()
     assert strategy.is_converged(eval_no_tests) is False
 
     eval_fail = EvaluationResult(
-        passed=False,
         successes_count=4,
         failures_count=1,
     )
@@ -71,7 +67,7 @@ def test_cando2_strategy_build_prompt(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     strategy = Cando2Strategy()
-    eval_res = EvaluationResult(passed=False, failures_count=1)
+    eval_res = EvaluationResult(failures_count=1)
     prompt = strategy.build_prompt(tmp_path, eval_res, attempt=1)
     assert "Task: Author and Validate Rust Tests via cando2" in prompt
 
@@ -98,9 +94,7 @@ def test_cando2_strategy_coverage_and_convergence(tmp_path: Path, monkeypatch) -
     assert strategy.is_converged(eval_res, min_coverage=None) is True
 
     # No coverage collected when threshold specified
-    eval_no_cov = EvaluationResult(
-        passed=True, successes_count=2, coverage_percent=None
-    )
+    eval_no_cov = EvaluationResult(successes_count=2, coverage_percent=None)
     assert strategy.is_converged(eval_no_cov, min_coverage=80.0) is False
 
 
@@ -242,7 +236,7 @@ def test_cando2_strategy_is_converged_vector_quality_gate(tmp_path: Path) -> Non
     )
 
     strategy = Cando2Strategy()
-    eval_pass = EvaluationResult(passed=True, successes_count=1)
+    eval_pass = EvaluationResult(successes_count=1)
 
     # Rejects placeholder vector
     assert strategy.is_converged(eval_pass, project_dir=tmp_path) is False
@@ -424,7 +418,6 @@ def test_cando2_strategy_prune_failing_tests(tmp_path: Path) -> None:
     (bad_dir / "setup").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
 
     eval_result = EvaluationResult(
-        passed=False,
         successes_count=2,
         failures_count=2,
         failing_testcases=[
