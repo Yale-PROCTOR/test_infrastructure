@@ -1098,6 +1098,33 @@ def test_main_cli_run_json_usage_error_emits_harness_error(
     assert "No test strategy specified" in captured.err
 
 
+def test_main_cli_missing_test_vectors_path_is_usage_error(
+    tmp_path: Path, capsys
+) -> None:
+    """A mistyped --test-vectors path must not silently degrade to 'no vectors'."""
+    import json
+
+    project_dir = _bare_project(tmp_path)
+
+    rc = main(
+        [
+            "run",
+            "rstest",
+            "--project-dir",
+            str(project_dir),
+            "--test-vectors",
+            str(tmp_path / "typo_vectors"),
+            "--json",
+        ]
+    )
+
+    assert rc == 2
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "harness_error"
+    assert "--test-vectors" in data["execution_error"]
+    assert "typo_vectors" in data["execution_error"]
+
+
 def test_main_cli_run_json_missing_project_dir_emits_harness_error(
     tmp_path: Path, capsys
 ) -> None:

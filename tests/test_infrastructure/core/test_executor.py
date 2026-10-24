@@ -173,3 +173,44 @@ def test_harness_error_reported_without_error_count() -> None:
     metrics = build_evaluation_metrics(harness_failure)
     assert metrics["errors_count"] == 0
     assert metrics["passed"] is False
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and "target" not in p.relative_to(root).parts
+    }
+
+
+def test_execute_run_leaves_a_set_up_project_unchanged(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """`run` re-applies the idempotent setup but must not touch a set-up project."""
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+
+    project = tmp_path / "proj"
+    (project / "src").mkdir(parents=True)
+    (project / "Cargo.toml").write_text(
+        '[package]\nname = "proj"\nversion = "0.1.0"\n\n[lib]\nname = "proj"\n',
+        encoding="utf-8",
+    )
+    (project / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+    strategy = Cando2Strategy()
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
+            passed=True, tests_count=1, successes_count=1
+        ),
+    )
+    setup_cfg = TestGenConfig(
+        command="setup", strategy="cando2", target_kind="lib", complete_vectors=False
+    )
+    execute_setup(setup_cfg, project, strategy=strategy)
+    before = _snapshot(project)
+
+    run_cfg = setup_cfg.model_copy(update={"command": "run"})
+    execute_run(run_cfg, project, strategy=strategy)
+
+    assert _snapshot(project) == before

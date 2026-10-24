@@ -167,7 +167,11 @@ def build_parser() -> argparse.ArgumentParser:
         "run",
         parents=[base_parser],
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        help="Run tests and parse results (auto-scaffolding harness if missing)",
+        help=(
+            "Run tests and parse results. Applies --runner/--test-vectors and the "
+            "idempotent harness setup, but never writes a placeholder vector: a "
+            "project without vectors reports harness_error/no_tests."
+        ),
     )
     run_p.add_argument(
         "strategy",
@@ -403,6 +407,10 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
         project_dir, getattr(args, "strategy", None), args.command
     )
 
+    vectors_path = resolve_cli_path(getattr(args, "vectors", None))
+    if vectors_path is not None and not vectors_path.exists():
+        raise CliUsageError(f"--test-vectors path does not exist: {vectors_path}")
+
     target_kind = resolve_target_kind(project_dir, getattr(args, "target_kind", None))
     runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
 
@@ -421,7 +429,7 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
             complete_vectors=bool(getattr(args, "auto_complete", False)),
             bin_override=resolve_cli_path(getattr(args, "bin_override", None)),
             lib_override=resolve_cli_path(getattr(args, "lib_override", None)),
-            vectors=resolve_cli_path(getattr(args, "vectors", None)),
+            vectors=vectors_path,
             runner=runner_path,
             cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
             vector_timeout_s=getattr(args, "vector_timeout", 30.0),

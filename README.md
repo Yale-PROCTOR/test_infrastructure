@@ -40,7 +40,7 @@ testinfra <command> [strategy] [options]
 ### Core Subcommands
 
 #### 1. `run`
-Executes tests, auto-resolving strategy and target kind from `testinfra.toml` if omitted. If the test harness has not yet been set up, `run` automatically scaffolds it first.
+Executes tests, auto-resolving strategy and target kind from `testinfra.toml` if omitted. `run` applies `--runner` / `--test-vectors` and the idempotent harness setup first, but it never writes a placeholder test vector: a project without vectors reports `harness_error` (missing `test_vectors/`) or `no_tests` (empty). Starter vectors come from `setup` and `generate`. Besides `target/` and `Cargo.lock` files created by building, `run` changes nothing in a set-up project; with `--auto-complete` it also builds the runner and fills expected outputs of qualifying vectors.
 ```bash
 # Run tests using manifest-defined strategy
 uv run testinfra run --project-dir path/to/project
@@ -133,7 +133,7 @@ uv run testinfra-stage --input stage_input.json --output stage_output.json [--de
 ### Supported Commands in Stage Configuration
 
 The stage configuration (`stage_input.json::config.command`) supports 4 unified actions:
-- **`"run"`** *(default)*: Runs test suites and evaluates convergence/coverage without invoking coding agents. Automatically scaffolds the harness if missing.
+- **`"run"`** *(default)*: Runs test suites and evaluates convergence/coverage without invoking coding agents. Applies the `runner` / `vectors` config and the idempotent harness setup, but never seeds a placeholder vector (no vectors reports `harness_error` / `no_tests`).
 - **`"generate"`**: Runs the iterative autonomous synthesis loop with a coding agent.
 - **`"setup"`**: Scaffolds test harness and starter vectors, then delivers the staged project.
 - **`"teardown"`**: Cleans up scaffolded harness and test artifacts.
