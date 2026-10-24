@@ -8,6 +8,20 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validat
 EvaluationStatus = Literal["ok", "failed", "build_failed", "harness_error", "no_tests"]
 
 
+class VerificationRun(BaseModel):
+    """An extra run of the same suite that checks the primary result.
+
+    `kind` names the check (`"relocation"` today); `result` is that run's own
+    complete `EvaluationResult`. The primary run is the enclosing result, not an
+    entry of this list.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str
+    result: EvaluationResult
+
+
 class EvaluationResult(BaseModel):
     """Authoritative outcome of one evaluation of a test suite.
 
@@ -31,6 +45,11 @@ class EvaluationResult(BaseModel):
     (no test ran), so counts are comparable across every status; read `status`
     and `compiler_errors` / `execution_error` for why nothing ran.
 
+    `verifications` holds the extra runs that checked the primary one (e.g. the
+    suite re-run in a relocated clone), each a complete `EvaluationResult`. An empty
+    list means no extra check ran. They never overwrite the primary's own counts or
+    failures; the loop sets `passed=False` when one of them failed.
+
     `warnings` lists machine-readable advisories that do not change `passed` or
     `status`, as `"<code>: <text>"` strings. Known codes:
     `test_vector_quality_gate` (every test vector is an empty or unmodified
@@ -52,6 +71,7 @@ class EvaluationResult(BaseModel):
     coverage_percent: float | None = None
     coverage_summary: dict[str, Any] | None = None
     warnings: list[str] = Field(default_factory=list)
+    verifications: list[VerificationRun] = Field(default_factory=list)
 
     @computed_field
     @property
@@ -78,6 +98,9 @@ class EvaluationResult(BaseModel):
             return "no_tests"
         return "failed"
 
+
+VerificationRun.model_rebuild()
+EvaluationResult.model_rebuild()
 
 CommandKind = Literal["generate", "setup", "run", "teardown"]
 StrategyName = Literal["cando2", "rstest"]

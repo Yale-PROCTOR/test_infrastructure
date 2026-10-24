@@ -10,6 +10,7 @@ from test_infrastructure.core.models import (
     EvaluationResult,
     TestGenConfig,
     TestGenRunResult,
+    VerificationRun,
 )
 from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.core.relocation import RelocationVerifier
@@ -197,6 +198,10 @@ class ConvergenceLoop:
                 self.strategy,
                 timeout_s=self.config.timeout_s,
             )
+            relocation_run = VerificationRun(kind="relocation", result=reloc_eval)
+            eval_result = eval_result.model_copy(
+                update={"verifications": [*eval_result.verifications, relocation_run]}
+            )
             if reloc_ok:
                 logger.info("Tests already converged after initial setup.")
                 return self._finalize_run(
@@ -213,9 +218,7 @@ class ConvergenceLoop:
             eval_result = eval_result.model_copy(
                 update={
                     "passed": False,
-                    "failures_count": max(1, reloc_eval.failures_count),
                     "summary": f"{eval_result.summary}\n\n{reloc_feedback}",
-                    "failing_testcases": reloc_eval.failing_testcases,
                 }
             )
 
@@ -511,6 +514,10 @@ class ConvergenceLoop:
                 self.strategy,
                 timeout_s=self.config.timeout_s,
             )
+            relocation_run = VerificationRun(kind="relocation", result=reloc_eval)
+            new_eval = new_eval.model_copy(
+                update={"verifications": [*new_eval.verifications, relocation_run]}
+            )
             if not reloc_ok:
                 logger.warning(
                     "Attempt %d passed locally but failed relocatability verification!",
@@ -520,9 +527,7 @@ class ConvergenceLoop:
                 new_eval = new_eval.model_copy(
                     update={
                         "passed": False,
-                        "failures_count": max(1, reloc_eval.failures_count),
                         "summary": f"{new_eval.summary}\n\n{reloc_feedback}",
-                        "failing_testcases": reloc_eval.failing_testcases,
                     }
                 )
 

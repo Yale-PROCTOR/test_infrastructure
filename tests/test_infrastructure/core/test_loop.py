@@ -1428,3 +1428,105 @@ def test_final_patch_diff_is_empty_when_run_is_rolled_back(tmp_path: Path) -> No
     assert res.success is False
 
     assert (artifacts_dir / "patch.diff").read_text(encoding="utf-8") == ""
+
+
+def _relocation_patch(
+    monkeypatch, results: list[tuple[bool, EvaluationResult, str | None]]
+) -> None:
+    def fake(workspace_dir: Path, strat, timeout_s: float):
+        return results.pop(0)
+
+    monkeypatch.setattr(
+        "test_infrastructure.core.relocation.RelocationVerifier.verify_relocation",
+        fake,
+    )
+
+
+def _failed_relocation_clone() -> EvaluationResult:
+    return EvaluationResult(
+        passed=False,
+        failures_count=3,
+        failing_testcases=[{"name": "clone_only", "test_vector_path": "/gone/1.json"}],
+    )
+
+
+def test_failed_relocation_is_attached_not_merged_initial(
+    tmp_path: Path, monkeypatch
+) -> None:
+    primary = EvaluationResult(passed=True, successes_count=4, summary="local pass")
+    strategy = MockStrategy([primary])
+    _relocation_patch(monkeypatch, [(False, _failed_relocation_clone(), "advice text")])
+    loop = ConvergenceLoop(
+        strategy, FakeAgentBinary(), TestGenConfig(attempts=0, timeout_s=300.0)
+    )
+    res = loop.run(tmp_path)
+
+    final = res.final_evaluation
+    assert res.success is False
+    assert final.passed is False
+    assert final.status == "failed"
+    assert final.successes_count == 4
+    assert final.failures_count == 0
+    assert final.failing_testcases == []
+    assert [v.kind for v in final.verifications] == ["relocation"]
+    assert final.verifications[0].result.failures_count == 3
+    assert "advice text" in final.summary
+
+
+def test_failed_relocation_build_error_is_not_turned_into_a_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    primary = EvaluationResult(passed=True, successes_count=1)
+    clone = EvaluationResult(passed=False, compiler_errors=["error[E0425]"])
+    _relocation_patch(monkeypatch, [(False, clone, "advice")])
+    loop = ConvergenceLoop(
+        MockStrategy([primary]),
+        FakeAgentBinary(),
+        TestGenConfig(attempts=0, timeout_s=300.0),
+    )
+    final = loop.run(tmp_path).final_evaluation
+    assert final.failures_count == 0
+    assert final.verifications[0].result.status == "build_failed"
+
+
+def test_failed_relocation_is_attached_not_merged_in_attempt(
+    tmp_path: Path, monkeypatch
+) -> None:
+    initial = EvaluationResult(passed=False, failures_count=1, summary="start")
+    att1 = EvaluationResult(passed=True, successes_count=2, summary="local pass")
+    _relocation_patch(monkeypatch, [(False, _failed_relocation_clone(), "advice text")])
+    loop = ConvergenceLoop(
+        MockStrategy([initial, att1]),
+        FakeAgentBinary(),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+    final = res.final_evaluation
+
+    assert res.success is False
+    assert final.passed is False
+    assert final.successes_count == 2
+    assert final.failures_count == 0
+    assert final.failing_testcases == []
+    assert final.verifications[0].kind == "relocation"
+    assert final.verifications[0].result.failures_count == 3
+    assert "advice text" in final.summary
+    assert loop._last_passed_eval is None
+
+
+def test_passed_relocation_is_attached_and_keeps_passed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    primary = EvaluationResult(passed=True, successes_count=1)
+    clone = EvaluationResult(passed=True, successes_count=1)
+    _relocation_patch(monkeypatch, [(True, clone, None)])
+    loop = ConvergenceLoop(
+        MockStrategy([primary]),
+        FakeAgentBinary(),
+        TestGenConfig(attempts=0, timeout_s=300.0),
+    )
+    res = loop.run(tmp_path)
+    assert res.success is True
+    assert res.final_evaluation.passed is True
+    assert res.final_evaluation.verifications[0].kind == "relocation"
+    assert res.final_evaluation.verifications[0].result.passed is True

@@ -208,3 +208,30 @@ def test_tests_count_is_zero_when_nothing_ran() -> None:
     harness = EvaluationResult(passed=False, execution_error="no report")
     assert build_failed.tests_count == 0
     assert harness.tests_count == 0
+
+
+def test_verifications_default_to_empty() -> None:
+    assert EvaluationResult(passed=True, successes_count=1).verifications == []
+
+
+def test_verification_run_round_trips_and_has_its_own_status() -> None:
+    from test_infrastructure.core.models import VerificationRun
+
+    inner = EvaluationResult(passed=False, compiler_errors=["error[E0425]"])
+    outer = EvaluationResult(
+        passed=True,
+        successes_count=1,
+        verifications=[VerificationRun(kind="relocation", result=inner)],
+    )
+    restored = EvaluationResult.model_validate_json(outer.model_dump_json())
+    assert restored.verifications[0].kind == "relocation"
+    assert restored.verifications[0].result.status == "build_failed"
+    assert restored.status == "ok"
+
+
+def test_model_copy_keeps_verifications() -> None:
+    from test_infrastructure.core.models import VerificationRun
+
+    run = VerificationRun(kind="relocation", result=EvaluationResult(passed=True))
+    res = EvaluationResult(passed=True, successes_count=1, verifications=[run])
+    assert res.model_copy(update={"summary": "x"}).verifications == [run]
