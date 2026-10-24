@@ -11,10 +11,9 @@ from typing import Literal
 from test_infrastructure.core.agents import get_agent
 from test_infrastructure.core.executor import execute_command
 from test_infrastructure.core.manifest import (
-    read_proctor_target_kind,
     read_project_runner,
     read_project_strategy,
-    read_testinfra_target_kind,
+    resolve_declared_target_kind,
 )
 from test_infrastructure.core.models import (
     EvaluationResult,
@@ -361,16 +360,9 @@ def resolve_strategy_name(
 def resolve_target_kind(
     project_dir: Path, requested_target_kind: str | None
 ) -> Literal["lib", "bin"] | None:
-    """Resolves project target kind (lib or bin) from argument or project manifest."""
-    if requested_target_kind in ("lib", "bin"):
-        return requested_target_kind
-    proctor_kind = read_proctor_target_kind(project_dir)
-    if proctor_kind in ("lib", "bin"):
-        return proctor_kind  # type: ignore[return-value]
-    manifest_kind = read_testinfra_target_kind(project_dir)
-    if manifest_kind in ("lib", "bin"):
-        return manifest_kind
-    return None
+    """Resolves the project target kind: flag, stored decision, then proctor.toml."""
+    kind = resolve_declared_target_kind(project_dir, requested_target_kind)
+    return kind if kind in ("lib", "bin") else None  # type: ignore[return-value]
 
 
 def handle_skeleton(args: argparse.Namespace) -> int:

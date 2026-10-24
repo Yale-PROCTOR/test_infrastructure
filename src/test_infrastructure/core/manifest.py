@@ -128,27 +128,41 @@ def read_proctor_target_kind(project_dir: Path) -> str | None:
 _reported_kind_disagreements: set[tuple[str, str, str, str]] = set()
 
 
-def warn_on_target_kind_disagreement(
+def resolve_declared_target_kind(
     project_dir: Path,
     requested: str | None = None,
     structural: str | None = None,
-) -> None:
-    """Log (once per project) when another source disagrees with proctor.toml.
+) -> str | None:
+    """The kind decided for a project, or None if nothing declares one.
 
-    Resolution is: explicit request, then proctor.toml, then testinfra.toml. Only
-    the order decides which one is used (`structural` is the kind implied by the
-    crate layout, None when ambiguous); this makes a disagreement visible, e.g. a
-    `_lib` benchmark whose proctor.toml was copied from its executable sibling.
+    The kind is decided once and stored in `testinfra.toml`, so every later step
+    (prompt, evaluator, `run`) reads the same answer. Order: an explicit request
+    (`--target-kind`), the stored `testinfra.toml` decision, then `proctor.toml`.
+    A disagreement with `proctor.toml` or with the crate layout (`structural`, None
+    when ambiguous) is logged once per project; it never changes the result.
     """
+    manifest_kind = read_testinfra_target_kind(project_dir)
     proctor_kind = read_proctor_target_kind(project_dir)
-    if proctor_kind is None:
+    if requested in ("lib", "bin"):
+        used, used_source = requested, "--target-kind"
+    elif manifest_kind in ("lib", "bin"):
+        used, used_source = manifest_kind, "testinfra.toml"
+    else:
+        used, used_source = proctor_kind, "proctor.toml"
+    _warn_on_disagreement(project_dir, used, used_source, proctor_kind, structural)
+    return used
+
+
+def _warn_on_disagreement(
+    project_dir: Path,
+    used: str | None,
+    used_source: str,
+    proctor_kind: str | None,
+    structural: str | None,
+) -> None:
+    if proctor_kind is None or used is None:
         return
-    used = requested if requested in ("lib", "bin") else proctor_kind
-    for source, kind in (
-        ("--target-kind", requested),
-        ("testinfra.toml", read_testinfra_target_kind(project_dir)),
-        ("Cargo.toml structure", structural),
-    ):
+    for source, kind in ((used_source, used), ("Cargo.toml structure", structural)):
         if kind not in ("lib", "bin") or kind == proctor_kind:
             continue
         key = (str(project_dir.resolve()), source, kind, used)

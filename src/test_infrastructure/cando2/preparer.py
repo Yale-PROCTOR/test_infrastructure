@@ -92,11 +92,11 @@ def detect_project_kind(
 ) -> Cando2ProjectKind:
     """Detect whether a project should use library or binary test harness.
 
-    Resolution order:
+    Resolution order (the first answer is stored in `testinfra.toml` at setup, so
+    later steps read the same decision):
     1. Explicit `target_kind` argument ('lib' or 'bin').
-    2. Explicit target kind declared in `proctor.toml`
-       ('target_kind' or 'project_kind').
-    3. Explicit `target_kind` declared in `testinfra.toml`.
+    2. The decision stored in `testinfra.toml`.
+    3. Target kind declared in `proctor.toml` ('target_kind' or 'project_kind').
     4. Existing test harness: if `runner/` exists -> 'lib'.
     5. Existing test vectors: inspect JSON structure for
        'lib_state_in'/'lib_state_out' ('lib') or 'stdin'/'argv'/'stdout' ('bin').
@@ -105,26 +105,13 @@ def detect_project_kind(
        - Only [[bin]] and no library -> 'bin'
     7. If unresolved, raises ValueError requiring explicit --target-kind.
     """
-    from test_infrastructure.core.manifest import (
-        read_proctor_target_kind,
-        read_testinfra_target_kind,
-        warn_on_target_kind_disagreement,
-    )
+    from test_infrastructure.core.manifest import resolve_declared_target_kind
 
-    warn_on_target_kind_disagreement(
+    declared = resolve_declared_target_kind(
         project_dir, target_kind, structural=structural_target_kind(project_dir)
     )
-
-    if target_kind in ("lib", "bin"):
-        return target_kind  # type: ignore[return-value]
-
-    proctor_kind = read_proctor_target_kind(project_dir)
-    if proctor_kind in ("lib", "bin"):
-        return proctor_kind  # type: ignore[return-value]
-
-    manifest_kind = read_testinfra_target_kind(project_dir)
-    if manifest_kind in ("lib", "bin"):
-        return manifest_kind  # type: ignore[return-value]
+    if declared in ("lib", "bin"):
+        return declared  # type: ignore[return-value]
 
     layout = Cando2Layout(project_dir)
     if layout.find_runner_dir() is not None:

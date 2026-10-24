@@ -152,15 +152,15 @@ def test_kind_disagreement_with_proctor_toml_is_logged_once(
 
     _kinds(tmp_path, proctor="executable", manifest="lib")
     with caplog.at_level("WARNING"):
-        assert detect_project_kind(tmp_path) == "bin"
-        assert detect_project_kind(tmp_path) == "bin"
+        assert detect_project_kind(tmp_path) == "lib"
+        assert detect_project_kind(tmp_path) == "lib"
 
     messages = [r.getMessage() for r in caplog.records if "proctor.toml" in r.message]
     assert len(messages) == 1
     assert "'bin'" in messages[0]
     assert "testinfra.toml" in messages[0]
     assert "'lib'" in messages[0]
-    assert "using 'bin'" in messages[0]
+    assert "using 'lib'" in messages[0]
 
 
 def test_explicit_kind_that_differs_from_proctor_toml_is_logged(
@@ -256,3 +256,56 @@ def test_structural_kind_is_computed_once_per_project(tmp_path: Path) -> None:
     assert structural_target_kind(tmp_path) == "lib"
     (tmp_path / "Cargo.toml").write_text(_LIB_AND_BIN, encoding="utf-8")
     assert structural_target_kind(tmp_path) == "lib"
+
+
+# --- the kind is decided once and stored: flag > testinfra.toml > proctor.toml ---
+
+
+def test_declared_kind_precedence(tmp_path: Path) -> None:
+    from test_infrastructure.core.manifest import resolve_declared_target_kind
+
+    _kinds(tmp_path, proctor="executable", manifest="lib")
+    assert resolve_declared_target_kind(tmp_path, "bin") == "bin"
+    assert resolve_declared_target_kind(tmp_path) == "lib"
+
+    only_proctor = tmp_path / "p"
+    _kinds(only_proctor, proctor="library", manifest=None)
+    assert resolve_declared_target_kind(only_proctor) == "lib"
+
+    nothing = tmp_path / "n"
+    nothing.mkdir()
+    assert resolve_declared_target_kind(nothing) is None
+
+
+def test_stored_decision_survives_a_later_resolution_without_the_flag(
+    tmp_path: Path,
+) -> None:
+    """setup(flag=lib) stores `lib`; the prompt, evaluator and `run` ask without it."""
+    from test_infrastructure.cando2.preparer import detect_project_kind
+    from test_infrastructure.cando2.prompts import build_cando2_prompt
+    from test_infrastructure.core.manifest import write_manifest
+    from test_infrastructure.core.models import EvaluationResult
+
+    _kinds(tmp_path, proctor="executable", manifest=None)
+    (tmp_path / "Cargo.toml").write_text(_LIB_AND_BIN, encoding="utf-8")
+    write_manifest(tmp_path, strategy="cando2", target_kind="lib")
+
+    assert detect_project_kind(tmp_path) == "lib"
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), attempt=1)
+    assert "Project Kind: `lib`" in prompt
+
+
+def test_cli_and_stage_use_the_same_precedence(tmp_path: Path) -> None:
+    from test_infrastructure.main import resolve_target_kind
+
+    _kinds(tmp_path, proctor="executable", manifest="lib")
+    assert resolve_target_kind(tmp_path, None) == "lib"
+    assert resolve_target_kind(tmp_path, "bin") == "bin"
+
+
+def test_rstest_detection_honours_the_stored_decision(tmp_path: Path) -> None:
+    from test_infrastructure.rstest.preparer import detect_project_kind
+
+    _kinds(tmp_path, proctor="executable", manifest="lib")
+    (tmp_path / "Cargo.toml").write_text(_LIB_AND_BIN, encoding="utf-8")
+    assert detect_project_kind(tmp_path / "Cargo.toml", tmp_path) == "lib"

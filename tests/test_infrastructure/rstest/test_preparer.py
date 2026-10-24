@@ -86,14 +86,14 @@ path = "src/main.rs"
 
     # 4. Read from testinfra.toml manifest (Option 3)
     write_manifest(tmp_path, strategy="rstest", target_kind="lib")
-    # With proctor.toml present ("executable" -> "bin"), proctor.toml takes
-    # precedence over testinfra.toml ("lib")
-    assert detect_project_kind(cargo_toml, tmp_path) == "bin"
+    # The stored decision (testinfra.toml, "lib") outranks proctor.toml
+    # ("executable" -> "bin"): the kind is decided once and then reused.
+    assert detect_project_kind(cargo_toml, tmp_path) == "lib"
 
     # Explicit argument takes precedence over proctor.toml
     assert detect_project_kind(cargo_toml, tmp_path, target_kind="lib") == "lib"
 
-    # When proctor.toml is removed, testinfra.toml is respected
+    # Removing proctor.toml changes nothing: the stored decision is respected
     (tmp_path / "proctor.toml").unlink()
     assert detect_project_kind(cargo_toml, tmp_path) == "lib"
 

@@ -9,6 +9,7 @@ from test_infrastructure.core.manifest import (
     read_project_strategy,
     read_testinfra_target_kind,
     remove_manifest,
+    resolve_declared_target_kind,
     write_manifest,
 )
 
@@ -20,6 +21,7 @@ __all__ = [
     "read_proctor_target_kind",
     "read_project_strategy",
     "read_testinfra_target_kind",
+    "resolve_declared_target_kind",
     "remove_manifest",
     "write_manifest",
 ]

@@ -93,21 +93,11 @@ def detect_project_kind(
     target_kind: str | None = None,
 ) -> ProjectKind:
     root = project_dir or cargo_toml.parent
-    if target_kind in ("lib", "bin"):
-        return target_kind  # type: ignore[return-value]
+    from test_infrastructure.core.manifest import resolve_declared_target_kind
 
-    from test_infrastructure.core.manifest import (
-        read_proctor_target_kind,
-        read_testinfra_target_kind,
-    )
-
-    proctor_kind = read_proctor_target_kind(root)
-    if proctor_kind in ("lib", "bin"):
-        return proctor_kind  # type: ignore[return-value]
-
-    manifest_kind = read_testinfra_target_kind(root)
-    if manifest_kind in ("lib", "bin"):
-        return manifest_kind  # type: ignore[return-value]
+    declared = resolve_declared_target_kind(root, target_kind)
+    if declared in ("lib", "bin"):
+        return declared  # type: ignore[return-value]
 
     # Existing test harness check
     int_tests = root / "tests" / "int_tests.rs"

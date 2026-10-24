@@ -14,9 +14,8 @@ from test_infrastructure.core.executor import (
     format_evaluation_error,
 )
 from test_infrastructure.core.manifest import (
-    read_proctor_target_kind,
     read_project_runner,
-    read_testinfra_target_kind,
+    resolve_declared_target_kind,
 )
 from test_infrastructure.core.models import (
     EvaluationResult,
@@ -78,13 +77,9 @@ def build_stage_config(stage_input: StageInput) -> TestGenConfig:
             if runner_from_manifest:
                 raw_config["runner"] = runner_from_manifest
         if "target_kind" not in raw_config:
-            target_kind_from_proctor = read_proctor_target_kind(src_rust)
-            if target_kind_from_proctor:
-                raw_config["target_kind"] = target_kind_from_proctor
-            else:
-                target_kind_from_manifest = read_testinfra_target_kind(src_rust)
-                if target_kind_from_manifest:
-                    raw_config["target_kind"] = target_kind_from_manifest
+            declared_kind = resolve_declared_target_kind(src_rust)
+            if declared_kind:
+                raw_config["target_kind"] = declared_kind
 
     return TestGenConfig.model_validate(raw_config)
 
