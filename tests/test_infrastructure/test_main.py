@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from test_infrastructure.main import main, resolve_cli_path
+import pytest
+
+from test_infrastructure.main import build_parser, main, resolve_cli_path
 
 
 def test_resolve_cli_path_none() -> None:
@@ -1148,3 +1150,22 @@ def test_main_cli_run_json_unexpected_exception_emits_harness_error(
     assert data["status"] == "harness_error"
     assert "runner exploded" in data["execution_error"]
     assert "runner exploded" in captured.err
+
+
+@pytest.mark.parametrize("strategy", ["cando2", "rstest"])
+@pytest.mark.parametrize("flag", ["--test-vectors", "--vectors"])
+def test_cli_vectors_flag_and_its_alias(
+    strategy: str, flag: str, tmp_path: Path
+) -> None:
+    """`--test-vectors` is the canonical flag; `--vectors` stays as an alias."""
+    args = build_parser().parse_args(
+        ["run", strategy, "--project-dir", str(tmp_path), flag, str(tmp_path / "v")]
+    )
+    assert args.vectors == tmp_path / "v"
+
+
+def test_cli_test_vectors_flag_is_documented_canonically(capsys) -> None:
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["run", "--help"])
+    help_text = capsys.readouterr().out
+    assert "--test-vectors" in help_text

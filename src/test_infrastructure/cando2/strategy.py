@@ -117,10 +117,12 @@ class Cando2Strategy(TestGenStrategy):
     def add_cli_arguments(cls, parser: Any) -> None:
         """Register cando2-specific CLI options."""
         parser.add_argument(
+            "--test-vectors",
             "--vectors",
+            dest="vectors",
             type=Path,
             default=None,
-            help="Directory with initial test vector JSONs",
+            help="Directory with initial test vector JSONs (alias: --vectors)",
         )
         parser.add_argument(
             "--runner",
