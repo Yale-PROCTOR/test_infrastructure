@@ -304,13 +304,14 @@ Detailed execution evidence is recorded in `outputs.artifacts_dir` (or `<run_dir
 artifacts_dir/
 ├── summary.json                    # Overall run metrics, status, iterations & telemetry
 ├── coverage.json                   # LLVM source code coverage breakdown (if enabled)
+├── patch.diff                      # Cumulative deliverable patch: baseline -> final workspace
 └── attempts/
     ├── attempt_1/
     │   ├── prompt.md               # Context-aware prompt provided to the agent
     │   ├── agent.jsonl             # Raw agent JSON event stream
     │   ├── agent.log               # Human-readable agent trajectory log
     │   ├── evaluation.txt          # Test runner feedback and compiler diagnostics
-    │   └── patch.diff              # Git diff of edits made during this attempt
+    │   └── patch.diff              # Git diff of edits made during this attempt only (incl. new files)
     └── attempt_2/
         └── ...
 ```

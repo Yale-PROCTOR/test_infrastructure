@@ -1316,3 +1316,129 @@ def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
         in res.final_evaluation.summary
     )
     assert "build.rs" in res.final_evaluation.summary
+
+
+def _attempt_patch(artifacts_dir: Path, attempt: int) -> str:
+    return (artifacts_dir / "attempts" / f"attempt_{attempt}" / "patch.diff").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_attempt_patch_diff_is_per_attempt_delta(tmp_path: Path) -> None:
+    """Each attempt's patch.diff holds only that attempt's edits (incl. new files)."""
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    strategy = MockStrategy([eval_fail])
+
+    def action(ws: Path, prompt: str) -> None:
+        if "attempt 1" in prompt:
+            (ws / "first.txt").write_text("first\n", encoding="utf-8")
+        elif "attempt 3" in prompt:
+            (ws / "third.txt").write_text("third\n", encoding="utf-8")
+        # attempt 2 makes no edits
+
+    loop = ConvergenceLoop(
+        strategy,
+        FakeAgentBinary(action=action),
+        TestGenConfig(attempts=3, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+    loop.run(workspace_dir)
+
+    first = _attempt_patch(artifacts_dir, 1)
+    assert "+++ b/first.txt" in first
+    assert "third.txt" not in first
+
+    assert _attempt_patch(artifacts_dir, 2) == ""
+
+    third = _attempt_patch(artifacts_dir, 3)
+    assert "+++ b/third.txt" in third
+    assert "first.txt" not in third
+
+
+def test_attempt_patch_diff_excludes_integrity_reverted_edits(tmp_path: Path) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    class GuardedStrategy(MockStrategy):
+        @override
+        def validate_workspace_integrity(
+            self, project_dir: Path, base_commit: str
+        ) -> list[str]:
+            return ["forbidden.txt"] if (project_dir / "forbidden.txt").exists() else []
+
+    strategy = GuardedStrategy(
+        [EvaluationResult(passed=False, tests_count=1, failures_count=1)]
+    )
+
+    def action(ws: Path, prompt: str) -> None:
+        (ws / "forbidden.txt").write_text("nope\n", encoding="utf-8")
+        (ws / "allowed.txt").write_text("ok\n", encoding="utf-8")
+
+    loop = ConvergenceLoop(
+        strategy,
+        FakeAgentBinary(action=action),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+    loop.run(workspace_dir)
+
+    patch = _attempt_patch(artifacts_dir, 1)
+    assert "+++ b/allowed.txt" in patch
+    assert "forbidden.txt" not in patch
+
+
+def test_final_patch_diff_is_cumulative_over_all_attempts(tmp_path: Path) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_pass = EvaluationResult(passed=True, tests_count=2, successes_count=2)
+    strategy = MockStrategy([eval_fail, eval_fail, eval_pass])
+
+    def action(ws: Path, prompt: str) -> None:
+        name = "one.txt" if "attempt 1" in prompt else "two.txt"
+        (ws / name).write_text(f"{name}\n", encoding="utf-8")
+
+    loop = ConvergenceLoop(
+        strategy,
+        FakeAgentBinary(action=action),
+        TestGenConfig(attempts=2, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+    res = loop.run(workspace_dir)
+    assert res.success is True
+
+    final = (artifacts_dir / "patch.diff").read_text(encoding="utf-8")
+    assert "+++ b/one.txt" in final
+    assert "+++ b/two.txt" in final
+    # Only generation edits, not the harness scaffold that existed at the baseline.
+    assert "setup_done.txt" not in final
+
+
+def test_final_patch_diff_is_empty_when_run_is_rolled_back(tmp_path: Path) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+
+    eval_fail = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    strategy = MockStrategy([eval_fail])
+
+    def action(ws: Path, prompt: str) -> None:
+        (ws / "wasted.txt").write_text("x\n", encoding="utf-8")
+
+    loop = ConvergenceLoop(
+        strategy,
+        FakeAgentBinary(action=action),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+    res = loop.run(workspace_dir)
+    assert res.success is False
+
+    assert (artifacts_dir / "patch.diff").read_text(encoding="utf-8") == ""

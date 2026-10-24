@@ -478,3 +478,42 @@ def test_is_safe_build_script_diff_edge_cases(tmp_path: Path) -> None:
     safe, msg = WorkspaceManager.is_safe_build_script_diff(tmp_path, checkpoint)
     assert safe is True
     assert msg == ""
+
+
+def test_get_diff_includes_untracked_files(tmp_path: Path) -> None:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "tracked.txt").write_text("base\n", encoding="utf-8")
+    base = WorkspaceManager.create_checkpoint(proj, "baseline")
+
+    (proj / "new_vector.json").write_text('{"argv": []}\n', encoding="utf-8")
+
+    diff = WorkspaceManager.get_diff(proj, base_commit=base)
+    assert "+++ b/new_vector.json" in diff
+    assert '+{"argv": []}' in diff
+
+
+def test_get_diff_does_not_break_following_checkpoint(tmp_path: Path) -> None:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "tracked.txt").write_text("base\n", encoding="utf-8")
+    base = WorkspaceManager.create_checkpoint(proj, "baseline")
+    (proj / "new.txt").write_text("new\n", encoding="utf-8")
+
+    assert "new.txt" in WorkspaceManager.get_diff(proj, base_commit=base)
+    after = WorkspaceManager.create_checkpoint(proj, "attempt 1")
+
+    assert after != base
+    assert WorkspaceManager.get_diff(proj, base_commit=after) == ""
+    assert "new.txt" in WorkspaceManager.get_diff(proj, base_commit=base)
+
+
+def test_get_diff_ignores_gitignored_files(tmp_path: Path) -> None:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / ".gitignore").write_text("target/\n", encoding="utf-8")
+    base = WorkspaceManager.create_checkpoint(proj, "baseline")
+    (proj / "target").mkdir()
+    (proj / "target" / "artifact.o").write_text("binary", encoding="utf-8")
+
+    assert WorkspaceManager.get_diff(proj, base_commit=base) == ""

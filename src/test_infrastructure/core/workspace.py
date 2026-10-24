@@ -322,8 +322,14 @@ class WorkspaceManager:
 
     @classmethod
     def get_diff(cls, project_dir: Path, base_commit: str = "HEAD~1") -> str:
-        """Returns the diff against base_commit or HEAD."""
+        """Returns the diff of the working tree against base_commit.
+
+        New (untracked, non-ignored) files are included: they are marked
+        intent-to-add first, since a plain `git diff` omits them. The marker only
+        touches the index and is cleared by the next checkpoint or hard reset.
+        """
         project_dir = project_dir.resolve()
+        cls._run_git_cmd(project_dir, ["add", "--intent-to-add", "."], check=False)
         res = cls._run_git_cmd(project_dir, ["diff", base_commit], check=False)
         return res.stdout
 

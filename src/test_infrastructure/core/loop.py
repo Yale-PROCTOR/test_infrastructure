@@ -42,6 +42,7 @@ class ConvergenceLoop:
         self.artifacts_dir = artifacts_dir
         self._last_passed_eval: EvaluationResult | None = None
         self._last_passing_checkpoint: str = "HEAD"
+        self._baseline_checkpoint: str | None = None
         self._telemetry: TelemetryCollector = TelemetryCollector()
 
     def run(
@@ -56,6 +57,7 @@ class ConvergenceLoop:
         art_dir = target_art_dir.resolve() if target_art_dir is not None else None
 
         self._last_passed_eval = None
+        self._baseline_checkpoint = None
         self._last_passing_checkpoint = "HEAD"
         self._telemetry = TelemetryCollector()
 
@@ -167,6 +169,7 @@ class ConvergenceLoop:
         checkpoint_before_attempts = WorkspaceManager.create_checkpoint(
             workspace_dir, "testgen: harness setup"
         )
+        self._baseline_checkpoint = checkpoint_before_attempts
 
         # 2. Initial evaluation
         collect_cov = (
@@ -228,6 +231,7 @@ class ConvergenceLoop:
                     eval_result=eval_result,
                     attempt=attempt,
                     checkpoint_before_attempts=checkpoint_before_attempts,
+                    last_checkpoint=last_checkpoint,
                     collect_cov=collect_cov,
                     telemetry=telemetry,
                     art_dir=art_dir,
@@ -306,6 +310,7 @@ class ConvergenceLoop:
         eval_result: EvaluationResult,
         attempt: int,
         checkpoint_before_attempts: str,
+        last_checkpoint: str,
         collect_cov: bool,
         telemetry: TelemetryCollector,
         art_dir: Path | None,
@@ -477,7 +482,9 @@ class ConvergenceLoop:
                 }
             )
 
-        diff_text = WorkspaceManager.get_diff(workspace_dir, checkpoint_before_attempts)
+        # Edits made during this attempt only: relative to the checkpoint that
+        # preceded it, not to the baseline before attempt 1.
+        diff_text = WorkspaceManager.get_diff(workspace_dir, last_checkpoint)
 
         if art_dir:
             attempt_dir = art_dir / "attempts" / f"attempt_{attempt}"
@@ -779,6 +786,9 @@ class ConvergenceLoop:
 
         metrics_dict = session_telemetry.to_dict()
 
+        if art_dir:
+            self._record_final_patch(art_dir, workspace_dir)
+
         run_res = TestGenRunResult(
             success=success,
             strategy_name=self.strategy.name,
@@ -795,6 +805,19 @@ class ConvergenceLoop:
                 telemetry=session_telemetry,
             )
         return run_res
+
+    def _record_final_patch(self, art_dir: Path, workspace_dir: Path) -> None:
+        """Write the cumulative deliverable patch (baseline -> final workspace)."""
+        if self._baseline_checkpoint is None:
+            return
+        try:
+            diff = WorkspaceManager.get_diff(workspace_dir, self._baseline_checkpoint)
+            art_dir.mkdir(parents=True, exist_ok=True)
+            (art_dir / "patch.diff").write_text(diff, encoding="utf-8")
+        except Exception as e:
+            logger.warning(
+                "Failed to write cumulative patch.diff to %s: %s", art_dir, e
+            )
 
     def _record_attempt_artifacts(
         self,
