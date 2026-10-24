@@ -40,7 +40,7 @@ def test_test_gen_config_defaults() -> None:
     assert cfg.vector_timeout_s == 30.0
     assert cfg.runner is None
     assert cfg.cando2_path is None
-    assert cfg.complete_vectors is True
+    assert cfg.complete_vectors is False
 
 
 def test_test_gen_config_custom() -> None:
@@ -287,4 +287,30 @@ def test_summary_is_not_part_of_the_result() -> None:
     assert "summary" not in EvaluationResult.model_fields
     assert "summary" not in json.loads(
         EvaluationResult(successes_count=1).model_dump_json()
+    )
+
+
+def test_complete_vectors_defaults_to_on_only_for_generate() -> None:
+    from test_infrastructure.core.models import TestGenConfig
+
+    for command in ("run", "setup", "teardown"):
+        assert TestGenConfig(command=command).complete_vectors is False
+    assert TestGenConfig(command="generate", agent="fake").complete_vectors is True
+
+
+def test_complete_vectors_explicit_value_wins_for_every_command() -> None:
+    from test_infrastructure.core.models import TestGenConfig
+
+    assert TestGenConfig(command="run", complete_vectors=True).complete_vectors is True
+    assert (
+        TestGenConfig(
+            command="generate", agent="fake", complete_vectors=False
+        ).complete_vectors
+        is False
+    )
+    assert (
+        TestGenConfig.model_validate(
+            {"command": "run", "auto_complete": True}
+        ).complete_vectors
+        is True
     )

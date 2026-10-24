@@ -23,7 +23,7 @@ model = { type = "string", default = "", doc = "Model identifier to pass to agen
 attempts = { type = "integer", default = 3, doc = "Maximum iteration attempts for convergence" }
 collect_coverage = { type = "boolean", default = true, doc = "Collect LLVM source code coverage" }
 min_coverage = { type = "float", default = 80.0, doc = "Minimum line coverage percentage required for convergence" }
-complete_vectors = { type = "boolean", default = true, doc = "Automatically complete expected outputs for qualifying test vectors" }
+complete_vectors = { type = "boolean", default = false, doc = "Automatically complete expected outputs for qualifying test vectors. Rewrites the project, so it defaults to true only when command = generate" }
 vector_timeout_s = { type = "float", default = 30.0, doc = "Timeout in seconds for individual test vectors" }
 runner = { type = "string", default = "", doc = "Path to initial cando2 library runner directory (not taken from inputs.test_package)" }
 vectors = { type = "string", default = "", doc = "Path to a directory of external test vectors to seed the project with" }

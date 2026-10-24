@@ -741,6 +741,27 @@ def test_build_stage_config_ignores_test_package(tmp_path: Path) -> None:
     assert config.vectors is None
 
 
+def test_build_stage_config_run_does_not_complete_vectors_by_default(
+    tmp_path: Path,
+) -> None:
+    """`run` must not rewrite the evaluated project unless asked to."""
+    stage_in = StageInput(
+        run_id="r",
+        stage_id="test_generation",
+        inputs=InputArtifacts(),
+        config={"command": "run", "strategy": "cando2"},
+    )
+    assert build_stage_config(stage_in).complete_vectors is False
+
+    opted_in = StageInput(
+        run_id="r",
+        stage_id="test_generation",
+        inputs=InputArtifacts(),
+        config={"command": "run", "strategy": "cando2", "complete_vectors": True},
+    )
+    assert build_stage_config(opted_in).complete_vectors is True
+
+
 def test_build_stage_config_runner_and_vectors_come_from_config(
     tmp_path: Path,
 ) -> None:

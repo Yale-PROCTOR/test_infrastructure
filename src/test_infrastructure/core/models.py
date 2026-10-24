@@ -129,7 +129,7 @@ class TestGenConfig(BaseModel):
     vectors: Path | None = None
     collect_coverage: bool = False
     min_coverage: float | None = Field(default=None, ge=0.0, le=100.0)
-    complete_vectors: bool = True
+    complete_vectors: bool = False
     vector_timeout_s: float = Field(default=30.0, gt=0.0)
     runner: Path | None = None
     cando2_path: Path | None = None
@@ -146,6 +146,11 @@ class TestGenConfig(BaseModel):
             if "auto_complete" in data and "complete_vectors" not in data:
                 data = dict(data)
                 data["complete_vectors"] = data.pop("auto_complete")
+            # Completing vectors rewrites the project, so it is on by default only
+            # for `generate`; every other command must be asked for it explicitly.
+            if "complete_vectors" not in data:
+                data = dict(data)
+                data["complete_vectors"] = data.get("command") == "generate"
         return data
 
     @model_validator(mode="after")
