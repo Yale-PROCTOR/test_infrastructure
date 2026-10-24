@@ -11,9 +11,11 @@ from test_infrastructure.cando2.preparer import (
     Cando2Layout,
     Cando2Preparer,
     detect_project_kind,
+    get_local_cando2_path,
 )
 from test_infrastructure.cando2.prompts import build_cando2_prompt
 from test_infrastructure.cando2.runner import Cando2Runner
+from test_infrastructure.cando2.vendored import VendoredCrateGuard
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.protocols import TestGenStrategy
@@ -106,6 +108,13 @@ class Cando2Strategy(TestGenStrategy):
         self._lib_override = lib_override
         self._vector_timeout_s = vector_timeout_s
         self._last_project_dir = None
+        self._vendored_guard: VendoredCrateGuard | None = None
+
+    def watch_vendored_crate(self) -> None:
+        """Snapshot the cando2 crate so edits to it can be detected and undone."""
+        self._vendored_guard = VendoredCrateGuard(
+            self._cando2_path or get_local_cando2_path()
+        )
 
     @property
     @override
@@ -181,6 +190,8 @@ class Cando2Strategy(TestGenStrategy):
         )
         resolved_kind = detect_project_kind(project_dir, target_kind=target_kind)
         write_manifest(project_dir, strategy=self.name, target_kind=resolved_kind)
+        if seed_agent_assets:
+            self.watch_vendored_crate()
 
     @override
     def evaluate(
@@ -394,10 +405,11 @@ class Cando2Strategy(TestGenStrategy):
                 forbidden_edits.append(posix_path)
                 continue
 
-            # 5. Any Rust source files outside runner/ or build.rs
+            # 5. Any Rust source files outside runner/src/ or build.rs (runner/target
+            # holds build output, and a copied crate under runner/ is not allowed)
             if (
                 posix_path.endswith(".rs")
-                and not posix_path.startswith("runner/")
+                and not posix_path.startswith(("runner/src/", "runner/target/"))
                 and posix_path != "build.rs"
             ):
                 forbidden_edits.append(posix_path)
@@ -416,5 +428,8 @@ class Cando2Strategy(TestGenStrategy):
                     )
                     forbidden_edits.append(posix_path)
                 continue
+
+        if self._vendored_guard is not None:
+            forbidden_edits.extend(self._vendored_guard.restore_changes())
 
         return sorted(forbidden_edits)
