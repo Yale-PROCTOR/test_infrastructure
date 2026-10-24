@@ -23,6 +23,7 @@ from test_infrastructure.core.models import (
     TestGenRunResult,
 )
 from test_infrastructure.core.registry import get_strategy_factories
+from test_infrastructure.core.render import render_evaluation
 from test_infrastructure.core.workspace import (
     WorkspaceManager,
     redirect_streams,
@@ -465,12 +466,12 @@ def render_cli_output(
         if getattr(args, "json", False):
             print(result.model_dump_json())
         else:
-            print(result.summary)
+            print(render_evaluation(result))
         return EXIT_OK if success else EXIT_NOT_OK
 
     if config.command == "generate":
         assert isinstance(result, TestGenRunResult)
-        print(result.final_evaluation.summary)
+        print(render_evaluation(result.final_evaluation))
         if not success:
             logger.error("Test generation did not converge.")
             return EXIT_NOT_OK

@@ -1176,3 +1176,38 @@ def test_cli_test_vectors_flag_is_documented_canonically(capsys) -> None:
         build_parser().parse_args(["run", "--help"])
     help_text = capsys.readouterr().out
     assert "--test-vectors" in help_text
+
+
+def test_main_cli_run_human_output_is_rendered_from_the_fields(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    from test_infrastructure.core.models import EvaluationResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
+            successes_count=1,
+            failures_count=1,
+            failing_testcases=[{"name": "fail1", "message": "assertion error"}],
+            summary="STALE SUMMARY TEXT",
+        ),
+    )
+
+    rc = main(["run", "rstest", "--project-dir", str(project_dir)])
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "fail1: assertion error" in out
+    assert "STALE SUMMARY TEXT" not in out

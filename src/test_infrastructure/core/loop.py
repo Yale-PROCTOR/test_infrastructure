@@ -14,6 +14,7 @@ from test_infrastructure.core.models import (
 )
 from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.core.relocation import RelocationVerifier
+from test_infrastructure.core.render import render_evaluation
 from test_infrastructure.core.telemetry import (
     RunSummary,
     SessionTelemetry,
@@ -497,7 +498,7 @@ class ConvergenceLoop:
                 attempt_dir=attempt_dir,
                 prompt=prompt,
                 log=agent_result.stdout,
-                feedback=new_eval.summary,
+                feedback=render_evaluation(new_eval),
                 diff=diff_text,
                 rendered_log=rendered_log,
             )

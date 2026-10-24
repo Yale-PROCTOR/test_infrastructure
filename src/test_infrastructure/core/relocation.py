@@ -7,8 +7,9 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.models import EvaluationResult, VerificationRun
 from test_infrastructure.core.protocols import TestGenStrategy
+from test_infrastructure.core.render import render_verification
 
 logger = logging.getLogger(__name__)
 
@@ -96,35 +97,6 @@ class RelocationVerifier:
     @classmethod
     def format_relocation_feedback(cls, evaluation: EvaluationResult) -> str:
         """Formats actionable feedback for coding agent when relocation fails."""
-        lines = [
-            "### Relocation Verification FAILED",
-            (
-                "The test suite passed in the current workspace, but failed when "
-                "relocated to an isolated path."
-            ),
-            (
-                "This indicates that test oracles or harnesses contain hardcoded "
-                "absolute filesystem paths, working directory paths (pwd), or "
-                "binary path invocations (argv[0])."
-            ),
-            "",
-            "To resolve this:",
-            "1. Inspect the failing test case differences below.",
-            (
-                "2. If the failure is due to a path or usage message containing the "
-                'binary name or directory, set `"is_regex": true` in the vector and '
-                "replace the hardcoded path with a wildcard (e.g. `\\S+` or `.*`)."
-            ),
-            "3. Ensure tests do not assert on literal absolute paths.",
-            "",
-            "Failing Details in Relocated Workspace:",
-            evaluation.summary,
-        ]
-        if evaluation.failing_testcases:
-            lines.append("\nFailing Testcases:")
-            for tc in evaluation.failing_testcases:
-                name = tc.get("name", "unknown")
-                diff = tc.get("diff") or tc.get("message") or ""
-                lines.append(f"- Test `{name}`:\n```text\n{diff}\n```")
-
-        return "\n".join(lines)
+        return render_verification(
+            VerificationRun(kind="relocation", result=evaluation)
+        )

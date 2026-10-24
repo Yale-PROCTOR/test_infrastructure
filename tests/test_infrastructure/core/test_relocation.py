@@ -117,6 +117,8 @@ def test_verify_relocation_failure_and_feedback(tmp_path: Path) -> None:
     assert "01_argv0" in feedback
     assert "- /old/path" in feedback
     assert '"is_regex": true' in feedback
+    # Built from the fields, not from the clone's free-text summary.
+    assert "1 passed, 1 failed in clone" not in feedback
     # Verify cleanup
     assert not mock_strat.evaluate_calls[0].exists()
 

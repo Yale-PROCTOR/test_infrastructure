@@ -1534,3 +1534,34 @@ def test_passed_relocation_is_attached_and_keeps_passed(
     assert res.final_evaluation.passed is True
     assert res.final_evaluation.verifications[0].kind == "relocation"
     assert res.final_evaluation.verifications[0].result.passed is True
+
+
+def test_attempt_evaluation_artifact_is_rendered_from_the_fields(
+    tmp_path: Path,
+) -> None:
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+    strategy = MockStrategy(
+        [
+            EvaluationResult(failures_count=1),
+            EvaluationResult(
+                failures_count=1,
+                failing_testcases=[{"name": "vec7", "message": "wrong output"}],
+                summary="STALE SUMMARY TEXT",
+            ),
+        ]
+    )
+    loop = ConvergenceLoop(
+        strategy,
+        FakeAgentBinary(),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    )
+    loop.run(workspace_dir)
+
+    text = (artifacts_dir / "attempts" / "attempt_1" / "evaluation.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "vec7: wrong output" in text
+    assert "STALE SUMMARY TEXT" not in text
