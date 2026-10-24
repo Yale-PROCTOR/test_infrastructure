@@ -22,7 +22,7 @@ path = "src/main.rs"
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
-    eval_initial = EvaluationResult(summary="No tests found")
+    eval_initial = EvaluationResult()
     prompt = build_rstest_prompt(tmp_path, eval_initial, attempt=1)
 
     assert "Executable (`bin`)" in prompt
@@ -61,7 +61,6 @@ path = "src/lib.rs"
         compiler_errors=[
             "error[E0425]: cannot find function `bar` in crate `lib_demo`"
         ],
-        summary="compilation failed",
     )
     prompt = build_rstest_prompt(tmp_path, eval_error, attempt=2)
 
@@ -137,7 +136,6 @@ def test_feedback_is_rendered_from_the_fields_not_from_summary(tmp_path: Path) -
     res = EvaluationResult(
         failures_count=1,
         failing_testcases=[{"name": "t1", "message": "assertion failed"}],
-        summary="STALE SUMMARY TEXT",
     )
     prompt = build_rstest_prompt(tmp_path, res, attempt=2)
     assert "STALE SUMMARY TEXT" not in prompt

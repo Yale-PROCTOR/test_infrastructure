@@ -292,7 +292,6 @@ def test_cando2_strategy_evaluate_meaningful_vectors_no_warning(
 
     eval_res = strategy.evaluate(tmp_path, timeout_s=10.0)
     assert eval_res.warnings == []
-    assert "Quality Gate" not in eval_res.summary
 
 
 def test_cando2_strategy_complete_test_vectors(tmp_path: Path, monkeypatch) -> None:
@@ -305,13 +304,36 @@ def test_cando2_strategy_complete_test_vectors(tmp_path: Path, monkeypatch) -> N
 
     monkeypatch.setattr(strategy._runner, "run_tests", mock_run_tests)
 
-    ok, summary = strategy.complete_test_vectors(tmp_path, timeout_s=30.0)
+    ok, message = strategy.complete_test_vectors(tmp_path, timeout_s=30.0)
     assert ok is True
-    assert "Total tests: 2" in summary
+    assert message == ""
     assert len(calls) == 1
     assert calls[0]["complete_vectors"] is True
     assert calls[0]["project_dir"] == tmp_path
     assert calls[0]["timeout_s"] == 30.0
+
+
+def test_cando2_strategy_complete_test_vectors_reports_the_cause(
+    tmp_path: Path, monkeypatch
+) -> None:
+    strategy = Cando2Strategy()
+    results = iter(
+        [
+            Cando2RunResult(execution_error="runner crashed"),
+            Cando2RunResult(compiler_errors=["e1", "e2"]),
+            Cando2RunResult(successes=1, failures=2, errors=1),
+        ]
+    )
+    monkeypatch.setattr(
+        strategy._runner, "run_tests", lambda project_dir, **kw: next(results)
+    )
+
+    ok, message = strategy.complete_test_vectors(tmp_path, timeout_s=30.0)
+    assert (ok, message) == (False, "runner crashed")
+    ok, message = strategy.complete_test_vectors(tmp_path, timeout_s=30.0)
+    assert (ok, message) == (False, "2 compiler error(s)")
+    ok, message = strategy.complete_test_vectors(tmp_path, timeout_s=30.0)
+    assert (ok, message) == (False, "2 failure(s), 1 error(s)")
 
 
 def test_is_meaningful_test_vector_drafts() -> None:

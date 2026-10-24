@@ -47,9 +47,6 @@ def test_test_run_result_ok() -> None:
         ],
     )
     assert res_fail.ok is False
-    readable = res_fail.format_readable()
-    assert "Failures:    1" in readable
-    assert "test_1: assertion failed" in readable
 
 
 def test_test_run_result_tests_is_the_sum_of_the_outcomes() -> None:

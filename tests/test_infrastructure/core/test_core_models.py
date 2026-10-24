@@ -281,3 +281,10 @@ def test_model_copy_keeps_verifications() -> None:
     )
     res = EvaluationResult(successes_count=1, verifications=[run])
     assert res.model_copy(update={"summary": "x"}).verifications == [run]
+
+
+def test_summary_is_not_part_of_the_result() -> None:
+    assert "summary" not in EvaluationResult.model_fields
+    assert "summary" not in json.loads(
+        EvaluationResult(successes_count=1).model_dump_json()
+    )

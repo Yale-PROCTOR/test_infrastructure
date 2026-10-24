@@ -7,9 +7,8 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from test_infrastructure.core.models import EvaluationResult, VerificationRun
+from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.protocols import TestGenStrategy
-from test_infrastructure.core.render import render_verification
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +64,11 @@ class RelocationVerifier:
         workspace_dir: Path,
         strategy: TestGenStrategy,
         timeout_s: float,
-    ) -> tuple[bool, EvaluationResult, str | None]:
+    ) -> tuple[bool, EvaluationResult]:
         """Clones workspace to sibling directory, evaluates, and returns status.
 
         Returns:
-            (passed, evaluation_result, failure_summary)
+            (passed, evaluation_result)
         """
         temp_name = f".verify_relocation_{uuid.uuid4().hex[:8]}"
         clone_dir = workspace_dir.parent / temp_name
@@ -86,17 +85,8 @@ class RelocationVerifier:
                 and eval_res.failures_count == 0
                 and eval_res.errors_count == 0
             ):
-                return True, eval_res, None
+                return True, eval_res
 
-            # Relocation verification failed
-            feedback = cls.format_relocation_feedback(eval_res)
-            return False, eval_res, feedback
+            return False, eval_res
         finally:
             shutil.rmtree(clone_dir, ignore_errors=True)
-
-    @classmethod
-    def format_relocation_feedback(cls, evaluation: EvaluationResult) -> str:
-        """Formats actionable feedback for coding agent when relocation fails."""
-        return render_verification(
-            VerificationRun(kind="relocation", result=evaluation)
-        )

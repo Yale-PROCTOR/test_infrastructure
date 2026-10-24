@@ -66,7 +66,6 @@ class EvaluationResult(BaseModel):
     failures_count: int = 0
     errors_count: int = 0
     skipped_count: int = 0
-    summary: str = ""
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
     failing_testcases: list[dict[str, Any]] = Field(default_factory=list)

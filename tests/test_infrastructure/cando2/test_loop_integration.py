@@ -54,7 +54,6 @@ def mock_relocation(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda ws, strat, timeout_s: (
             True,
             EvaluationResult(successes_count=1),
-            None,
         ),
     )
 
@@ -424,7 +423,6 @@ def test_cando2_loop_rejects_non_relocatable_attempt_end_to_end(
         return EvaluationResult(
             successes_count=1,
             failures_count=1,
-            summary="Relocation failure: hardcoded absolute path missing in clone",
             failing_testcases=[
                 {"name": "1.json", "diff": f"- File not found: {tmp_path}/data.txt"}
             ],
@@ -458,4 +456,5 @@ def test_cando2_loop_rejects_non_relocatable_attempt_end_to_end(
     assert res.success is False
     assert res.iterations == 1
     assert res.final_evaluation.passed is False
-    assert "Relocation Verification FAILED" in res.final_evaluation.summary
+    assert [v.kind for v in res.final_evaluation.verifications] == ["relocation"]
+    assert res.final_evaluation.verifications[0].result.passed is False

@@ -52,31 +52,3 @@ class Cando2RunResult(BaseModel):
             and not self.execution_error
             and not self.compiler_errors
         )
-
-    def format_readable(self) -> str:
-        lines = [
-            "Cando2 Test Results Summary:",
-            f"  Total tests: {self.tests}",
-            f"  Successes:   {self.successes}",
-            f"  Failures:    {self.failures}",
-            f"  Errors:      {self.errors}",
-            f"  Skipped:     {self.skipped}",
-        ]
-        if self.compiler_errors:
-            lines.append("\nCompiler Errors:")
-            for i, err in enumerate(self.compiler_errors, 1):
-                lines.append(f"  {i}) {err}")
-        if self.execution_error:
-            lines.append(f"\nExecution Error:\n  {self.execution_error}")
-        if self.incorrect_testcases:
-            lines.append("\nFailing Testcases:")
-            for tc in self.incorrect_testcases:
-                desc = tc.message or tc.outcome or "failed"
-                lines.append(f"  - {tc.name}: {desc}")
-                if tc.diff:
-                    lines.append(f"    Diff: {tc.diff}")
-                if tc.test_vector_path:
-                    lines.append(f"    Vector file: {tc.test_vector_path}")
-        if self.coverage:
-            lines.append(f"\n{self.coverage.format_readable()}")
-        return "\n".join(lines)

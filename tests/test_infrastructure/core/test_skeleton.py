@@ -395,7 +395,6 @@ def test_cando2_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None
     # Before SKELETON exists
     eval_res = EvaluationResult(
         failures_count=1,
-        summary="1 test failed",
     )
     prompt_before = build_cando2_prompt(sample_rust_lib_project, eval_res, attempt=1)
     assert "SKELETON" not in prompt_before
@@ -422,7 +421,6 @@ def test_rstest_prompt_points_to_skeleton(sample_rust_lib_project: Path) -> None
 
     eval_res = EvaluationResult(
         failures_count=1,
-        summary="1 test failed",
     )
     # Default generates json only
     WorkspaceManager.ensure_skeleton(sample_rust_lib_project)

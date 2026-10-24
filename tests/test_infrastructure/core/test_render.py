@@ -141,7 +141,9 @@ def test_unknown_verification_kind_still_renders_its_result() -> None:
 
 
 def test_render_is_a_pure_function_of_the_fields() -> None:
-    a = EvaluationResult(failures_count=1, summary="one")
+    a = EvaluationResult(
+        failures_count=1,
+    )
     b = a.model_copy(update={"summary": "something else entirely"})
     assert render_evaluation(a) == render_evaluation(b)
     assert "something else entirely" not in render_evaluation(b)

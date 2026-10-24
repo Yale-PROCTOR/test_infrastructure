@@ -114,7 +114,6 @@ class ConvergenceLoop:
             # No passing result to salvage: return clean structured failure result
             fail_eval = EvaluationResult(
                 execution_error=str(e),
-                summary=f"Fatal error during test generation loop: {e}",
             )
             session_telemetry = self._telemetry.finalize(
                 final_eval=fail_eval,
@@ -186,13 +185,12 @@ class ConvergenceLoop:
             logger.error("Initial evaluation raised exception: %s", e, exc_info=True)
             eval_result = EvaluationResult(
                 execution_error=str(e),
-                summary=f"Initial evaluation failed: {e}",
             )
 
         if self.strategy.is_converged(
             eval_result, min_coverage=self.config.min_coverage
         ):
-            reloc_ok, reloc_eval, _ = RelocationVerifier.verify_relocation(
+            reloc_ok, reloc_eval = RelocationVerifier.verify_relocation(
                 workspace_dir,
                 self.strategy,
                 timeout_s=self.config.timeout_s,
@@ -243,7 +241,6 @@ class ConvergenceLoop:
                 )
                 eval_result = EvaluationResult(
                     execution_error=str(e),
-                    summary=f"Attempt {attempt} aborted due to unexpected error: {e}",
                 )
                 is_conv = False
 
@@ -408,7 +405,6 @@ class ConvergenceLoop:
             )
             new_eval = EvaluationResult(
                 execution_error=str(e),
-                summary=f"Evaluation aborted on attempt {attempt}: {e}",
             )
 
         last_passed_successes = (
@@ -486,7 +482,7 @@ class ConvergenceLoop:
             new_eval, min_coverage=self.config.min_coverage
         )
         if is_conv:
-            reloc_ok, reloc_eval, _ = RelocationVerifier.verify_relocation(
+            reloc_ok, reloc_eval = RelocationVerifier.verify_relocation(
                 workspace_dir,
                 self.strategy,
                 timeout_s=self.config.timeout_s,

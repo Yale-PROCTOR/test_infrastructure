@@ -163,11 +163,9 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
 
     eval_fail = EvaluationResult(
         failures_count=1,
-        summary="Test failed on 1 vector",
     )
     eval_pass = EvaluationResult(
         successes_count=2,
-        summary="All tests passed",
         coverage_percent=100.0,
         coverage_summary={"lines": {"count": 10, "covered": 10, "percent": 100.0}},
     )
@@ -636,9 +634,15 @@ def test_loop_sanitization_removes_all_directive_aliases(tmp_path: Path) -> None
 
 
 def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -> None:
-    eval_initial = EvaluationResult(failures_count=1, summary="Initial fail")
-    eval_att1 = EvaluationResult(successes_count=1, summary="Attempt 1 local pass")
-    eval_att2 = EvaluationResult(successes_count=1, summary="Attempt 2 local pass")
+    eval_initial = EvaluationResult(
+        failures_count=1,
+    )
+    eval_att1 = EvaluationResult(
+        successes_count=1,
+    )
+    eval_att2 = EvaluationResult(
+        successes_count=1,
+    )
     strategy = MockStrategy([eval_initial, eval_att1, eval_att2])
 
     agent = FakeAgentBinary()
@@ -656,15 +660,14 @@ def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -
             False,
             EvaluationResult(
                 failures_count=1,
-                summary="Relocation fail",
                 failing_testcases=[{"name": "01", "diff": "path diff"}],
             ),
-            "Relocation fail feedback",
         ),
         (
             True,
-            EvaluationResult(successes_count=1, summary="Relocation pass"),
-            None,
+            EvaluationResult(
+                successes_count=1,
+            ),
         ),
     ]
 
@@ -986,7 +989,13 @@ def test_convergence_loop_invokes_agent_setup_workspace_upfront(
             self.setup_called = True
             (workspace_dir / "agent_config.json").write_text("{}", encoding="utf-8")
 
-    strategy = MockStrategy([EvaluationResult(successes_count=1, summary="All passed")])
+    strategy = MockStrategy(
+        [
+            EvaluationResult(
+                successes_count=1,
+            )
+        ]
+    )
     agent = TrackingAgent()
     loop = ConvergenceLoop(
         strategy,
@@ -1117,7 +1126,9 @@ def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
     tmp_path: Path,
 ) -> None:
     eval_init = EvaluationResult(failures_count=1)
-    eval_attempt = EvaluationResult(successes_count=2, summary="Tests passed")
+    eval_attempt = EvaluationResult(
+        successes_count=2,
+    )
     strategy = IntegrityMockStrategy([eval_init, eval_attempt])
 
     class CheatingAgent(FakeAgentBinary):
@@ -1168,7 +1179,9 @@ def test_integrity_gate_records_a_structured_warning(tmp_path: Path) -> None:
     strategy = IntegrityMockStrategy(
         [
             EvaluationResult(failures_count=1),
-            EvaluationResult(successes_count=2, summary="Tests passed"),
+            EvaluationResult(
+                successes_count=2,
+            ),
         ]
     )
 
@@ -1211,8 +1224,12 @@ def test_integrity_gate_warning_carried_to_next_attempt_prompt(
     tmp_path: Path,
 ) -> None:
     eval_init = EvaluationResult(failures_count=1)
-    eval_fail = EvaluationResult(failures_count=1, summary="Assertion error")
-    eval_pass = EvaluationResult(successes_count=2, summary="All pass")
+    eval_fail = EvaluationResult(
+        failures_count=1,
+    )
+    eval_pass = EvaluationResult(
+        successes_count=2,
+    )
     strategy = IntegrityMockStrategy([eval_init, eval_fail, eval_pass])
 
     prompts_received: list[str] = []
@@ -1261,7 +1278,9 @@ def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
     tmp_path: Path,
 ) -> None:
     eval_init = EvaluationResult(failures_count=1)
-    eval_attempt = EvaluationResult(successes_count=2, summary="Tests passed")
+    eval_attempt = EvaluationResult(
+        successes_count=2,
+    )
     strategy = IntegrityMockStrategy([eval_init, eval_attempt])
 
     class LinkerWrapAgent(FakeAgentBinary):
@@ -1432,7 +1451,7 @@ def test_final_patch_diff_is_empty_when_run_is_rolled_back(tmp_path: Path) -> No
 
 
 def _relocation_patch(
-    monkeypatch, results: list[tuple[bool, EvaluationResult, str | None]]
+    monkeypatch, results: list[tuple[bool, EvaluationResult]]
 ) -> None:
     def fake(workspace_dir: Path, strat, timeout_s: float):
         return results.pop(0)
@@ -1453,9 +1472,11 @@ def _failed_relocation_clone() -> EvaluationResult:
 def test_failed_relocation_is_attached_not_merged_initial(
     tmp_path: Path, monkeypatch
 ) -> None:
-    primary = EvaluationResult(successes_count=4, summary="local pass")
+    primary = EvaluationResult(
+        successes_count=4,
+    )
     strategy = MockStrategy([primary])
-    _relocation_patch(monkeypatch, [(False, _failed_relocation_clone(), "advice text")])
+    _relocation_patch(monkeypatch, [(False, _failed_relocation_clone())])
     loop = ConvergenceLoop(
         strategy, FakeAgentBinary(), TestGenConfig(attempts=0, timeout_s=300.0)
     )
@@ -1470,7 +1491,6 @@ def test_failed_relocation_is_attached_not_merged_initial(
     assert final.failing_testcases == []
     assert [v.kind for v in final.verifications] == ["relocation"]
     assert final.verifications[0].result.failures_count == 3
-    assert "advice text" not in final.summary
 
 
 def test_failed_relocation_build_error_is_not_turned_into_a_failure(
@@ -1478,7 +1498,7 @@ def test_failed_relocation_build_error_is_not_turned_into_a_failure(
 ) -> None:
     primary = EvaluationResult(successes_count=1)
     clone = EvaluationResult(compiler_errors=["error[E0425]"])
-    _relocation_patch(monkeypatch, [(False, clone, "advice")])
+    _relocation_patch(monkeypatch, [(False, clone)])
     loop = ConvergenceLoop(
         MockStrategy([primary]),
         FakeAgentBinary(),
@@ -1492,9 +1512,13 @@ def test_failed_relocation_build_error_is_not_turned_into_a_failure(
 def test_failed_relocation_is_attached_not_merged_in_attempt(
     tmp_path: Path, monkeypatch
 ) -> None:
-    initial = EvaluationResult(failures_count=1, summary="start")
-    att1 = EvaluationResult(successes_count=2, summary="local pass")
-    _relocation_patch(monkeypatch, [(False, _failed_relocation_clone(), "advice text")])
+    initial = EvaluationResult(
+        failures_count=1,
+    )
+    att1 = EvaluationResult(
+        successes_count=2,
+    )
+    _relocation_patch(monkeypatch, [(False, _failed_relocation_clone())])
     loop = ConvergenceLoop(
         MockStrategy([initial, att1]),
         FakeAgentBinary(),
@@ -1510,7 +1534,6 @@ def test_failed_relocation_is_attached_not_merged_in_attempt(
     assert final.failing_testcases == []
     assert final.verifications[0].kind == "relocation"
     assert final.verifications[0].result.failures_count == 3
-    assert "advice text" not in final.summary
     assert loop._last_passed_eval is None
 
 
@@ -1519,7 +1542,7 @@ def test_passed_relocation_is_attached_and_keeps_passed(
 ) -> None:
     primary = EvaluationResult(successes_count=1)
     clone = EvaluationResult(successes_count=1)
-    _relocation_patch(monkeypatch, [(True, clone, None)])
+    _relocation_patch(monkeypatch, [(True, clone)])
     loop = ConvergenceLoop(
         MockStrategy([primary]),
         FakeAgentBinary(),
@@ -1544,7 +1567,6 @@ def test_attempt_evaluation_artifact_is_rendered_from_the_fields(
             EvaluationResult(
                 failures_count=1,
                 failing_testcases=[{"name": "vec7", "message": "wrong output"}],
-                summary="STALE SUMMARY TEXT",
             ),
         ]
     )

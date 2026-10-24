@@ -199,7 +199,6 @@ class Cando2Strategy(TestGenStrategy):
             lib_override=self._lib_override,
         )
 
-        summary = run_res.format_readable()
         warnings: list[str] = []
         if not has_meaningful_test_vectors(project_dir):
             warnings.append(
@@ -212,7 +211,6 @@ class Cando2Strategy(TestGenStrategy):
             failures_count=run_res.failures,
             errors_count=run_res.errors,
             skipped_count=run_res.skipped,
-            summary=summary,
             compiler_errors=run_res.compiler_errors,
             execution_error=run_res.execution_error,
             failing_testcases=[tc.model_dump() for tc in run_res.incorrect_testcases],
@@ -237,7 +235,13 @@ class Cando2Strategy(TestGenStrategy):
             bin_override=self._bin_override,
             lib_override=self._lib_override,
         )
-        return run_res.ok, run_res.format_readable()
+        if run_res.ok:
+            return True, ""
+        if run_res.execution_error:
+            return False, run_res.execution_error
+        if run_res.compiler_errors:
+            return False, f"{len(run_res.compiler_errors)} compiler error(s)"
+        return False, f"{run_res.failures} failure(s), {run_res.errors} error(s)"
 
     @override
     def build_prompt(

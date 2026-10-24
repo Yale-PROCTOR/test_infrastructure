@@ -442,7 +442,7 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
 
 def print_harness_error_json(message: str) -> None:
     """Prints the `run --json` document for a run that could not be evaluated."""
-    result = EvaluationResult(execution_error=message, summary=message)
+    result = EvaluationResult(execution_error=message)
     print(result.model_dump_json())
 
 

@@ -181,7 +181,6 @@ def test_main_cli_run_json_output_parseable(
     expected_eval = EvaluationResult(
         successes_count=4,
         failures_count=0,
-        summary="All tests passed",
     )
 
     monkeypatch.setattr(
@@ -210,7 +209,7 @@ def test_main_cli_run_json_output_parseable(
     assert data["tests_count"] == 4
     assert data["successes_count"] == 4
     assert data["failures_count"] == 0
-    assert data["summary"] == "All tests passed"
+    assert "summary" not in data
 
 
 def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
@@ -246,7 +245,6 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
                 iterations=1,
                 final_evaluation=EvaluationResult(
                     successes_count=1,
-                    summary="All passed",
                 ),
             )
         ),
@@ -316,7 +314,6 @@ def test_main_cli_generate_with_skeleton_format_all(
                 iterations=1,
                 final_evaluation=EvaluationResult(
                     successes_count=1,
-                    summary="All passed",
                 ),
             )
         ),
@@ -375,7 +372,6 @@ def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
                 iterations=1,
                 final_evaluation=EvaluationResult(
                     successes_count=1,
-                    summary="All passed",
                 ),
             )
         ),
@@ -440,7 +436,7 @@ def test_main_cli_strategy_specific_flags(monkeypatch, tmp_path: Path) -> None:
         Cando2Strategy,
         "evaluate",
         lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
-            successes_count=2, summary="OK"
+            successes_count=2,
         ),
     )
 
@@ -570,7 +566,6 @@ def test_main_cli_generate_cando2(monkeypatch, tmp_path: Path) -> None:
                 iterations=1,
                 final_evaluation=EvaluationResult(
                     successes_count=3,
-                    summary="All cando2 passed",
                 ),
             )
         ),
@@ -624,7 +619,6 @@ def test_main_cli_run_autodetect_from_manifest(
         eval_called = True
         return EvaluationResult(
             successes_count=5,
-            summary="All passed",
         )
 
     monkeypatch.setattr(RstestStrategy, "setup_workspace", mock_setup)
@@ -670,7 +664,6 @@ def test_main_cli_run_autodetect_cando2_from_manifest(
         eval_called = True
         return EvaluationResult(
             successes_count=3,
-            summary="Cando2 OK",
         )
 
     monkeypatch.setattr(Cando2Strategy, "evaluate", mock_eval)
@@ -772,7 +765,7 @@ def test_main_cli_autodetect_reads_runner_from_manifest(
         Cando2Strategy,
         "evaluate",
         lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
-            successes_count=1, summary="OK"
+            successes_count=1,
         ),
     )
 
@@ -843,7 +836,9 @@ def test_main_cli_vector_timeout(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         Cando2Strategy,
         "evaluate",
-        lambda self, *args, **kwargs: EvaluationResult(successes_count=1, summary="OK"),
+        lambda self, *args, **kwargs: EvaluationResult(
+            successes_count=1,
+        ),
     )
 
     rc = main(
@@ -935,7 +930,9 @@ def test_main_run_read_only_by_default(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         Cando2Strategy,
         "evaluate",
-        lambda self, *args, **kwargs: EvaluationResult(successes_count=1, summary="OK"),
+        lambda self, *args, **kwargs: EvaluationResult(
+            successes_count=1,
+        ),
     )
 
     rc = main(["run", "cando2", "--project-dir", str(project_dir)])
@@ -971,7 +968,9 @@ def test_main_run_with_auto_complete_flag(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         Cando2Strategy,
         "evaluate",
-        lambda self, *args, **kwargs: EvaluationResult(successes_count=1, summary="OK"),
+        lambda self, *args, **kwargs: EvaluationResult(
+            successes_count=1,
+        ),
     )
 
     rc = main(["run", "cando2", "--project-dir", str(project_dir), "--auto-complete"])
@@ -998,7 +997,9 @@ def test_main_generate_with_min_coverage(tmp_path: Path, monkeypatch) -> None:
             success=True,
             strategy_name="rstest",
             iterations=1,
-            final_evaluation=EvaluationResult(successes_count=1, summary="OK"),
+            final_evaluation=EvaluationResult(
+                successes_count=1,
+            ),
         )
 
     monkeypatch.setattr(ConvergenceLoop, "run", mock_run)
@@ -1202,7 +1203,6 @@ def test_main_cli_run_human_output_is_rendered_from_the_fields(
             successes_count=1,
             failures_count=1,
             failing_testcases=[{"name": "fail1", "message": "assertion error"}],
-            summary="STALE SUMMARY TEXT",
         ),
     )
 

@@ -100,7 +100,6 @@ class RstestStrategy(TestGenStrategy):
             failures_count=run_res.failures,
             errors_count=run_res.errors,
             skipped_count=run_res.skipped,
-            summary=run_res.format_readable(),
             compiler_errors=run_res.compiler_errors,
             execution_error=run_res.execution_error,
             failing_testcases=[tc.model_dump() for tc in run_res.incorrect_testcases],
