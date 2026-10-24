@@ -220,12 +220,12 @@ def test_each_rule_is_stated_once(tmp_path: Path, kind: str) -> None:
     _write_project(tmp_path, kind)
     prompt = build_rstest_prompt(tmp_path, EvaluationResult(), 1, min_coverage=80.0)
     assert prompt.count("completely acceptable to stop") == 1
-    assert prompt.count("--coverage") == 1
+    assert prompt.count("run_tests.sh --coverage\n```") == 1
     assert prompt.count("Coverage Reporting Prerequisite") == 1
     assert prompt.count("Relocatable Oracles (CRITICAL)") == 1
 
 
-@pytest.mark.parametrize(("kind", "budget"), [("bin", 7900), ("lib", 8100)])
+@pytest.mark.parametrize(("kind", "budget"), [("bin", 8000), ("lib", 8300)])
 def test_prompt_stays_within_its_size_budget(
     tmp_path: Path, kind: str, budget: int
 ) -> None:
@@ -307,3 +307,24 @@ def test_prompt_ends_with_the_task_after_feedback(tmp_path: Path) -> None:
     prompt = build_rstest_prompt(tmp_path, failing, attempt=2)
     assert prompt.rstrip().endswith("until all tests pass.")
     assert prompt.index("v: bad") < prompt.index("then re-run")
+
+
+def test_footer_denies_calling_llvm_cov_only_with_a_coverage_target(
+    tmp_path: Path,
+) -> None:
+    _write_project(tmp_path, "bin")
+    marker = "do not invoke `llvm-cov`"
+    assert marker in build_rstest_prompt(
+        tmp_path, EvaluationResult(), 1, min_coverage=80
+    )
+    assert marker not in build_rstest_prompt(tmp_path, EvaluationResult(), 1)
+
+
+@pytest.mark.parametrize("kind", ["bin", "lib"])
+def test_isolation_does_not_claim_a_sandbox_that_is_not_enforced(
+    tmp_path: Path, kind: str
+) -> None:
+    _write_project(tmp_path, kind)
+    prompt = build_rstest_prompt(tmp_path, EvaluationResult(), 1)
+    assert "blocked by sandbox" not in prompt
+    assert "`find /`" in prompt

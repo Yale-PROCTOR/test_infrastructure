@@ -60,7 +60,7 @@ def _build_boundaries(
   - **NEVER** write dummy shims, synthetic background callers, or fake runners solely to inflate coverage numbers on unreachable code.
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
-  - All other external directories are strictly forbidden and blocked by sandbox policies.
+  - All other external directories are strictly forbidden: do not read, search (e.g. `find /`) or modify anything outside this project directory.
   - Do NOT inspect, read, or execute tools against parent directories outside this workspace. All harness contracts and testing patterns are fully self-contained in this workspace and .scripts/.
   - All permanent test suites, JSON test vectors, and harnesses must be created in `./tests/`.
 - **RELOCATABILITY**: Never hardcode absolute filesystem paths into tests or expected outputs. All tests and test vectors must pass when the workspace is copied to a new directory.
@@ -182,6 +182,7 @@ To execute tests and view live code coverage at any time, run:
 .scripts/run_tests.sh --coverage
 ```
 - **Coverage Reporting Prerequisite**: Code coverage metrics are only computed and displayed when ALL executed tests pass without errors or failures. If any test fails or compilation fails, coverage calculation is skipped. Ensure all tests are passing green first to see updated coverage numbers.
+- Coverage details, including per-file figures, are in the `.scripts/run_tests.sh --coverage` output; do not invoke `llvm-cov` or `cargo llvm-cov` directly.
 - Iterate on your test vectors and harness until all tests pass green and coverage reaches the required target ({min_coverage:.1f}%) before completing your turn. If organic coverage of the candidate's capabilities is thorough, you do not need to artificially force coverage into dead code.
 - Use `.scripts/run_tests.sh` to run and judge tests; do not run custom ad-hoc test scripts.
 """

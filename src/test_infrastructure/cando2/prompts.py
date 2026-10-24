@@ -49,7 +49,8 @@ def _build_boundaries(
   - **NEVER** write dummy shims, synthetic background callers, or fake runners solely to inflate coverage numbers on unreachable code.
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
-  - All other external directories are strictly forbidden and blocked by sandbox policies.
+  - All other external directories are strictly forbidden: do not read, search (e.g. `find /`) or modify anything outside this project directory.
+  - The `cando2` crate that `runner/Cargo.toml` points to is shared infrastructure and strictly READ-ONLY: never edit, rebuild, or copy it.
   - Do NOT inspect, read, or execute tools against parent directories outside this workspace. All harness contracts and testing patterns are fully self-contained in this workspace and .scripts/.
 - **RELOCATABILITY**: Never hardcode absolute filesystem paths into tests or expected outputs. All tests and test vectors must pass when the workspace is copied to a new directory.
 - **AUTONOMY**: You are running non-interactively. DO NOT ask questions, DO NOT request confirmation. Directly implement all changes by writing the files before finishing your turn.
@@ -150,12 +151,25 @@ _MAX_LISTED_FAILURES = 8
 _MAX_FEEDBACK_CHARS = 12000
 
 
+_PLACEHOLDER_CODE = "test_vector_quality_gate"
+
+
 def _is_blank(evaluation: EvaluationResult) -> bool:
-    """True for the evaluation of a fresh project: nothing ran, nothing to report."""
+    """True when attempt 1 has nothing the instructions do not already say.
+
+    That is a fresh project (nothing ran) or only the seeded placeholder vector,
+    which fails against its TODO output and trips the quality gate.
+    """
+    if evaluation.verifications:
+        return False
+    if evaluation.status == "no_tests" and not evaluation.warnings:
+        return True
     return (
-        evaluation.status == "no_tests"
-        and not evaluation.warnings
-        and not evaluation.verifications
+        bool(evaluation.warnings)
+        and all(w.startswith(f"{_PLACEHOLDER_CODE}:") for w in evaluation.warnings)
+        and not evaluation.compiler_errors
+        and not evaluation.execution_error
+        and evaluation.tests_count <= 1
     )
 
 
@@ -189,6 +203,7 @@ To execute tests and view live evaluation feedback at any time, run:
 .scripts/run_tests.sh --coverage
 ```
 - **Coverage Reporting Prerequisite**: Code coverage metrics are only computed and displayed when ALL executed tests pass without errors or failures. If any test fails or compilation fails, coverage calculation is skipped. Ensure all tests are passing green first to see updated coverage numbers.
+- Coverage details, including per-file figures, are in the `.scripts/run_tests.sh --coverage` output; do not invoke `llvm-cov` or `cargo llvm-cov` directly.
 - Iterate on your test vectors and harness until all tests pass green and coverage reaches the required target ({min_coverage:.1f}%) before completing your turn. If organic coverage of the candidate's capabilities is thorough, you do not need to artificially force coverage into dead code.
 - Use `.scripts/run_tests.sh` to run and judge tests; do not run custom ad-hoc test scripts.
 - Do not assume substrings match exact patterns: set `"is_regex": true` for regex or substring matching.

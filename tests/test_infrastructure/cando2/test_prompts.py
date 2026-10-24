@@ -274,11 +274,11 @@ def test_each_rule_is_stated_once(tmp_path: Path, kind: str) -> None:
     prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1, min_coverage=80.0)
     assert prompt.count("completely acceptable to stop") == 1
     assert prompt.count("## Objective") == 0
-    assert prompt.count("--coverage") == 1
+    assert prompt.count("run_tests.sh --coverage\n```") == 1
     assert prompt.count("Coverage Reporting Prerequisite") == 1
 
 
-@pytest.mark.parametrize(("kind", "budget"), [("bin", 8800), ("lib", 8200)])
+@pytest.mark.parametrize(("kind", "budget"), [("bin", 9000), ("lib", 8400)])
 def test_prompt_stays_within_its_size_budget(
     tmp_path: Path, kind: str, budget: int
 ) -> None:
@@ -367,3 +367,62 @@ def test_prompt_ends_with_the_task_after_feedback(tmp_path: Path) -> None:
     prompt = build_cando2_prompt(tmp_path, failing, attempt=2)
     assert prompt.rstrip().endswith("until all tests pass.")
     assert prompt.index("- v: bad") < prompt.index("then re-run")
+
+
+_SEEDED = EvaluationResult(
+    failures_count=1,
+    failing_testcases=[
+        {"name": "1", "message": "Stdout diff:\n-TODO_EXPECTED_OUTPUT\n+real output"}
+    ],
+    warnings=["test_vector_quality_gate: all test vectors are empty placeholders"],
+)
+
+
+def test_seeded_placeholder_failure_is_not_fed_back_on_attempt_one(
+    tmp_path: Path,
+) -> None:
+    _bin_project(tmp_path)
+    prompt = build_cando2_prompt(tmp_path, _SEEDED, attempt=1)
+    assert "TODO_EXPECTED_OUTPUT" not in prompt
+    assert "Total tests" not in prompt
+    assert "Create the test vectors" in prompt
+
+
+def test_placeholder_feedback_returns_once_the_agent_has_acted(tmp_path: Path) -> None:
+    _bin_project(tmp_path)
+    assert "TODO_EXPECTED_OUTPUT" in build_cando2_prompt(tmp_path, _SEEDED, attempt=2)
+
+
+def test_real_failures_on_attempt_one_are_still_reported(tmp_path: Path) -> None:
+    _bin_project(tmp_path)
+    broken = EvaluationResult(
+        compiler_errors=["error[E0425]: nope"],
+        warnings=["test_vector_quality_gate: placeholders"],
+    )
+    other = EvaluationResult(
+        failures_count=1,
+        warnings=["workspace_integrity: reverted read-only files: src/lib.rs"],
+    )
+    assert "E0425" in build_cando2_prompt(tmp_path, broken, attempt=1)
+    assert "reverted read-only files" in build_cando2_prompt(tmp_path, other, attempt=1)
+
+
+def test_footer_denies_calling_llvm_cov_only_with_a_coverage_target(
+    tmp_path: Path,
+) -> None:
+    _bin_project(tmp_path)
+    marker = "do not invoke `llvm-cov`"
+    with_target = build_cando2_prompt(tmp_path, EvaluationResult(), 1, min_coverage=80)
+    assert marker in with_target
+    assert marker not in build_cando2_prompt(tmp_path, EvaluationResult(), 1)
+
+
+@pytest.mark.parametrize("kind", ["bin", "lib"])
+def test_isolation_does_not_claim_a_sandbox_that_is_not_enforced(
+    tmp_path: Path, kind: str
+) -> None:
+    _project(tmp_path, kind)
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1)
+    assert "blocked by sandbox" not in prompt
+    assert "`find /`" in prompt
+    assert "cando2` crate" in prompt
