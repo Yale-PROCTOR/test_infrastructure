@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 from typing import Any
 
@@ -274,7 +275,7 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
     log_content = log_file.read_text(encoding="utf-8")
     assert "Generated" in log_content
     assert "Running test generation loop" in log_content
-    assert "Test generation successfully converged" in log_content
+    assert "Test generation finished after 1 attempt(s)" in log_content
     assert (run_dir / "out" / "rust" / "SKELETON.json").exists()
     assert not (run_dir / "out" / "rust" / "SKELETON.md").exists()
 
@@ -1211,3 +1212,37 @@ def test_main_cli_run_human_output_is_rendered_from_the_fields(
     out = capsys.readouterr().out
     assert "fail1: assertion error" in out
     assert "STALE SUMMARY TEXT" not in out
+
+
+def _generate_result(*, converged: bool) -> Any:
+    from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
+
+    return TestGenRunResult(
+        success=True,
+        converged=converged,
+        strategy_name="cando2",
+        iterations=3,
+        final_evaluation=EvaluationResult(successes_count=1),
+    )
+
+
+def test_generate_output_distinguishes_converged_from_passing_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from test_infrastructure.core.models import TestGenConfig
+    from test_infrastructure.main import render_cli_output
+
+    config = TestGenConfig(command="generate", model="m")
+    args = argparse.Namespace(json=False)
+
+    with caplog.at_level("INFO"):
+        rc = render_cli_output(config, _generate_result(converged=True), True, args)
+    assert rc == 0
+    assert "Test generation converged in 3 iteration(s)" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        rc = render_cli_output(config, _generate_result(converged=False), True, args)
+    assert rc == 0
+    assert "converged in" not in caplog.text
+    assert "no attempt met the convergence criteria" in caplog.text

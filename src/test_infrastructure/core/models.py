@@ -182,6 +182,9 @@ class TestGenRunResult(BaseModel):
     __test__ = False
 
     success: bool
+    # True only when an attempt met the strategy's convergence criteria. A run can
+    # succeed (tests pass) without converging, e.g. coverage stayed below target.
+    converged: bool = False
     strategy_name: str
     iterations: int
     final_evaluation: EvaluationResult

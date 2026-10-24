@@ -419,6 +419,7 @@ def test_run_summary_schema_fields() -> None:
     fields = set(RunSummary.model_fields.keys())
     assert fields == {
         "success",
+        "converged",
         "strategy",
         "iterations",
         "evaluation",
@@ -1583,3 +1584,65 @@ def test_attempt_evaluation_artifact_is_rendered_from_the_fields(
     )
     assert "vec7: wrong output" in text
     assert "STALE SUMMARY TEXT" not in text
+
+
+def test_converged_is_true_when_the_initial_state_already_converges(
+    tmp_path: Path,
+) -> None:
+    res = ConvergenceLoop(
+        MockStrategy([EvaluationResult(successes_count=5)]),
+        FakeAgentBinary(),
+        TestGenConfig(attempts=3, timeout_s=300.0),
+    ).run(tmp_path)
+    assert res.success is True
+    assert res.converged is True
+
+
+def test_converged_is_true_when_an_attempt_converges(tmp_path: Path) -> None:
+    fail, ok = EvaluationResult(failures_count=1), EvaluationResult(successes_count=2)
+
+    def edit(ws: Path, prompt: str) -> None:
+        (ws / "fixed.txt").write_text("x", encoding="utf-8")
+
+    res = ConvergenceLoop(
+        MockStrategy([fail, fail, ok]),
+        FakeAgentBinary(action=edit),
+        TestGenConfig(attempts=3, timeout_s=300.0),
+    ).run(tmp_path)
+    assert res.success is True
+    assert res.converged is True
+
+
+def test_passing_below_the_coverage_target_is_success_but_not_converged(
+    tmp_path: Path,
+) -> None:
+    partial = EvaluationResult(successes_count=3, coverage_percent=45.0)
+
+    def edit(ws: Path, prompt: str) -> None:
+        (ws / "tests.rs").write_text("// tests", encoding="utf-8")
+
+    art = tmp_path / "art"
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    res = ConvergenceLoop(
+        MockStrategy([partial]),
+        FakeAgentBinary(action=edit),
+        TestGenConfig(attempts=2, timeout_s=300.0, min_coverage=80.0),
+        artifacts_dir=art,
+    ).run(workspace)
+
+    assert res.success is True
+    assert res.converged is False
+    summary = json.loads((art / "summary.json").read_text(encoding="utf-8"))
+    assert summary["success"] is True
+    assert summary["converged"] is False
+
+
+def test_failed_run_is_not_converged(tmp_path: Path) -> None:
+    res = ConvergenceLoop(
+        MockStrategy([EvaluationResult(failures_count=1)]),
+        FakeAgentBinary(),
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    ).run(tmp_path)
+    assert res.success is False
+    assert res.converged is False

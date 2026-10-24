@@ -3,6 +3,8 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.envelope import (
@@ -797,3 +799,46 @@ def test_stage_toml_declares_test_package_unused() -> None:
     manifest = tomllib.loads(stage_toml.read_text(encoding="utf-8"))
     assert manifest["requires"]["test_package"] == "unused"
     assert "vectors" in manifest["config"]
+
+
+@pytest.mark.parametrize("converged", [True, False])
+def test_generate_stage_reports_whether_the_run_converged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, converged: bool
+) -> None:
+    from test_infrastructure.core.models import TestGenRunResult
+
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n', encoding="utf-8"
+    )
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    StageInput(
+        run_id="run-converged",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=tmp_path / "out_proj"),
+        config={
+            "command": "generate",
+            "strategy": "cando2",
+            "agent": "fake",
+            "model": "m",
+        },
+    ).write(input_file)
+
+    run = TestGenRunResult(
+        success=True,
+        converged=converged,
+        strategy_name="cando2",
+        iterations=3,
+        final_evaluation=EvaluationResult(successes_count=1),
+    )
+    monkeypatch.setattr(
+        "test_infrastructure.stage.execute_command", lambda **kwargs: (run, True)
+    )
+
+    assert run_stage(input_file, output_file) == 0
+    metrics = StageOutput.read(output_file).metrics
+    assert metrics.get("converged") is converged
+    assert metrics.get("iterations") == 3

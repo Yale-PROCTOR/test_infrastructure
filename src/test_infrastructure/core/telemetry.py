@@ -80,6 +80,7 @@ class RunSummary(BaseModel):
     __test__ = False
 
     success: bool
+    converged: bool = False
     strategy: str
     iterations: int
     evaluation: EvaluationResult

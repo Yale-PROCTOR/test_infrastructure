@@ -121,6 +121,7 @@ def build_stage_output(
         metrics = build_evaluation_metrics(
             result.final_evaluation,
             min_coverage=config.min_coverage,
+            converged=result.converged,
             extra_metrics={"iterations": result.iterations, **result.metrics},
         )
         if not success:

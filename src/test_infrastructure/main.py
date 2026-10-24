@@ -475,10 +475,17 @@ def render_cli_output(
         if not success:
             logger.error("Test generation did not converge.")
             return EXIT_NOT_OK
-        logger.info(
-            "Test generation successfully converged in %d iteration(s)!",
-            result.iterations,
-        )
+        if result.converged:
+            logger.info(
+                "Test generation converged in %d iteration(s)!", result.iterations
+            )
+        else:
+            logger.warning(
+                "Test generation finished after %d attempt(s): the tests pass but "
+                "no attempt met the convergence criteria (see the final evaluation "
+                "for coverage).",
+                result.iterations,
+            )
         return EXIT_OK
 
     return EXIT_OK if success else EXIT_NOT_OK

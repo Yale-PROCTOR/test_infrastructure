@@ -203,6 +203,7 @@ class ConvergenceLoop:
                 logger.info("Tests already converged after initial setup.")
                 return self._finalize_run(
                     success=True,
+                    converged=True,
                     iterations=0,
                     eval_result=eval_result,
                     telemetry=telemetry,
@@ -258,6 +259,7 @@ class ConvergenceLoop:
                     )
                 return self._finalize_run(
                     success=True,
+                    converged=True,
                     iterations=attempt,
                     eval_result=eval_result,
                     telemetry=telemetry,
@@ -722,6 +724,7 @@ class ConvergenceLoop:
         telemetry: TelemetryCollector,
         art_dir: Path | None,
         workspace_dir: Path,
+        converged: bool = False,
     ) -> TestGenRunResult:
         """Finalize run result, serialize summary.json and coverage.json."""
         session_telemetry = telemetry.finalize(
@@ -763,6 +766,7 @@ class ConvergenceLoop:
 
         run_res = TestGenRunResult(
             success=success,
+            converged=converged,
             strategy_name=self.strategy.name,
             iterations=iterations,
             final_evaluation=eval_result,
@@ -830,6 +834,7 @@ class ConvergenceLoop:
 
             summary = RunSummary(
                 success=final_result.success,
+                converged=final_result.converged,
                 strategy=self.strategy.name,
                 iterations=final_result.iterations,
                 evaluation=final_result.final_evaluation,
