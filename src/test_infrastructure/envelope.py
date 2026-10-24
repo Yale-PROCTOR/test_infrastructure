@@ -55,7 +55,6 @@ class InputArtifacts(BaseModel):
     c_project: Path | None = None
     rust_project: Path | None = None
     test_package: Path | None = None
-    test_vectors: Path | None = None
     rule_set: Path | None = None
 
 

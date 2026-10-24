@@ -66,10 +66,9 @@ def build_stage_config(stage_input: StageInput) -> TestGenConfig:
     raw_config = dict(stage_input.config)
     if stage_input.framework.timeout_s is not None:
         raw_config["timeout_s"] = float(stage_input.framework.timeout_s)
-    if stage_input.inputs.test_package is not None and "runner" not in raw_config:
-        raw_config["runner"] = stage_input.inputs.test_package
-    if stage_input.inputs.test_vectors is not None and "vectors" not in raw_config:
-        raw_config["vectors"] = stage_input.inputs.test_vectors
+    # `inputs.test_package` is proctor's own test interface (run_test.sh + test_data/),
+    # which this stage does not consume. A cando2 runner or external vectors are
+    # selected explicitly via the `runner` / `vectors` config keys.
 
     # Project manifest fallbacks for runner and target_kind
     src_rust = stage_input.inputs.rust_project

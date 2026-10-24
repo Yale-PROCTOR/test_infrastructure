@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 from test_infrastructure.core.agents import FakeAgentBinary
@@ -11,7 +12,7 @@ from test_infrastructure.envelope import (
     StageOutput,
 )
 from test_infrastructure.rstest.strategy import RstestStrategy
-from test_infrastructure.stage import run_stage
+from test_infrastructure.stage import build_stage_config, run_stage
 
 
 def test_run_stage_missing_rust_project(tmp_path: Path) -> None:
@@ -314,17 +315,15 @@ def test_run_stage_cando2_strategy(tmp_path: Path, monkeypatch) -> None:
     stage_in = StageInput(
         run_id="run-cando2",
         stage_id="test_generation",
-        inputs=InputArtifacts(
-            rust_project=src_proj,
-            test_package=runner_dir,
-            test_vectors=vectors_dir,
-        ),
+        inputs=InputArtifacts(rust_project=src_proj),
         outputs=OutputDestinations(rust_project=out_proj),
         config={
             "command": "generate",
             "strategy": "cando2",
             "agent": "fake",
             "attempts": 2,
+            "runner": str(runner_dir),
+            "vectors": str(vectors_dir),
         },
     )
     stage_in.write(input_file)
@@ -735,3 +734,57 @@ def test_run_stage_generate_missing_model_fails(tmp_path: Path) -> None:
     stage_out = StageOutput.read(output_file)
     assert stage_out.status == "failure"
     assert "`model` is required when `command` is 'generate'" in str(stage_out.error)
+
+
+def test_build_stage_config_ignores_test_package(tmp_path: Path) -> None:
+    """A proctor test_package (run_test.sh + test_data/) is not a cando2 runner."""
+    package = tmp_path / "pkg"
+    package.mkdir()
+    stage_in = StageInput(
+        run_id="r",
+        stage_id="test_generation",
+        inputs=InputArtifacts(test_package=package),
+        config={"command": "run", "strategy": "cando2"},
+    )
+
+    config = build_stage_config(stage_in)
+
+    assert config.runner is None
+    assert config.vectors is None
+
+
+def test_build_stage_config_runner_and_vectors_come_from_config(
+    tmp_path: Path,
+) -> None:
+    runner_dir = tmp_path / "runner"
+    vectors_dir = tmp_path / "vectors"
+    stage_in = StageInput(
+        run_id="r",
+        stage_id="test_generation",
+        inputs=InputArtifacts(),
+        config={
+            "command": "run",
+            "strategy": "cando2",
+            "runner": str(runner_dir),
+            "vectors": str(vectors_dir),
+        },
+    )
+
+    config = build_stage_config(stage_in)
+
+    assert config.runner == runner_dir
+    assert config.vectors == vectors_dir
+
+
+def test_input_artifacts_has_no_test_vectors_field() -> None:
+    """`test_vectors` is not part of the proctor contract; extras are ignored."""
+    assert "test_vectors" not in InputArtifacts.model_fields
+    parsed = InputArtifacts.model_validate({"test_vectors": "/some/dir"})
+    assert not hasattr(parsed, "test_vectors")
+
+
+def test_stage_toml_declares_test_package_unused() -> None:
+    stage_toml = Path(__file__).resolve().parents[2] / "stage.toml"
+    manifest = tomllib.loads(stage_toml.read_text(encoding="utf-8"))
+    assert manifest["requires"]["test_package"] == "unused"
+    assert "vectors" in manifest["config"]

@@ -124,7 +124,7 @@ uv run testinfra-stage --input stage_input.json --output stage_output.json [--de
 - **Inputs**:
   - `inputs.rust_project`: Input Rust project (**read-only**). The source project is never modified directly.
   - `inputs.c_project` *(optional)*: Reference C codebase.
-  - `inputs.test_package` *(optional)*: Pre-existing test vectors or test package.
+  - `inputs.test_package` is **unused**: it is proctor's own test interface (`run_test.sh` + `test_data/`), not testinfra's vectors or runner. Point at a cando2 runner with the `runner` config key and at external vectors with the `vectors` config key; the project's own `test_vectors/` and `testinfra.toml` are picked up automatically.
 - **Outputs**:
   - `outputs.rust_project`: Staged, Cargo-buildable Rust project with scaffolded harness, test vectors, standalone runner script (`.scripts/run_tests.sh`), and AST skeleton.
   - `outputs.artifacts_dir`: Persistent directory containing attempt logs, trajectories, coverage, and summaries.

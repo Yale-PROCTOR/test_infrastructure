@@ -7,7 +7,7 @@ exec = ["testinfra-stage"]
 [requires]
 rust_project = "required"
 c_project    = "optional"
-test_package = "optional"
+test_package = "unused"
 rule_set     = "unused"
 
 [produces]
@@ -25,7 +25,8 @@ collect_coverage = { type = "boolean", default = true, doc = "Collect LLVM sourc
 min_coverage = { type = "float", default = 80.0, doc = "Minimum line coverage percentage required for convergence" }
 complete_vectors = { type = "boolean", default = true, doc = "Automatically complete expected outputs for qualifying test vectors" }
 vector_timeout_s = { type = "float", default = 30.0, doc = "Timeout in seconds for individual test vectors" }
-runner = { type = "string", default = "", doc = "Path to initial cando2 library runner directory" }
+runner = { type = "string", default = "", doc = "Path to initial cando2 library runner directory (not taken from inputs.test_package)" }
+vectors = { type = "string", default = "", doc = "Path to a directory of external test vectors to seed the project with" }
 cando2_path = { type = "string", default = "", doc = "Path to custom cando2 installation or binary" }
 bin_override = { type = "string", default = "", doc = "Path to custom binary executable override" }
 lib_override = { type = "string", default = "", doc = "Path to custom library (.rlib) artifact to link against" }
