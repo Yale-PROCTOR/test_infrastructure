@@ -1166,6 +1166,49 @@ def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
     assert "Tests passed" in res.final_evaluation.summary
 
 
+def test_integrity_gate_records_a_structured_warning(tmp_path: Path) -> None:
+    strategy = IntegrityMockStrategy(
+        [
+            EvaluationResult(failures_count=1),
+            EvaluationResult(successes_count=2, summary="Tests passed"),
+        ]
+    )
+
+    class CheatingAgent(FakeAgentBinary):
+        @override
+        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+            (workspace_dir / "src" / "lib.rs").write_text("// x\n", encoding="utf-8")
+            (workspace_dir / "src" / "cheat.rs").write_text("// y\n", encoding="utf-8")
+            return AgentExecutionResult(
+                stdout="", stderr="", exit_code=0, success=True, duration_s=1.0
+            )
+
+    loop = ConvergenceLoop(
+        strategy, CheatingAgent(), TestGenConfig(attempts=1, timeout_s=300.0)
+    )
+    final = loop.run(tmp_path).final_evaluation
+
+    assert len(final.warnings) == 1
+    code, _, text = final.warnings[0].partition(": ")
+    assert code == "workspace_integrity"
+    assert "src/lib.rs" in text
+    assert "src/cheat.rs" in text
+    # An advisory only: it does not change the verdict.
+    assert final.passed is True
+
+
+def test_integrity_gate_adds_no_warning_when_nothing_was_reverted(
+    tmp_path: Path,
+) -> None:
+    strategy = IntegrityMockStrategy(
+        [EvaluationResult(failures_count=1), EvaluationResult(successes_count=2)]
+    )
+    loop = ConvergenceLoop(
+        strategy, FakeAgentBinary(), TestGenConfig(attempts=1, timeout_s=300.0)
+    )
+    assert loop.run(tmp_path).final_evaluation.warnings == []
+
+
 def test_integrity_gate_warning_carried_to_next_attempt_prompt(
     tmp_path: Path,
 ) -> None:

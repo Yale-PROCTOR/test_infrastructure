@@ -357,12 +357,14 @@ class ConvergenceLoop:
 
         # Integrity Gate: detect and selectively revert edits to read-only code/configs
         integrity_warning: str | None = None
+        reverted_files: list[str] = []
         try:
             forbidden_files = self.strategy.validate_workspace_integrity(
                 workspace_dir, checkpoint_before_attempts
             )
             if forbidden_files:
                 file_list = ", ".join(forbidden_files)
+                reverted_files = list(forbidden_files)
                 logger.warning(
                     "Agent modified forbidden read-only files on attempt %d: %s. "
                     "Selectively reverting forbidden files to preserve candidate "
@@ -476,7 +478,12 @@ class ConvergenceLoop:
                         f"{integrity_warning}\n\n{new_eval.summary}"
                         if new_eval.summary
                         else integrity_warning
-                    )
+                    ),
+                    "warnings": [
+                        *new_eval.warnings,
+                        "workspace_integrity: reverted read-only files: "
+                        + ", ".join(reverted_files),
+                    ],
                 }
             )
 

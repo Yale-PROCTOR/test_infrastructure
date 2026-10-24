@@ -55,7 +55,8 @@ class EvaluationResult(BaseModel):
     `warnings` lists machine-readable advisories that do not change `passed` or
     `status`, as `"<code>: <text>"` strings. Known codes:
     `test_vector_quality_gate` (every test vector is an empty or unmodified
-    placeholder, so "all green" is vacuous).
+    placeholder, so "all green" is vacuous) and `workspace_integrity` (the agent
+    edited read-only files and they were reverted; added by the loop).
     """
 
     model_config = ConfigDict(frozen=True)
