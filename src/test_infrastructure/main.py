@@ -31,6 +31,16 @@ from test_infrastructure.core.workspace import (
 
 logger = logging.getLogger(__name__)
 
+# Process exit codes. `run --json` prints exactly one JSON object to stdout for
+# every outcome except an unusable invocation before evaluation could start.
+EXIT_OK = 0  # evaluated and passed (or the command succeeded)
+EXIT_NOT_OK = 1  # evaluated but not ok, or the command failed while running
+EXIT_USAGE = 2  # usage / configuration error; nothing was evaluated
+
+
+class CliUsageError(Exception):
+    """Invalid invocation or configuration, detected before any work started."""
+
 
 def resolve_cli_path(p: Path | str | None) -> Path | None:
     """Resolves CLI path arguments respecting caller PWD for uv / subprocesses."""
@@ -70,6 +80,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="testinfra",
         description="Proctor Testing Infrastructure & Harness Platform",
+        epilog=(
+            "Exit codes: 0 success, 1 tests not ok or command failed while "
+            "running, 2 usage/configuration error."
+        ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
@@ -178,7 +192,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         default=False,
-        help="Output test evaluation results as serialized JSON to stdout",
+        help=(
+            "Print exactly one JSON object (the EvaluationResult, including "
+            "'status') to stdout; logs go to stderr. Exit codes: 0 passed, "
+            "1 evaluated but not ok, 2 usage/configuration error (the JSON then "
+            "has status 'harness_error'). With --run-dir, stdout is redirected "
+            "to <run-dir>/out/artifacts/testinfra.log."
+        ),
     )
     run_p.add_argument(
         "--auto-complete",
@@ -316,24 +336,20 @@ def resolve_runner(
 
 def resolve_strategy_name(
     project_dir: Path, requested_strategy: str | None, command: str
-) -> StrategyName | None:
+) -> StrategyName:
     """Resolves strategy name from argument or project manifest."""
     strategy_name = requested_strategy or read_project_strategy(project_dir)
     if not strategy_name:
-        logger.error(
+        raise CliUsageError(
             "No test strategy specified and 'testinfra.toml' was not found in "
-            "project: %s. Specify strategy explicitly via "
-            "'testinfra %s <strategy>' or run 'testinfra setup <strategy>'.",
-            project_dir,
-            command,
+            f"project: {project_dir}. Specify strategy explicitly via "
+            f"'testinfra {command} <strategy>' or run 'testinfra setup <strategy>'."
         )
-        return None
     if strategy_name not in ("cando2", "rstest"):
-        logger.error(
-            "Unknown test generation strategy '%s'. Supported: ('cando2', 'rstest')",
-            strategy_name,
+        raise CliUsageError(
+            f"Unknown test generation strategy '{strategy_name}'. "
+            "Supported: ('cando2', 'rstest')"
         )
-        return None
     return strategy_name
 
 
@@ -373,18 +389,19 @@ def handle_skeleton(args: argparse.Namespace) -> int:
         return 1
 
 
-def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig] | None:
-    """Validates CLI paths, resolves manifest defaults, and constructs TestGenConfig."""
+def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
+    """Validates CLI paths, resolves manifest defaults, and constructs TestGenConfig.
+
+    Raises:
+        CliUsageError: if the invocation or configuration is unusable.
+    """
     project_dir = resolve_cli_path(args.project_dir)
     if not project_dir or not project_dir.exists():
-        logger.error("Project directory does not exist: %s", project_dir)
-        return None
+        raise CliUsageError(f"Project directory does not exist: {project_dir}")
 
     strategy_name = resolve_strategy_name(
         project_dir, getattr(args, "strategy", None), args.command
     )
-    if not strategy_name:
-        return None
 
     target_kind = resolve_target_kind(project_dir, getattr(args, "target_kind", None))
     runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
@@ -410,9 +427,14 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig] | N
             vector_timeout_s=getattr(args, "vector_timeout", 30.0),
         )
     except Exception as e:
-        logger.error("Configuration error: %s", e)
-        return None
+        raise CliUsageError(f"Configuration error: {e}") from e
     return project_dir, config
+
+
+def print_harness_error_json(message: str) -> None:
+    """Prints the `run --json` document for a run that could not be evaluated."""
+    result = EvaluationResult(passed=False, execution_error=message, summary=message)
+    print(result.model_dump_json())
 
 
 def render_cli_output(
@@ -424,11 +446,11 @@ def render_cli_output(
     """Renders execution results to terminal/logs and returns the process exit code."""
     if config.command == "setup":
         logger.info("Successfully set up test harness.")
-        return 0
+        return EXIT_OK
 
     if config.command == "teardown":
         logger.info("Teardown completed successfully.")
-        return 0
+        return EXIT_OK
 
     if config.command == "run":
         assert isinstance(result, EvaluationResult)
@@ -436,29 +458,33 @@ def render_cli_output(
             print(result.model_dump_json())
         else:
             print(result.summary)
-        return 0 if success else 1
+        return EXIT_OK if success else EXIT_NOT_OK
 
     if config.command == "generate":
         assert isinstance(result, TestGenRunResult)
         print(result.final_evaluation.summary)
         if not success:
             logger.error("Test generation did not converge.")
-            return 1
+            return EXIT_NOT_OK
         logger.info(
             "Test generation successfully converged in %d iteration(s)!",
             result.iterations,
         )
-        return 0
+        return EXIT_OK
 
-    return 0 if success else 1
+    return EXIT_OK if success else EXIT_NOT_OK
 
 
 def run_cli_command(args: argparse.Namespace) -> int:
     """Executes a command (setup, run, generate, teardown) via execute_command."""
-    resolved = build_cli_config(args)
-    if not resolved:
-        return 1
-    project_dir, config = resolved
+    json_output = args.command == "run" and bool(getattr(args, "json", False))
+    try:
+        project_dir, config = build_cli_config(args)
+    except CliUsageError as e:
+        logger.error("%s", e)
+        if json_output:
+            print_harness_error_json(str(e))
+        return EXIT_USAGE
 
     run_dir_path = resolve_cli_path(getattr(args, "run_dir", None))
     if run_dir_path is not None:
@@ -515,7 +541,9 @@ def run_cli_command(args: argparse.Namespace) -> int:
                 e,
                 exc_info=args.debug,
             )
-            return 1
+            if json_output:
+                print_harness_error_json(f"{action_name} failed: {e}")
+            return EXIT_NOT_OK
 
     if target_artifacts is not None:
         with redirect_streams(target_artifacts / "testinfra.log"):

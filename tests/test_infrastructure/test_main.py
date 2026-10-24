@@ -76,7 +76,7 @@ def test_main_cli_relative_project_dir_with_pwd(monkeypatch, tmp_path: Path) -> 
 def test_main_cli_non_existent_project_dir(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     rc = main(["teardown", "rstest", "--project-dir", "./non_existent_project"])
-    assert rc == 1
+    assert rc == 2
 
 
 def test_main_cli_run_json(monkeypatch, tmp_path: Path, capsys) -> None:
@@ -116,6 +116,7 @@ def test_main_cli_run_json(monkeypatch, tmp_path: Path, capsys) -> None:
 
     data = json.loads(captured.out)
     assert data["passed"] is True
+    assert data["status"] == "ok"
     assert data["tests_count"] == 2
     assert data["failing_testcases"] == []
 
@@ -156,6 +157,7 @@ def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
 
     data = json.loads(captured.out)
     assert data["passed"] is False
+    assert data["status"] == "failed"
     assert data["failures_count"] == 1
     assert len(data["failing_testcases"]) == 1
     assert data["failing_testcases"][0]["name"] == "fail1"
@@ -697,7 +699,7 @@ def test_main_cli_run_missing_manifest_fails(tmp_path: Path, capsys) -> None:
     )
 
     rc = main(["run", "--project-dir", str(project_dir)])
-    assert rc == 1
+    assert rc == 2
     captured = capsys.readouterr()
     assert "No test strategy specified" in captured.err
     assert "'testinfra.toml' was not found" in captured.err
@@ -740,7 +742,7 @@ def test_main_cli_teardown_missing_manifest_fails(tmp_path: Path, capsys) -> Non
     )
 
     rc = main(["teardown", "--project-dir", str(project_dir)])
-    assert rc == 1
+    assert rc == 2
     captured = capsys.readouterr()
     assert "No test strategy specified" in captured.err
     assert "'testinfra.toml' was not found" in captured.err
@@ -1059,4 +1061,90 @@ def test_main_cli_generate_missing_model_fails(tmp_path: Path) -> None:
             "--in-place",
         ]
     )
+    assert rc == 2
+
+
+def _bare_project(tmp_path: Path) -> Path:
+    project_dir = tmp_path / "bare_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "bare_project"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    return project_dir
+
+
+def test_main_cli_run_json_usage_error_emits_harness_error(
+    tmp_path: Path, capsys
+) -> None:
+    """Config errors exit 2 and, with --json, still print exactly one JSON object."""
+    import json
+
+    project_dir = _bare_project(tmp_path)
+
+    rc = main(["run", "--project-dir", str(project_dir), "--json"])
+
+    assert rc == 2
+    captured = capsys.readouterr()
+    assert captured.out.strip().count("\n") == 0
+    data = json.loads(captured.out)
+    assert data["status"] == "harness_error"
+    assert data["passed"] is False
+    assert "No test strategy specified" in data["execution_error"]
+    # Logging stays on stderr.
+    assert "No test strategy specified" in captured.err
+
+
+def test_main_cli_run_json_missing_project_dir_emits_harness_error(
+    tmp_path: Path, capsys
+) -> None:
+    import json
+
+    rc = main(["run", "rstest", "--project-dir", str(tmp_path / "nope"), "--json"])
+
+    assert rc == 2
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "harness_error"
+    assert "does not exist" in data["execution_error"]
+
+
+def test_main_cli_run_without_json_usage_error_prints_no_stdout(
+    tmp_path: Path, capsys
+) -> None:
+    project_dir = _bare_project(tmp_path)
+
+    rc = main(["run", "--project-dir", str(project_dir)])
+
+    assert rc == 2
+    assert capsys.readouterr().out == ""
+
+
+def test_main_cli_run_json_unexpected_exception_emits_harness_error(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    """An unexpected crash while running is 'evaluated but not ok': exit 1 + JSON."""
+    import json
+
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = _bare_project(tmp_path)
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+    )
+
+    def boom(self, project_dir, timeout_s, collect_coverage=False):
+        raise RuntimeError("runner exploded")
+
+    monkeypatch.setattr(RstestStrategy, "evaluate", boom)
+
+    rc = main(["run", "rstest", "--project-dir", str(project_dir), "--json"])
+
     assert rc == 1
+    captured = capsys.readouterr()
+    assert captured.out.strip().count("\n") == 0
+    data = json.loads(captured.out)
+    assert data["status"] == "harness_error"
+    assert "runner exploded" in data["execution_error"]
+    assert "runner exploded" in captured.err
