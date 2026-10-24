@@ -103,7 +103,6 @@ path = "src/lib.rs"
 
     eval_pass_low_cov = EvaluationResult(
         passed=True,
-        tests_count=5,
         successes_count=5,
         coverage_percent=60.0,
         coverage_summary={

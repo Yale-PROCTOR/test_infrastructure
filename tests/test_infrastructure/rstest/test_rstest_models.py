@@ -30,11 +30,10 @@ def test_test_vector_serialization() -> None:
 
 
 def test_test_run_result_ok() -> None:
-    res = TestRunResult(tests=5, successes=5, failures=0, errors=0, skipped=0)
+    res = TestRunResult(successes=5, failures=0, errors=0, skipped=0)
     assert res.ok is True
 
     res_fail = TestRunResult(
-        tests=5,
         successes=4,
         failures=1,
         errors=0,
@@ -51,3 +50,9 @@ def test_test_run_result_ok() -> None:
     readable = res_fail.format_readable()
     assert "Failures:    1" in readable
     assert "test_1: assertion failed" in readable
+
+
+def test_test_run_result_tests_is_the_sum_of_the_outcomes() -> None:
+    res = TestRunResult(successes=2, failures=1, errors=1, skipped=3)
+    assert res.tests == 7
+    assert "tests" not in TestRunResult.model_fields

@@ -404,7 +404,6 @@ class Cando2Runner:
             resolved_bin = bin_over.resolve()
             if not resolved_bin.exists():
                 return Cando2RunResult(
-                    tests=len(test_vectors),
                     execution_error=f"Override binary not found at {resolved_bin}",
                 )
             target_release = cwd / "target" / "release"
@@ -418,7 +417,6 @@ class Cando2Runner:
             resolved_lib = lib_over.resolve()
             if not resolved_lib.exists():
                 return Cando2RunResult(
-                    tests=len(test_vectors),
                     execution_error=f"Override library not found at {resolved_lib}",
                 )
             target_release = cwd / "target" / "release"
@@ -436,7 +434,6 @@ class Cando2Runner:
                 # rustc diagnostics live in `compiler_errors`; only fall back to the
                 # raw cargo output when there are none to carry the explanation.
                 return Cando2RunResult(
-                    tests=len(test_vectors),
                     compiler_errors=comp_errs,
                     execution_error="cargo build failed" if comp_errs else exec_err,
                 )
@@ -513,7 +510,6 @@ class Cando2Runner:
                 runner_dir = layout.find_runner_dir()
                 if not runner_dir or not runner_dir.exists():
                     return Cando2RunResult(
-                        tests=len(test_vectors),
                         execution_error=(
                             "No runner directory found for library project"
                         ),
@@ -532,7 +528,6 @@ class Cando2Runner:
                 subcommand = "bin"
         except Exception as e:
             return Cando2RunResult(
-                tests=len(test_vectors),
                 execution_error=f"Failed to build cando2 runner: {e}",
             )
 
@@ -803,7 +798,6 @@ class Cando2Runner:
                 coverage = self._collect_coverage(cwd, timeout_s)
 
             return Cando2RunResult(
-                tests=len(report),
                 successes=stats["success"],
                 failures=stats["failure"],
                 errors=stats["error"],
@@ -867,7 +861,6 @@ class Cando2Runner:
         reference it, and `errors` stays 0 because no vector produced an outcome.
         """
         return Cando2RunResult(
-            tests=len(test_vectors),
             execution_error=message,
             incorrect_testcases=[
                 Cando2TestCaseFailure(

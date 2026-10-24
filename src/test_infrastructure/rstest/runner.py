@@ -79,7 +79,6 @@ def parse_junit_xml(
 
     successes = max(0, tests - failures - errors - skipped)
     return TestRunResult(
-        tests=tests,
         successes=successes,
         failures=failures,
         errors=errors,
@@ -382,7 +381,6 @@ class TestRunner:
                 )
 
             return TestRunResult(
-                tests=result.tests,
                 successes=result.successes,
                 failures=result.failures,
                 errors=result.errors,

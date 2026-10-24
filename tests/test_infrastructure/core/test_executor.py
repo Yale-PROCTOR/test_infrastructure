@@ -23,9 +23,7 @@ from test_infrastructure.core.models import (
 def _make_mock_strategy(name: str = "cando2") -> MagicMock:
     strat = MagicMock()
     strat.name = name
-    strat.evaluate.return_value = EvaluationResult(
-        passed=True, tests_count=3, successes_count=3
-    )
+    strat.evaluate.return_value = EvaluationResult(passed=True, successes_count=3)
     strat.is_converged.return_value = True
     strat.complete_test_vectors.return_value = (True, "all completed")
     return strat
@@ -83,7 +81,7 @@ def test_execute_run_not_converged(tmp_path: Path) -> None:
     mock_strat = _make_mock_strategy()
     mock_strat.is_converged.return_value = False
     mock_strat.evaluate.return_value = EvaluationResult(
-        passed=False, tests_count=3, failures_count=1
+        passed=False, successes_count=2, failures_count=1
     )
     cfg = TestGenConfig(
         command="run",
@@ -109,7 +107,7 @@ def test_execute_generate(tmp_path: Path, monkeypatch) -> None:
         success=True,
         strategy_name="cando2",
         iterations=1,
-        final_evaluation=EvaluationResult(passed=True, tests_count=2),
+        final_evaluation=EvaluationResult(passed=True, successes_count=2),
     )
 
     from test_infrastructure.core.loop import ConvergenceLoop
@@ -166,7 +164,7 @@ def test_execute_command_dispatch(tmp_path: Path) -> None:
 def test_harness_error_reported_without_error_count() -> None:
     """A harness-level failure carries its message in execution_error only."""
     harness_failure = EvaluationResult(
-        passed=False, tests_count=3, execution_error="runner produced no report"
+        passed=False, execution_error="runner produced no report"
     )
 
     assert format_evaluation_error(harness_failure) == "runner produced no report"
@@ -201,7 +199,7 @@ def test_execute_run_leaves_a_set_up_project_unchanged(
         Cando2Strategy,
         "evaluate",
         lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
-            passed=True, tests_count=1, successes_count=1
+            passed=True, successes_count=1
         ),
     )
     setup_cfg = TestGenConfig(

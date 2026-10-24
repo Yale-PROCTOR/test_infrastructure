@@ -865,7 +865,7 @@ def test_runner_complete_vectors_method(tmp_path: Path, monkeypatch) -> None:
 
     def mock_run_tests(project_dir, **kwargs):
         calls.append({"project_dir": project_dir, **kwargs})
-        return Cando2RunResult(tests=1, successes=1)
+        return Cando2RunResult(successes=1)
 
     sanitized_dirs: list[Path] = []
     monkeypatch.setattr(
@@ -1109,7 +1109,7 @@ def test_runner_run_tests_flat_empty_report(tmp_path: Path, monkeypatch) -> None
     monkeypatch.setattr(subprocess, "run", mock_run_cando)
 
     res = runner.run_tests(tmp_path, timeout_s=10.0)
-    assert res.tests == 1
+    assert res.tests == 0
     assert res.errors == 0
     assert "empty report file" in res.execution_error
     assert len(res.incorrect_testcases) == 1
@@ -1176,7 +1176,8 @@ def test_create_all_error_reports_message_once() -> None:
     res = Cando2Runner._create_all_error(vectors, message)
 
     assert res.execution_error == message
-    assert res.tests == 3
+    # No vector ran: the harness failure is not a count of tests.
+    assert res.tests == 0
     assert res.errors == 0
     assert [tc.name for tc in res.incorrect_testcases] == ["a", "b", "c"]
     for tc in res.incorrect_testcases:

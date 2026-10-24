@@ -34,7 +34,6 @@ def test_telemetry_collector_single_attempt() -> None:
 
     eval_result = EvaluationResult(
         passed=True,
-        tests_count=20,
         successes_count=20,
         coverage_percent=80.0,
     )
@@ -99,7 +98,6 @@ def test_telemetry_collector_multi_attempt() -> None:
 
     eval_result = EvaluationResult(
         passed=True,
-        tests_count=10,
         successes_count=10,
         coverage_percent=90.0,
     )
@@ -129,7 +127,7 @@ def test_telemetry_agent_process_success_isolation() -> None:
     collector.record_attempt(att1)
     collector.record_attempt(att2)
 
-    eval_result = EvaluationResult(passed=True, tests_count=5, successes_count=5)
+    eval_result = EvaluationResult(passed=True, successes_count=5)
     session = collector.finalize(eval_result, success=True, iterations=2)
 
     # Attempt-level telemetry captures individual process outcomes
@@ -161,7 +159,7 @@ def test_telemetry_cumulative_aggregates_resources() -> None:
     collector.record_attempt(att1)
     collector.record_attempt(att2)
 
-    eval_result = EvaluationResult(passed=True, tests_count=5, successes_count=5)
+    eval_result = EvaluationResult(passed=True, successes_count=5)
     session = collector.finalize(eval_result, success=True, iterations=2)
 
     assert session.cumulative.total_tokens == 350
@@ -175,7 +173,6 @@ def test_telemetry_cumulative_aggregates_resources() -> None:
 def test_run_summary_serialization_roundtrip() -> None:
     eval_result = EvaluationResult(
         passed=True,
-        tests_count=5,
         successes_count=5,
         coverage_percent=80.0,
     )

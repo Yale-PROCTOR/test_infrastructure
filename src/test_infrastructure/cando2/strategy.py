@@ -218,7 +218,6 @@ class Cando2Strategy(TestGenStrategy):
 
         return EvaluationResult(
             passed=run_res.ok,
-            tests_count=run_res.tests,
             successes_count=run_res.successes,
             failures_count=run_res.failures,
             errors_count=run_res.errors,

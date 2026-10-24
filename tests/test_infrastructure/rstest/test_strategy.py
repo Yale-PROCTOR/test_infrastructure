@@ -20,7 +20,6 @@ def test_rstest_strategy_interface(tmp_path: Path) -> None:
 
     eval_pass = EvaluationResult(
         passed=True,
-        tests_count=3,
         successes_count=3,
         coverage_percent=85.0,
     )
@@ -28,11 +27,11 @@ def test_rstest_strategy_interface(tmp_path: Path) -> None:
     assert strat.is_converged(eval_pass, min_coverage=80.0) is True
     assert strat.is_converged(eval_pass, min_coverage=90.0) is False
 
-    eval_no_cov = EvaluationResult(passed=True, tests_count=3, successes_count=3)
+    eval_no_cov = EvaluationResult(passed=True, successes_count=3)
     assert strat.is_converged(eval_no_cov) is True
     assert strat.is_converged(eval_no_cov, min_coverage=80.0) is False
 
-    eval_fail = EvaluationResult(passed=False, tests_count=3, failures_count=1)
+    eval_fail = EvaluationResult(passed=False, successes_count=2, failures_count=1)
     assert strat.is_converged(eval_fail) is False
 
     prompt = strat.build_prompt(tmp_path, eval_fail, attempt=1)
@@ -49,7 +48,7 @@ def test_rstest_strategy_evaluate_failing_testcases(
         strat._runner,
         "run_tests",
         lambda *args, **kwargs: TestRunResult(
-            tests=2,
+            successes=1,
             failures=1,
             incorrect_testcases=[TestCaseFailure(name="test_1", message="mismatch")],
         ),
@@ -97,7 +96,6 @@ def test_rstest_strategy_prune_failing_tests(tmp_path: Path) -> None:
 
     eval_result = EvaluationResult(
         passed=False,
-        tests_count=2,
         successes_count=1,
         failures_count=1,
         failing_testcases=[
@@ -177,10 +175,10 @@ def test_rstest_strategy_evaluate_status_by_situation(
 
     strat = RstestStrategy()
     cases = [
-        (TestRunResult(tests=2, successes=2), "ok"),
-        (TestRunResult(tests=2, successes=1, failures=1), "failed"),
-        (TestRunResult(tests=0), "no_tests"),
-        (TestRunResult(tests=2, execution_error="runner died"), "harness_error"),
+        (TestRunResult(successes=2), "ok"),
+        (TestRunResult(successes=1, failures=1), "failed"),
+        (TestRunResult(), "no_tests"),
+        (TestRunResult(execution_error="runner died"), "harness_error"),
     ]
     for run_result, expected in cases:
         monkeypatch.setattr(

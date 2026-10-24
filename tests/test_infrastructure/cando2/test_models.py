@@ -26,7 +26,6 @@ def test_cando2_test_case_failure_model() -> None:
 def test_cando2_run_result_ok_property() -> None:
     # Passing result
     res_pass = Cando2RunResult(
-        tests=3,
         successes=3,
         failures=0,
         errors=0,
@@ -36,7 +35,6 @@ def test_cando2_run_result_ok_property() -> None:
 
     # Result with failures
     res_fail = Cando2RunResult(
-        tests=3,
         successes=2,
         failures=1,
         errors=0,
@@ -45,7 +43,6 @@ def test_cando2_run_result_ok_property() -> None:
 
     # Result with errors
     res_err = Cando2RunResult(
-        tests=3,
         successes=2,
         errors=1,
     )
@@ -53,7 +50,6 @@ def test_cando2_run_result_ok_property() -> None:
 
     # Result with compiler errors
     res_comp_err = Cando2RunResult(
-        tests=3,
         successes=3,
         compiler_errors=["mismatched types"],
     )
@@ -61,7 +57,6 @@ def test_cando2_run_result_ok_property() -> None:
 
     # Result with execution error
     res_exec_err = Cando2RunResult(
-        tests=0,
         execution_error="binary not found",
     )
     assert res_exec_err.ok is False
@@ -69,7 +64,6 @@ def test_cando2_run_result_ok_property() -> None:
 
 def test_cando2_run_result_format_readable() -> None:
     res = Cando2RunResult(
-        tests=2,
         successes=1,
         failures=1,
         compiler_errors=["syntax error on line 4"],
@@ -96,3 +90,10 @@ def test_cando2_run_result_format_readable() -> None:
     assert "vector_1: mismatch in return value" in output
     assert "Diff: +1 -2" in output
     assert "Vector file: tests/test_vectors/1.json" in output
+
+
+def test_cando2_run_result_tests_is_the_sum_of_the_outcomes() -> None:
+    res = Cando2RunResult(successes=2, failures=1, errors=1, skipped=3)
+    assert res.tests == 7
+    assert "tests" not in Cando2RunResult.model_fields
+    assert "Total tests: 7" in res.format_readable()

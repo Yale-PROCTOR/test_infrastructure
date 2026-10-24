@@ -53,7 +53,7 @@ def mock_relocation(monkeypatch: pytest.MonkeyPatch) -> None:
         "test_infrastructure.core.relocation.RelocationVerifier.verify_relocation",
         lambda ws, strat, timeout_s: (
             True,
-            EvaluationResult(passed=True, tests_count=1, successes_count=1),
+            EvaluationResult(passed=True, successes_count=1),
             None,
         ),
     )
@@ -75,12 +75,10 @@ def test_cando2_greenfield_library_convergence(
 
     eval_init_fail = EvaluationResult(
         passed=False,
-        tests_count=0,
         compiler_errors=["runner not configured"],
     )
     eval_pass = EvaluationResult(
         passed=True,
-        tests_count=2,
         successes_count=2,
         coverage_percent=100.0,
     )
@@ -142,13 +140,11 @@ def test_cando2_greenfield_binary_convergence(
 
     eval_init_fail = EvaluationResult(
         passed=False,
-        tests_count=1,
         failures_count=1,
         execution_error="stdout mismatch",
     )
     eval_pass = EvaluationResult(
         passed=True,
-        tests_count=2,
         successes_count=2,
         coverage_percent=95.0,
     )
@@ -195,15 +191,15 @@ def test_cando2_rollback_on_failed_attempt(
         encoding="utf-8",
     )
 
-    eval_fail_init = EvaluationResult(passed=False, tests_count=0)
+    eval_fail_init = EvaluationResult(
+        passed=False,
+    )
     eval_fail_att1 = EvaluationResult(
         passed=False,
-        tests_count=1,
         compiler_errors=["syntax error in runner"],
     )
     eval_pass_att2 = EvaluationResult(
         passed=True,
-        tests_count=2,
         successes_count=2,
         coverage_percent=90.0,
     )
@@ -258,14 +254,12 @@ def test_cando2_min_coverage_threshold_loop(
     # initial (50% cov) -> attempt 1 (90% cov)
     eval_init = EvaluationResult(
         passed=True,
-        tests_count=1,
         successes_count=1,
         coverage_percent=50.0,
         coverage_summary=cov_low.model_dump(),
     )
     eval_att1 = EvaluationResult(
         passed=True,
-        tests_count=3,
         successes_count=3,
         coverage_percent=90.0,
         coverage_summary=cov_high.model_dump(),
@@ -342,8 +336,8 @@ def test_cando2_loop_convergence_with_draft_vectors(
         if v_path.exists():
             d = json.loads(v_path.read_text(encoding="utf-8"))
             if "rc" in d:
-                return EvaluationResult(passed=True, tests_count=1, successes_count=1)
-        return EvaluationResult(passed=False, tests_count=1, failures_count=1)
+                return EvaluationResult(passed=True, successes_count=1)
+        return EvaluationResult(passed=False, failures_count=1)
 
     monkeypatch.setattr(
         Cando2Strategy,
@@ -387,8 +381,10 @@ def test_cando2_loop_verifies_relocation_end_to_end(
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
 
-    eval_init = EvaluationResult(passed=False, tests_count=0)
-    eval_pass = EvaluationResult(passed=True, tests_count=2, successes_count=2)
+    eval_init = EvaluationResult(
+        passed=False,
+    )
+    eval_pass = EvaluationResult(passed=True, successes_count=2)
 
     evaluator = SequentialEvaluator([eval_init, eval_pass])
     monkeypatch.setattr(Cando2Strategy, "evaluate", evaluator)
@@ -428,18 +424,20 @@ def test_cando2_loop_rejects_non_relocatable_attempt_end_to_end(
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "lib.rs").write_text("pub fn foo() {}\n", encoding="utf-8")
 
-    eval_init = EvaluationResult(passed=False, tests_count=0)
+    eval_init = EvaluationResult(
+        passed=False,
+    )
 
     # Path-sensitive evaluation: passes in workspace, but fails in relocation clone
     def path_sensitive_evaluate(
         project_dir: Path, timeout_s: float, collect_coverage: bool = False
     ) -> EvaluationResult:
         if project_dir == tmp_path:
-            return EvaluationResult(passed=True, tests_count=2, successes_count=2)
+            return EvaluationResult(passed=True, successes_count=2)
         # Evaluated in real .verify_relocation clone directory
         return EvaluationResult(
             passed=False,
-            tests_count=2,
+            successes_count=1,
             failures_count=1,
             summary="Relocation failure: hardcoded absolute path missing in clone",
             failing_testcases=[

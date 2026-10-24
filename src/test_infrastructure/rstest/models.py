@@ -46,7 +46,6 @@ class TestRunResult(BaseModel):
     model_config = ConfigDict(frozen=True)
     __test__ = False
 
-    tests: int = 0
     successes: int = 0
     failures: int = 0
     errors: int = 0
@@ -55,6 +54,11 @@ class TestRunResult(BaseModel):
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
     coverage: CoverageSummary | None = None
+
+    @property
+    def tests(self) -> int:
+        """Tests that produced an outcome; derived, never stored."""
+        return self.successes + self.failures + self.errors + self.skipped
 
     @property
     def ok(self) -> bool:

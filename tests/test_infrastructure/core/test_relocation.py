@@ -23,7 +23,7 @@ class MockRelocationStrategy(RstestStrategy):
         self.evaluate_calls.append(project_dir)
         if self._results:
             return self._results.pop(0)
-        return EvaluationResult(passed=True, tests_count=1, successes_count=1)
+        return EvaluationResult(passed=True, successes_count=1)
 
     @override
     def is_converged(
@@ -66,7 +66,7 @@ def test_verify_relocation_success(tmp_path: Path) -> None:
     ws.mkdir()
     (ws / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
 
-    eval_pass = EvaluationResult(passed=True, tests_count=2, successes_count=2)
+    eval_pass = EvaluationResult(passed=True, successes_count=2)
     mock_strat = MockRelocationStrategy([eval_pass])
 
     ok, res, feedback = RelocationVerifier.verify_relocation(
@@ -93,7 +93,7 @@ def test_verify_relocation_failure_and_feedback(tmp_path: Path) -> None:
 
     eval_fail = EvaluationResult(
         passed=False,
-        tests_count=2,
+        successes_count=1,
         failures_count=1,
         summary="1 passed, 1 failed in clone",
         failing_testcases=[
@@ -129,7 +129,7 @@ def test_verify_relocation_fails_on_harness_error_without_error_count(
     ws.mkdir()
     (ws / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
     harness_failure = EvaluationResult(
-        passed=False, tests_count=1, execution_error="runner produced no report"
+        passed=False, execution_error="runner produced no report"
     )
     mock_strat = MockRelocationStrategy([harness_failure])
 

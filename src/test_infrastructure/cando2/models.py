@@ -27,7 +27,6 @@ class Cando2RunResult(BaseModel):
     model_config = ConfigDict(frozen=True)
     __test__ = False
 
-    tests: int = 0
     successes: int = 0
     failures: int = 0
     errors: int = 0
@@ -38,6 +37,11 @@ class Cando2RunResult(BaseModel):
     coverage: CoverageSummary | None = None
     coverage_percent: float | None = None
     coverage_summary: dict[str, Any] | None = None
+
+    @property
+    def tests(self) -> int:
+        """Tests that produced an outcome; derived, never stored."""
+        return self.successes + self.failures + self.errors + self.skipped
 
     @property
     def ok(self) -> bool:

@@ -18,20 +18,18 @@ def test_cando2_strategy_metadata_and_convergence() -> None:
 
     eval_pass = EvaluationResult(
         passed=True,
-        tests_count=5,
         successes_count=5,
     )
     assert strategy.is_converged(eval_pass) is True
 
     eval_no_tests = EvaluationResult(
         passed=True,
-        tests_count=0,
     )
     assert strategy.is_converged(eval_no_tests) is False
 
     eval_fail = EvaluationResult(
         passed=False,
-        tests_count=5,
+        successes_count=4,
         failures_count=1,
     )
     assert strategy.is_converged(eval_fail) is False
@@ -41,7 +39,6 @@ def test_cando2_strategy_evaluate(tmp_path: Path, monkeypatch) -> None:
     strategy = Cando2Strategy()
 
     mock_run_result = Cando2RunResult(
-        tests=3,
         successes=2,
         failures=1,
         incorrect_testcases=[
@@ -74,7 +71,7 @@ def test_cando2_strategy_build_prompt(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     strategy = Cando2Strategy()
-    eval_res = EvaluationResult(passed=False, tests_count=1, failures_count=1)
+    eval_res = EvaluationResult(passed=False, failures_count=1)
     prompt = strategy.build_prompt(tmp_path, eval_res, attempt=1)
     assert "Task: Author and Validate Rust Tests via cando2" in prompt
 
@@ -83,7 +80,6 @@ def test_cando2_strategy_coverage_and_convergence(tmp_path: Path, monkeypatch) -
     strategy = Cando2Strategy()
 
     mock_run_result = Cando2RunResult(
-        tests=2,
         successes=2,
         coverage_percent=85.5,
         coverage_summary={"lines": {"percent": 85.5}},
@@ -103,7 +99,7 @@ def test_cando2_strategy_coverage_and_convergence(tmp_path: Path, monkeypatch) -
 
     # No coverage collected when threshold specified
     eval_no_cov = EvaluationResult(
-        passed=True, tests_count=2, successes_count=2, coverage_percent=None
+        passed=True, successes_count=2, coverage_percent=None
     )
     assert strategy.is_converged(eval_no_cov, min_coverage=80.0) is False
 
@@ -180,7 +176,7 @@ def test_cando2_strategy_passes_vector_timeout(tmp_path: Path, monkeypatch) -> N
 
     def mock_run_tests(project_dir, **kwargs):
         captured_kwargs.update(kwargs)
-        return Cando2RunResult(tests=1, successes=1)
+        return Cando2RunResult(successes=1)
 
     monkeypatch.setattr(strategy._runner, "run_tests", mock_run_tests)
     strategy.evaluate(tmp_path, timeout_s=300.0)
@@ -246,7 +242,7 @@ def test_cando2_strategy_is_converged_vector_quality_gate(tmp_path: Path) -> Non
     )
 
     strategy = Cando2Strategy()
-    eval_pass = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    eval_pass = EvaluationResult(passed=True, successes_count=1)
 
     # Rejects placeholder vector
     assert strategy.is_converged(eval_pass, project_dir=tmp_path) is False
@@ -267,7 +263,7 @@ def test_cando2_strategy_evaluate_quality_warning(tmp_path: Path, monkeypatch) -
     )
 
     strategy = Cando2Strategy()
-    mock_run_result = Cando2RunResult(tests=1, successes=1)
+    mock_run_result = Cando2RunResult(successes=1)
     monkeypatch.setattr(
         strategy._runner, "run_tests", lambda *args, **kwargs: mock_run_result
     )
@@ -296,7 +292,7 @@ def test_cando2_strategy_evaluate_meaningful_vectors_no_warning(
     )
 
     strategy = Cando2Strategy()
-    mock_run_result = Cando2RunResult(tests=1, successes=1)
+    mock_run_result = Cando2RunResult(successes=1)
     monkeypatch.setattr(
         strategy._runner, "run_tests", lambda *args, **kwargs: mock_run_result
     )
@@ -312,7 +308,7 @@ def test_cando2_strategy_complete_test_vectors(tmp_path: Path, monkeypatch) -> N
 
     def mock_run_tests(project_dir, **kwargs):
         calls.append({"project_dir": project_dir, **kwargs})
-        return Cando2RunResult(tests=2, successes=2)
+        return Cando2RunResult(successes=2)
 
     monkeypatch.setattr(strategy._runner, "run_tests", mock_run_tests)
 
@@ -373,7 +369,7 @@ def test_cando2_strategy_complete_test_vectors_populates_outputs(
         data["stdout"] = "Count is 42\n"
         data["stderr"] = ""
         vector_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        return Cando2RunResult(tests=1, successes=1)
+        return Cando2RunResult(successes=1)
 
     monkeypatch.setattr(strategy._runner, "run_tests", mock_run_tests)
 
@@ -429,7 +425,6 @@ def test_cando2_strategy_prune_failing_tests(tmp_path: Path) -> None:
 
     eval_result = EvaluationResult(
         passed=False,
-        tests_count=4,
         successes_count=2,
         failures_count=2,
         failing_testcases=[
@@ -532,19 +527,18 @@ def test_cando2_strategy_evaluate_status_by_situation(
 ) -> None:
     strategy = Cando2Strategy()
     cases = [
-        (Cando2RunResult(tests=2, successes=2), "ok"),
-        (Cando2RunResult(tests=2, successes=1, failures=1), "failed"),
-        (Cando2RunResult(tests=0), "no_tests"),
+        (Cando2RunResult(successes=2), "ok"),
+        (Cando2RunResult(successes=1, failures=1), "failed"),
+        (Cando2RunResult(), "no_tests"),
         (
             Cando2RunResult(
-                tests=2,
                 compiler_errors=["E0425"],
                 execution_error="cargo build failed",
             ),
             "build_failed",
         ),
         (
-            Cando2RunResult(tests=2, execution_error="runner produced no report"),
+            Cando2RunResult(execution_error="runner produced no report"),
             "harness_error",
         ),
     ]

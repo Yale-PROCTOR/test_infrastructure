@@ -77,7 +77,7 @@ def test_run_stage_success(tmp_path: Path, monkeypatch) -> None:
         RstestStrategy,
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
-            passed=True, tests_count=3, successes_count=3
+            passed=True, successes_count=3
         ),
     )
 
@@ -162,7 +162,6 @@ def test_run_stage_coverage_threshold_metrics(tmp_path: Path, monkeypatch) -> No
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
             passed=True,
-            tests_count=2,
             successes_count=2,
             coverage_percent=60.0,
         ),
@@ -214,7 +213,6 @@ def test_run_stage_failure_error_summary(tmp_path: Path, monkeypatch) -> None:
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
             passed=False,
-            tests_count=3,
             failures_count=2,
             errors_count=1,
             compiler_errors=["error[E0425]: cannot find value `foo`"],
@@ -268,7 +266,6 @@ def test_run_stage_populates_models_and_usage(tmp_path: Path, monkeypatch) -> No
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
             passed=True,
-            tests_count=1,
             successes_count=1,
         ),
     )
@@ -340,7 +337,6 @@ def test_run_stage_cando2_strategy(tmp_path: Path, monkeypatch) -> None:
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
             passed=True,
-            tests_count=5,
             successes_count=5,
         ),
     )
@@ -400,7 +396,6 @@ def test_run_stage_cando2_coverage_and_metrics(tmp_path: Path, monkeypatch) -> N
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
             passed=True,
-            tests_count=2,
             successes_count=2,
             coverage_percent=80.0,
             coverage_summary=cov_summary.model_dump(),
@@ -458,7 +453,6 @@ def test_run_stage_cando2_failure(tmp_path: Path, monkeypatch) -> None:
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
             passed=False,
-            tests_count=2,
             failures_count=1,
             errors_count=1,
             execution_error="Custom runner panic",
@@ -495,7 +489,7 @@ def test_run_stage_skeleton_format_config(tmp_path: Path, monkeypatch) -> None:
         RstestStrategy,
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
-            passed=True, tests_count=1, successes_count=1
+            passed=True, successes_count=1
         ),
     )
 
@@ -576,7 +570,7 @@ def test_run_stage_default_command_is_run(tmp_path: Path, monkeypatch) -> None:
         RstestStrategy,
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
-            passed=True, tests_count=4, successes_count=4
+            passed=True, successes_count=4
         ),
     )
 
@@ -621,7 +615,7 @@ def test_run_stage_explicit_run_command_failure(tmp_path: Path, monkeypatch) -> 
         RstestStrategy,
         "evaluate",
         lambda self, p, timeout_s, collect_coverage=False: EvaluationResult(
-            passed=False, tests_count=3, failures_count=2, errors_count=1
+            passed=False, failures_count=2, errors_count=1
         ),
     )
 

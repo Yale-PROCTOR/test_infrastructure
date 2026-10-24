@@ -15,7 +15,6 @@ from test_infrastructure.core.models import (
 def test_evaluation_result() -> None:
     res = EvaluationResult(
         passed=True,
-        tests_count=5,
         successes_count=5,
         failures_count=0,
         errors_count=0,
@@ -111,7 +110,7 @@ def test_test_gen_config_aliases_and_strategy_kwargs() -> None:
 
 
 def test_test_gen_run_result() -> None:
-    eval_res = EvaluationResult(passed=True, tests_count=3, successes_count=3)
+    eval_res = EvaluationResult(passed=True, successes_count=3)
     run_res = TestGenRunResult(
         success=True,
         strategy_name="rstest",
@@ -167,14 +166,45 @@ def test_evaluation_result_status_is_serialized() -> None:
 
 def test_evaluation_result_status_follows_model_copy() -> None:
     """Status is derived, so loop-level `model_copy(update=...)` stays coherent."""
-    res = EvaluationResult(passed=True, tests_count=2, successes_count=2)
+    res = EvaluationResult(passed=True, successes_count=2)
     flipped = res.model_copy(update={"passed": False, "failures_count": 1})
     assert res.status == "ok"
     assert flipped.status == "failed"
 
 
 def test_evaluation_result_warnings_default_to_empty() -> None:
-    res = EvaluationResult(passed=True, tests_count=1, successes_count=1)
+    res = EvaluationResult(passed=True, successes_count=1)
     assert res.warnings == []
     dumped = json.loads(res.model_dump_json())
     assert dumped["warnings"] == []
+
+
+def test_tests_count_is_the_sum_of_the_outcome_counts() -> None:
+    res = EvaluationResult(
+        passed=False,
+        successes_count=3,
+        failures_count=2,
+        errors_count=1,
+        skipped_count=4,
+    )
+    assert res.tests_count == 10
+    assert json.loads(res.model_dump_json())["tests_count"] == 10
+
+
+def test_tests_count_is_not_a_constructor_field() -> None:
+    assert "tests_count" not in EvaluationResult.model_fields
+    assert "tests_count" in EvaluationResult.model_computed_fields
+
+
+def test_tests_count_follows_model_copy() -> None:
+    res = EvaluationResult(passed=True, successes_count=2)
+    flipped = res.model_copy(update={"passed": False, "failures_count": 1})
+    assert res.tests_count == 2
+    assert flipped.tests_count == 3
+
+
+def test_tests_count_is_zero_when_nothing_ran() -> None:
+    build_failed = EvaluationResult(passed=False, compiler_errors=["E0425"])
+    harness = EvaluationResult(passed=False, execution_error="no report")
+    assert build_failed.tests_count == 0
+    assert harness.tests_count == 0

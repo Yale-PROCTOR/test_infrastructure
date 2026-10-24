@@ -26,10 +26,10 @@ class EvaluationResult(BaseModel):
     - `failed`: vectors ran and some failed or errored.
     - `no_tests`: nothing failed, but no vector ran (all counts are 0).
 
-    Count invariant: `tests_count == successes + failures + errors + skipped` holds
-    only when vectors actually ran. For `build_failed` and `harness_error`,
-    `tests_count` is the number of vectors that were meant to run and the other
-    counts are 0.
+    `tests_count` is derived: `successes + failures + errors + skipped`, i.e. the
+    tests that produced an outcome. It is 0 for `build_failed` and `harness_error`
+    (no test ran), so counts are comparable across every status; read `status`
+    and `compiler_errors` / `execution_error` for why nothing ran.
 
     `warnings` lists machine-readable advisories that do not change `passed` or
     `status`, as `"<code>: <text>"` strings. Known codes:
@@ -41,7 +41,6 @@ class EvaluationResult(BaseModel):
     __test__ = False
 
     passed: bool
-    tests_count: int = 0
     successes_count: int = 0
     failures_count: int = 0
     errors_count: int = 0
@@ -53,6 +52,16 @@ class EvaluationResult(BaseModel):
     coverage_percent: float | None = None
     coverage_summary: dict[str, Any] | None = None
     warnings: list[str] = Field(default_factory=list)
+
+    @computed_field
+    @property
+    def tests_count(self) -> int:
+        return (
+            self.successes_count
+            + self.failures_count
+            + self.errors_count
+            + self.skipped_count
+        )
 
     @computed_field
     @property
