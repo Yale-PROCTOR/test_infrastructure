@@ -38,6 +38,20 @@ _RELOCATION_GUIDANCE: tuple[str, ...] = (
 )
 
 
+_MAX_COVERAGE_FILES = 10
+
+
+def _short_path(filename: str) -> str:
+    """`.../rust/src/a.rs` -> `src/a.rs`; other paths keep only the file name."""
+    path = filename.replace("\\", "/")
+    head, sep, tail = path.rpartition("/src/")
+    return f"src/{tail}" if sep and head else path.rsplit("/", 1)[-1]
+
+
+def _percent(part: object) -> float:
+    return float(part.get("percent", 0.0)) if isinstance(part, Mapping) else 0.0
+
+
 def _render_coverage(summary: Mapping[str, Any]) -> list[str]:
     lines = ["Coverage:"]
     for key, label in (
@@ -51,6 +65,25 @@ def _render_coverage(summary: Mapping[str, Any]) -> list[str]:
                 f"  {label} {part.get('covered', 0)}/{part.get('count', 0)} "
                 f"({float(part.get('percent', 0.0)):.1f}%)"
             )
+    incomplete = sorted(
+        (
+            f
+            for f in summary.get("files") or []
+            if isinstance(f, Mapping) and _percent(f.get("lines")) < 100.0
+        ),
+        key=lambda f: (_percent(f.get("lines")), str(f.get("filename", ""))),
+    )
+    if incomplete:
+        lines.append("  Files below 100% (lowest first):")
+        for f in incomplete[:_MAX_COVERAGE_FILES]:
+            lines.append(
+                f"    - {_short_path(str(f.get('filename', '')))}: "
+                f"lines {_percent(f.get('lines')):.1f}%, "
+                f"functions {_percent(f.get('functions')):.1f}%"
+            )
+        hidden = len(incomplete) - _MAX_COVERAGE_FILES
+        if hidden > 0:
+            lines.append(f"    ... and {hidden} more file(s) below 100%")
     return lines
 
 

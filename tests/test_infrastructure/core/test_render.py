@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from test_infrastructure.core.models import EvaluationResult, VerificationRun
 from test_infrastructure.core.render import render_evaluation, render_verification
 
@@ -159,3 +161,55 @@ def test_max_failures_bounds_the_failing_testcase_list() -> None:
     assert "- v2: bad" not in text
     assert "3 more" in text
     assert "- v4: bad" in render_evaluation(res)
+
+
+def _file(name: str, covered: int, count: int, fn_pct: float = 100.0) -> dict[str, Any]:
+    return {
+        "filename": name,
+        "lines": {
+            "covered": covered,
+            "count": count,
+            "percent": 100.0 * covered / count,
+        },
+        "functions": {"covered": 1, "count": 1, "percent": fn_pct},
+    }
+
+
+def _with_files(files: list[dict[str, Any]]) -> EvaluationResult:
+    return EvaluationResult(
+        successes_count=1,
+        coverage_summary={
+            "lines": {"covered": 3, "count": 4, "percent": 75.0},
+            "files": files,
+        },
+    )
+
+
+def test_coverage_lists_incomplete_files_lowest_first() -> None:
+    text = render_evaluation(
+        _with_files(
+            [
+                _file("/p/rust/src/a.rs", 90, 100),
+                _file("/p/rust/src/b.rs", 10, 100, fn_pct=25.0),
+                _file("/p/rust/src/done.rs", 50, 50),
+            ]
+        )
+    )
+    assert "src/b.rs: lines 10.0%, functions 25.0%" in text
+    assert text.index("src/b.rs") < text.index("src/a.rs")
+    assert "done.rs" not in text
+
+
+def test_coverage_file_list_is_bounded() -> None:
+    files = [_file(f"/p/src/f{i}.rs", i, 100) for i in range(1, 16)]
+    text = render_evaluation(_with_files(files))
+    assert "src/f1.rs" in text
+    assert "src/f10.rs" in text
+    assert "src/f11.rs" not in text
+    assert "... and 5 more file(s) below 100%" in text
+
+
+def test_coverage_without_file_data_renders_the_totals_only() -> None:
+    plain = render_evaluation(_with_files([]))
+    assert "Lines:     3/4 (75.0%)" in plain
+    assert "Files below 100%" not in plain

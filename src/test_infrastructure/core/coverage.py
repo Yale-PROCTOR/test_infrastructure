@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,32 +29,6 @@ class CoverageSummary(BaseModel):
     functions: CoverageItem = Field(default_factory=CoverageItem)
     regions: CoverageItem = Field(default_factory=CoverageItem)
     files: list[FileCoverage] = Field(default_factory=list)
-
-    def format_readable(self) -> str:
-        lines = [
-            "Coverage Summary:",
-            (
-                f"  Lines:     {self.lines.covered}/{self.lines.count} "
-                f"({self.lines.percent:.1f}%)"
-            ),
-            (
-                f"  Functions: {self.functions.covered}/{self.functions.count} "
-                f"({self.functions.percent:.1f}%)"
-            ),
-            (
-                f"  Regions:   {self.regions.covered}/{self.regions.count} "
-                f"({self.regions.percent:.1f}%)"
-            ),
-        ]
-        if self.files:
-            lines.append("\nFile Details:")
-            for f in self.files:
-                rel = Path(f.filename).name
-                lines.append(
-                    f"  - {rel}: lines {f.lines.percent:.1f}%, "
-                    f"funcs {f.functions.percent:.1f}%"
-                )
-        return "\n".join(lines)
 
 
 def parse_llvm_cov_json(json_str: str) -> CoverageSummary:

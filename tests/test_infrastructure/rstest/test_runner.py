@@ -163,7 +163,6 @@ def test_parse_llvm_cov_json() -> None:
     assert cov.functions.percent == 100.0
     assert cov.regions.percent == 75.0
     assert len(cov.files) == 1
-    assert "Coverage Summary:" in cov.format_readable()
 
 
 def test_collect_coverage_env_and_cleanup(tmp_path: Path, monkeypatch) -> None:
