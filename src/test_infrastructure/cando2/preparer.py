@@ -345,6 +345,7 @@ class Cando2Preparer:
         initial_runner: Path | None = None,
         overwrite: bool = False,
         target_kind: str | None = None,
+        seed_placeholder_vector: bool = True,
     ) -> None:
         kind = detect_project_kind(self.project_dir, target_kind=target_kind)
 
@@ -366,7 +367,9 @@ class Cando2Preparer:
             source_runner = self.scaffold_runner(overwrite=overwrite)
 
         vectors_dir = self.layout.find_test_vectors_dir()
-        if vectors_dir is None or not any(vectors_dir.rglob("*.json")):
+        if seed_placeholder_vector and (
+            vectors_dir is None or not any(vectors_dir.rglob("*.json"))
+        ):
             self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
 
         source_runner = self.layout.find_runner_dir()

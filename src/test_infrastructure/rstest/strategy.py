@@ -65,7 +65,9 @@ class RstestStrategy(TestGenStrategy):
         initial_assets: Path | None = None,
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
+        seed_placeholder_vector: bool = True,
     ) -> None:
+        # rstest never seeds a placeholder vector; the flag exists for the protocol.
         preparer = ProjectPreparer(project_dir)
         detected_kind = preparer.setup(
             timeout_s=timeout_s,

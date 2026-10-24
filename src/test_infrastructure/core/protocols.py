@@ -32,8 +32,15 @@ class TestGenStrategy(abc.ABC):
         initial_assets: Path | None = None,
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
+        seed_placeholder_vector: bool = True,
     ) -> None:
-        """Scaffold dependencies, harness templates, and initial test vectors."""
+        """Scaffold dependencies, harness templates, and initial test vectors.
+
+        `initial_assets` are copied first. `seed_placeholder_vector` only decides
+        whether a starter vector is written when the project still has none after
+        that; it is meant to guide the agent in `generate` and must be off for
+        pure evaluation.
+        """
         ...
 
     @abc.abstractmethod

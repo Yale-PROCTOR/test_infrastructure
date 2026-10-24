@@ -95,7 +95,7 @@ def test_main_cli_run_json(monkeypatch, tmp_path: Path, capsys) -> None:
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         RstestStrategy,
@@ -137,7 +137,7 @@ def test_main_cli_run_json_failure(monkeypatch, tmp_path: Path, capsys) -> None:
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         RstestStrategy,
@@ -192,7 +192,7 @@ def test_main_cli_run_json_output_parseable(
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         RstestStrategy,
@@ -239,7 +239,7 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         ConvergenceLoop,
@@ -310,7 +310,7 @@ def test_main_cli_generate_with_skeleton_format_all(
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         ConvergenceLoop,
@@ -370,7 +370,7 @@ def test_main_cli_generate_in_place(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         ConvergenceLoop,
@@ -442,7 +442,7 @@ def test_main_cli_strategy_specific_flags(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         Cando2Strategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         Cando2Strategy,
@@ -487,6 +487,7 @@ def test_main_cli_setup_cando2(monkeypatch, tmp_path: Path) -> None:
         initial_assets=None,
         overwrite=False,
         target_kind=None,
+        seed_placeholder_vector=True,
     ):
         nonlocal setup_called
         setup_called = True
@@ -565,7 +566,7 @@ def test_main_cli_generate_cando2(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         Cando2Strategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         ConvergenceLoop,
@@ -623,7 +624,7 @@ def test_main_cli_run_autodetect_from_manifest(
     setup_called = False
     eval_called = False
 
-    def mock_setup(self, project_dir, timeout_s, initial_assets=None, overwrite=False):
+    def mock_setup(self, project_dir, timeout_s, **kwargs):
         nonlocal setup_called
         setup_called = True
 
@@ -672,7 +673,7 @@ def test_main_cli_run_autodetect_cando2_from_manifest(
     monkeypatch.setattr(
         Cando2Strategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
 
     def mock_eval(self, project_dir, timeout_s, collect_coverage=False):
@@ -778,7 +779,7 @@ def test_main_cli_autodetect_reads_runner_from_manifest(
     monkeypatch.setattr(
         Cando2Strategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
     monkeypatch.setattr(
         Cando2Strategy,
@@ -1133,7 +1134,7 @@ def test_main_cli_run_json_unexpected_exception_emits_harness_error(
     monkeypatch.setattr(
         RstestStrategy,
         "setup_workspace",
-        lambda self, project_dir, timeout_s, initial_assets=None, overwrite=False: None,
+        lambda self, project_dir, timeout_s, **kwargs: None,
     )
 
     def boom(self, project_dir, timeout_s, collect_coverage=False):

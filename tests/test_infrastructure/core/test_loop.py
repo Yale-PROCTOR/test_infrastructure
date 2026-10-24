@@ -42,6 +42,7 @@ class MockStrategy(TestGenStrategy):
         initial_assets: Path | None = None,
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
+        seed_placeholder_vector: bool = True,
     ) -> None:
         self.setup_called = True
         (project_dir / "setup_done.txt").write_text("done", encoding="utf-8")
@@ -741,6 +742,7 @@ def test_finalize_run_creates_clean_final_checkpoint(tmp_path: Path) -> None:
             initial_assets: Path | None = None,
             overwrite: bool = False,
             target_kind: Literal["lib", "bin"] | None = None,
+            seed_placeholder_vector: bool = True,
         ) -> None:
             super().setup_workspace(
                 project_dir, timeout_s, initial_assets, overwrite, target_kind
@@ -993,6 +995,7 @@ def test_fatal_crash_without_prior_pass_returns_structured_failure(
             initial_assets: Path | None = None,
             overwrite: bool = False,
             target_kind: Literal["lib", "bin"] | None = None,
+            seed_placeholder_vector: bool = True,
         ) -> None:
             raise RuntimeError("Fatal filesystem setup failure")
 
@@ -1115,6 +1118,7 @@ class IntegrityMockStrategy(MockStrategy):
         initial_assets: Path | None = None,
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
+        seed_placeholder_vector: bool = True,
     ) -> None:
         self.setup_called = True
         src_dir = project_dir / "src"

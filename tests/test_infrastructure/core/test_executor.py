@@ -68,6 +68,7 @@ def test_execute_run_success(tmp_path: Path) -> None:
         initial_assets=None,
         timeout_s=cfg.timeout_s,
         overwrite=False,
+        seed_placeholder_vector=False,
     )
     mock_strat.complete_test_vectors.assert_called_once_with(
         tmp_path, timeout_s=cfg.timeout_s

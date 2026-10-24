@@ -272,6 +272,55 @@ def test_preparer_greenfield_lib_scaffolding(tmp_path: Path) -> None:
     assert "lib_state_out" in vec
 
 
+def _bare_lib(tmp_path: Path) -> Path:
+    project_dir = tmp_path / "bare_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "bare_lib"\nversion = "0.1.0"\n\n[lib]\nname = "bare_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text(
+        "pub fn add(a: i32, b: i32) -> i32 { a + b }\n", encoding="utf-8"
+    )
+    return project_dir
+
+
+def test_preparer_without_placeholder_vector_writes_no_vectors(
+    tmp_path: Path,
+) -> None:
+    project_dir = _bare_lib(tmp_path)
+
+    Cando2Preparer(project_dir).setup(timeout_s=30, seed_placeholder_vector=False)
+
+    assert (project_dir / "runner" / "src" / "main.rs").exists()
+    assert list((project_dir / "test_vectors").rglob("*.json")) == []
+
+
+def test_preparer_without_placeholder_still_copies_initial_vectors(
+    tmp_path: Path,
+) -> None:
+    project_dir = _bare_lib(tmp_path)
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "mine.json").write_text('{"lib_state_in": {}}', encoding="utf-8")
+
+    Cando2Preparer(project_dir).setup(
+        timeout_s=30, initial_test_vectors=assets, seed_placeholder_vector=False
+    )
+
+    names = sorted(p.name for p in (project_dir / "test_vectors").rglob("*.json"))
+    assert names == ["mine.json"]
+
+
+def test_preparer_seeds_placeholder_vector_by_default(tmp_path: Path) -> None:
+    project_dir = _bare_lib(tmp_path)
+
+    Cando2Preparer(project_dir).setup(timeout_s=30)
+
+    assert (project_dir / "test_vectors" / "1.json").exists()
+
+
 def test_preparer_greenfield_bin_scaffolding(tmp_path: Path) -> None:
     project_dir = tmp_path / "bare_bin"
     project_dir.mkdir()

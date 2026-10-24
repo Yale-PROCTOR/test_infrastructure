@@ -131,6 +131,49 @@ def test_cando2_strategy_setup_and_teardown_manifest(
     assert (tmp_path / "testinfra.toml").exists() is False
 
 
+def test_cando2_strategy_forwards_seed_placeholder_vector(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from test_infrastructure.cando2.preparer import Cando2Preparer
+
+    captured: dict[str, Any] = {}
+
+    def fake_setup(self, **kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(Cando2Preparer, "setup", fake_setup)
+
+    Cando2Strategy().setup_workspace(
+        tmp_path, timeout_s=10.0, target_kind="lib", seed_placeholder_vector=False
+    )
+
+    assert captured["seed_placeholder_vector"] is False
+
+
+def test_run_without_vectors_is_harness_error_and_writes_none(
+    tmp_path: Path,
+) -> None:
+    from test_infrastructure.core.executor import execute_run
+    from test_infrastructure.core.models import TestGenConfig
+
+    project_dir = tmp_path / "bare_lib"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "bare_lib"\nversion = "0.1.0"\n\n[lib]\nname = "bare_lib"\n',
+        encoding="utf-8",
+    )
+    (project_dir / "src").mkdir()
+    (project_dir / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+    cfg = TestGenConfig(command="run", strategy="cando2", target_kind="lib")
+
+    result, converged = execute_run(cfg, project_dir, strategy=Cando2Strategy())
+
+    assert converged is False
+    assert result.status == "harness_error"
+    assert "test_vectors directory not found" in result.execution_error
+    assert list(project_dir.rglob("test_vectors/*.json")) == []
+
+
 def test_cando2_strategy_passes_vector_timeout(tmp_path: Path, monkeypatch) -> None:
     strategy = Cando2Strategy(vector_timeout_s=42.0)
     captured_kwargs: dict[str, Any] = {}
