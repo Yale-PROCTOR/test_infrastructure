@@ -57,7 +57,7 @@ def execute_run(
         "initial_assets": config.vectors,
         "timeout_s": config.timeout_s,
         "overwrite": False,
-        "seed_placeholder_vector": False,
+        "seed_agent_assets": False,
     }
     if config.target_kind is not None:
         run_setup_kwargs["target_kind"] = config.target_kind

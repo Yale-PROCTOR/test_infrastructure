@@ -121,7 +121,7 @@ def test_cando2_strategy_setup_and_teardown_manifest(
     assert (tmp_path / "testinfra.toml").exists() is False
 
 
-def test_cando2_strategy_forwards_seed_placeholder_vector(
+def test_cando2_strategy_forwards_seed_agent_assets(
     tmp_path: Path, monkeypatch
 ) -> None:
     from test_infrastructure.cando2.preparer import Cando2Preparer
@@ -134,10 +134,10 @@ def test_cando2_strategy_forwards_seed_placeholder_vector(
     monkeypatch.setattr(Cando2Preparer, "setup", fake_setup)
 
     Cando2Strategy().setup_workspace(
-        tmp_path, timeout_s=10.0, target_kind="lib", seed_placeholder_vector=False
+        tmp_path, timeout_s=10.0, target_kind="lib", seed_agent_assets=False
     )
 
-    assert captured["seed_placeholder_vector"] is False
+    assert captured["seed_agent_assets"] is False
 
 
 def test_run_without_vectors_is_harness_error_and_writes_none(

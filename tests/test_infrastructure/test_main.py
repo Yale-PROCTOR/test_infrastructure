@@ -475,7 +475,7 @@ def test_main_cli_setup_cando2(monkeypatch, tmp_path: Path) -> None:
         initial_assets=None,
         overwrite=False,
         target_kind=None,
-        seed_placeholder_vector=True,
+        seed_agent_assets=True,
     ):
         nonlocal setup_called
         setup_called = True

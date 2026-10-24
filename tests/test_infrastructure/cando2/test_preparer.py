@@ -291,7 +291,7 @@ def test_preparer_without_placeholder_vector_writes_no_vectors(
 ) -> None:
     project_dir = _bare_lib(tmp_path)
 
-    Cando2Preparer(project_dir).setup(timeout_s=30, seed_placeholder_vector=False)
+    Cando2Preparer(project_dir).setup(timeout_s=30, seed_agent_assets=False)
 
     assert (project_dir / "runner" / "src" / "main.rs").exists()
     assert list((project_dir / "test_vectors").rglob("*.json")) == []
@@ -306,7 +306,7 @@ def test_preparer_without_placeholder_still_copies_initial_vectors(
     (assets / "mine.json").write_text('{"lib_state_in": {}}', encoding="utf-8")
 
     Cando2Preparer(project_dir).setup(
-        timeout_s=30, initial_test_vectors=assets, seed_placeholder_vector=False
+        timeout_s=30, initial_test_vectors=assets, seed_agent_assets=False
     )
 
     names = sorted(p.name for p in (project_dir / "test_vectors").rglob("*.json"))
@@ -877,3 +877,17 @@ def test_teardown_removes_testing_patterns(tmp_path: Path) -> None:
     preparer.teardown()
 
     assert not guide.exists()
+
+
+def test_setup_without_seeding_does_not_write_the_testing_patterns_guide(
+    tmp_path: Path,
+) -> None:
+    project_dir = _bare_lib(tmp_path)
+    Cando2Preparer(project_dir).setup(timeout_s=30, seed_agent_assets=False)
+    assert not (project_dir / ".scripts" / "TESTING_PATTERNS.md").exists()
+
+
+def test_setup_with_seeding_writes_the_testing_patterns_guide(tmp_path: Path) -> None:
+    project_dir = _bare_lib(tmp_path)
+    Cando2Preparer(project_dir).setup(timeout_s=30, seed_agent_assets=True)
+    assert (project_dir / ".scripts" / "TESTING_PATTERNS.md").exists()

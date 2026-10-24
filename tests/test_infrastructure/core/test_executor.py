@@ -66,7 +66,7 @@ def test_execute_run_success(tmp_path: Path) -> None:
         initial_assets=None,
         timeout_s=cfg.timeout_s,
         overwrite=False,
-        seed_placeholder_vector=False,
+        seed_agent_assets=False,
     )
     mock_strat.complete_test_vectors.assert_called_once_with(
         tmp_path, timeout_s=cfg.timeout_s
@@ -210,3 +210,38 @@ def test_execute_run_leaves_a_set_up_project_unchanged(
     execute_run(run_cfg, project, strategy=strategy)
 
     assert _snapshot(project) == before
+
+
+def test_execute_run_leaves_a_delivered_project_unchanged(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """`run` must not bring back the agent-only guide a delivered project lacks."""
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+
+    project = tmp_path / "proj"
+    (project / "src").mkdir(parents=True)
+    (project / "Cargo.toml").write_text(
+        '[package]\nname = "proj"\nversion = "0.1.0"\n\n[lib]\nname = "proj"\n',
+        encoding="utf-8",
+    )
+    (project / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+    strategy = Cando2Strategy()
+    monkeypatch.setattr(
+        Cando2Strategy,
+        "evaluate",
+        lambda self, project_dir, timeout_s, collect_coverage=False: EvaluationResult(
+            successes_count=1
+        ),
+    )
+    setup_cfg = TestGenConfig(
+        command="setup", strategy="cando2", target_kind="lib", complete_vectors=False
+    )
+    execute_setup(setup_cfg, project, strategy=strategy)
+    strategy.finalize_workspace(project)
+    assert not (project / ".scripts" / "TESTING_PATTERNS.md").exists()
+    before = _snapshot(project)
+
+    execute_run(setup_cfg.model_copy(update={"command": "run"}), project, strategy)
+
+    assert _snapshot(project) == before
+    assert not (project / ".scripts" / "TESTING_PATTERNS.md").exists()

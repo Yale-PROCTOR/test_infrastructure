@@ -35,7 +35,7 @@ class DummyStrategy(TestGenStrategy):
         initial_assets: Path | None = None,
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
-        seed_placeholder_vector: bool = True,
+        seed_agent_assets: bool = True,
     ) -> None:
         pass
 

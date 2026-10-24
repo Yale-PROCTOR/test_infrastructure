@@ -40,7 +40,7 @@ testinfra <command> [strategy] [options]
 ### Core Subcommands
 
 #### 1. `run`
-Executes tests, auto-resolving strategy and target kind from `testinfra.toml` if omitted. `run` applies `--runner` / `--test-vectors` and the idempotent harness setup first, but it never writes a placeholder test vector: a project without vectors reports `harness_error` (missing `test_vectors/`) or `no_tests` (empty). Starter vectors come from `setup` and `generate`. Besides `target/` and `Cargo.lock` files created by building, `run` changes nothing in a set-up project; with `--auto-complete` it also builds the runner and fills expected outputs of qualifying vectors.
+Executes tests, auto-resolving strategy and target kind from `testinfra.toml` if omitted. `run` applies `--runner` / `--test-vectors` and the idempotent harness setup first, but it never writes a placeholder test vector: a project without vectors reports `harness_error` (missing `test_vectors/`) or `no_tests` (empty). Starter vectors come from `setup` and `generate`. Besides `target/` and `Cargo.lock` files created by building, `run` changes nothing in a set-up project at its current location. For a `lib` runner it also rewrites `runner/Cargo.toml` so that the package name carries a hash of the project path and the `cando2` dependency points to the local copy, so a project moved to another path gets that file updated; with `--auto-complete` it also builds the runner and fills expected outputs of qualifying vectors.
 ```bash
 # Run tests using manifest-defined strategy
 uv run testinfra run --project-dir path/to/project

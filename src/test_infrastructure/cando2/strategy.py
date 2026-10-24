@@ -163,7 +163,7 @@ class Cando2Strategy(TestGenStrategy):
         initial_assets: Path | None = None,
         overwrite: bool = False,
         target_kind: Literal["lib", "bin"] | None = None,
-        seed_placeholder_vector: bool = True,
+        seed_agent_assets: bool = True,
     ) -> None:
         self._last_project_dir = project_dir
         preparer = Cando2Preparer(
@@ -177,7 +177,7 @@ class Cando2Strategy(TestGenStrategy):
             initial_runner=self._initial_runner,
             overwrite=overwrite,
             target_kind=target_kind,
-            seed_placeholder_vector=seed_placeholder_vector,
+            seed_agent_assets=seed_agent_assets,
         )
         resolved_kind = detect_project_kind(project_dir, target_kind=target_kind)
         write_manifest(project_dir, strategy=self.name, target_kind=resolved_kind)

@@ -345,7 +345,7 @@ class Cando2Preparer:
         initial_runner: Path | None = None,
         overwrite: bool = False,
         target_kind: str | None = None,
-        seed_placeholder_vector: bool = True,
+        seed_agent_assets: bool = True,
     ) -> None:
         kind = detect_project_kind(self.project_dir, target_kind=target_kind)
 
@@ -367,7 +367,7 @@ class Cando2Preparer:
             source_runner = self.scaffold_runner(overwrite=overwrite)
 
         vectors_dir = self.layout.find_test_vectors_dir()
-        if seed_placeholder_vector and (
+        if seed_agent_assets and (
             vectors_dir is None or not any(vectors_dir.rglob("*.json"))
         ):
             self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
@@ -386,7 +386,8 @@ class Cando2Preparer:
 
         if not (self.project_dir / ".scripts" / "run_tests.sh").exists() or overwrite:
             WorkspaceManager.write_runner_script(self.project_dir)
-        self.scaffold_templates(overwrite=overwrite)
+        if seed_agent_assets:
+            self.scaffold_templates(overwrite=overwrite)
         WorkspaceManager.ensure_gitignore(self.project_dir)
 
     def generate_runner_main_rs(
