@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.rstest import prompts
 from test_infrastructure.rstest.prompts import build_rstest_prompt
 
 
@@ -32,7 +35,7 @@ path = "src/main.rs"
     assert "Build & Linker Configuration" in prompt
     assert "cargo:rustc-cfg" in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
-    assert "Coverage Reporting Prerequisite" in prompt
+    assert "Coverage Reporting Prerequisite" not in prompt
     assert "JSON Escaping Rule (CRITICAL)" in prompt
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
     assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
@@ -72,7 +75,7 @@ path = "src/lib.rs"
     assert "AUTONOMY" in prompt
     assert "RELOCATABILITY" in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
-    assert "Coverage Reporting Prerequisite" in prompt
+    assert "Coverage Reporting Prerequisite" not in prompt
     assert "JSON Escaping Rule (CRITICAL)" in prompt
     assert "Do NOT inspect, read, or execute tools against parent directories" in prompt
     assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
@@ -159,3 +162,148 @@ def test_integrity_and_relocation_feedback_come_from_the_fields(
     prompt = build_rstest_prompt(tmp_path, res, attempt=2)
     assert "reverted read-only files: src/lib.rs" in prompt
     assert "Relocation Verification FAILED" in prompt
+
+
+def _write_project(root: Path, kind: str) -> None:
+    section = (
+        '[lib]\npath = "src/lib.rs"'
+        if kind == "lib"
+        else ('[[bin]]\nname = "demo"\npath = "src/main.rs"')
+    )
+    (root / "Cargo.toml").write_text(
+        f'[package]\nname = "demo"\nversion = "0.1.0"\n\n{section}\n',
+        encoding="utf-8",
+    )
+    (root / "src").mkdir()
+    entry = "lib.rs" if kind == "lib" else "main.rs"
+    (root / "src" / entry).write_text("fn main() {}\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind", ["bin", "lib"])
+def test_prompt_embeds_the_test_vector_schema_once(tmp_path: Path, kind: str) -> None:
+    _write_project(tmp_path, kind)
+    prompt = build_rstest_prompt(tmp_path, EvaluationResult(), attempt=1)
+    assert prompt.count("## Test Vector Schema (JSON)") == 1
+
+
+def test_prompt_fails_loudly_when_the_schema_resource_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_project(tmp_path, "bin")
+
+    def missing(_package: str) -> None:
+        raise FileNotFoundError("test_vector_bin.md")
+
+    monkeypatch.setattr(prompts.resources, "files", missing)
+    with pytest.raises(FileNotFoundError):
+        build_rstest_prompt(tmp_path, EvaluationResult(), attempt=1)
+
+
+def test_prompt_is_static_until_the_attempt_section(tmp_path: Path) -> None:
+    _write_project(tmp_path, "bin")
+    first = build_rstest_prompt(tmp_path, EvaluationResult(), attempt=1)
+    failing = EvaluationResult(
+        failures_count=1, failing_testcases=[{"name": "v", "message": "bad"}]
+    )
+    third = build_rstest_prompt(tmp_path, failing, attempt=3)
+
+    head1, _, tail1 = first.partition("\n## Attempt 1\n")
+    head3, _, tail3 = third.partition("\n## Attempt 3\n")
+    assert head1 == head3
+    assert "Attempt" not in head1
+    assert "v: bad" in tail3
+    assert tail1 != tail3
+
+
+@pytest.mark.parametrize("kind", ["bin", "lib"])
+def test_each_rule_is_stated_once(tmp_path: Path, kind: str) -> None:
+    _write_project(tmp_path, kind)
+    prompt = build_rstest_prompt(tmp_path, EvaluationResult(), 1, min_coverage=80.0)
+    assert prompt.count("completely acceptable to stop") == 1
+    assert prompt.count("--coverage") == 1
+    assert prompt.count("Coverage Reporting Prerequisite") == 1
+    assert prompt.count("Relocatable Oracles (CRITICAL)") == 1
+
+
+@pytest.mark.parametrize(("kind", "budget"), [("bin", 7900), ("lib", 8100)])
+def test_prompt_stays_within_its_size_budget(
+    tmp_path: Path, kind: str, budget: int
+) -> None:
+    _write_project(tmp_path, kind)
+    assert len(build_rstest_prompt(tmp_path, EvaluationResult(), 1)) < budget
+
+
+def test_no_coverage_target_means_no_coverage_instructions(tmp_path: Path) -> None:
+    _write_project(tmp_path, "bin")
+    prompt = build_rstest_prompt(tmp_path, EvaluationResult(), 1)
+    assert "--coverage" not in prompt
+    assert "Coverage Reporting Prerequisite" not in prompt
+
+
+def test_fresh_first_attempt_has_no_evaluation_block(tmp_path: Path) -> None:
+    _write_project(tmp_path, "bin")
+    prompt = build_rstest_prompt(tmp_path, EvaluationResult(), attempt=1)
+    assert "Total tests" not in prompt
+    assert "Please create the test vectors" in prompt
+
+
+def test_evaluation_block_is_fenced_and_has_no_boilerplate_tail(
+    tmp_path: Path,
+) -> None:
+    _write_project(tmp_path, "bin")
+    broken = EvaluationResult(compiler_errors=["error[E0425]: nope"])
+    failing = EvaluationResult(
+        failures_count=1, failing_testcases=[{"name": "v", "message": "bad"}]
+    )
+    for attempt, evaluation in ((1, broken), (2, failing)):
+        prompt = build_rstest_prompt(tmp_path, evaluation, attempt=attempt)
+        assert "```text\nTest Results Summary:" in prompt
+        assert "Review the test feedback above" not in prompt
+        assert "Please create the test vectors" not in prompt
+    assert "Iterative Refinement" in prompt
+
+
+def test_dead_code_directive_accompanies_the_coverage_target(tmp_path: Path) -> None:
+    _write_project(tmp_path, "bin")
+    marker = "do not need to artificially force coverage into dead code"
+    assert marker in build_rstest_prompt(
+        tmp_path, EvaluationResult(), 1, min_coverage=80.0
+    )
+    assert marker not in build_rstest_prompt(tmp_path, EvaluationResult(), 1)
+
+
+def test_footer_forbids_ad_hoc_test_scripts(tmp_path: Path) -> None:
+    _write_project(tmp_path, "bin")
+    for cov in (None, 80.0):
+        prompt = build_rstest_prompt(tmp_path, EvaluationResult(), 1, min_coverage=cov)
+        assert "do not run custom ad-hoc test scripts" in prompt
+
+
+@pytest.mark.parametrize("kind", ["bin", "lib"])
+def test_boundaries_pair_prohibitions_with_permissions(
+    tmp_path: Path, kind: str
+) -> None:
+    _write_project(tmp_path, kind)
+    prompt = build_rstest_prompt(tmp_path, EvaluationResult(), 1)
+    labels = [
+        "READ-ONLY SOURCE",
+        "FORBIDDEN HARNESS",
+        "AUTOMATIC INTEGRITY REVERSION",
+        "WRITE SCOPE",
+        "ORGANIC TESTING",
+        "ISOLATION & SANDBOX",
+        "RELOCATABILITY",
+        "AUTONOMY",
+    ]
+    positions = [prompt.index(f"**{label}") for label in labels]
+    assert positions == sorted(positions)
+
+
+def test_prompt_ends_with_the_task_after_feedback(tmp_path: Path) -> None:
+    _write_project(tmp_path, "bin")
+    failing = EvaluationResult(
+        failures_count=1, failing_testcases=[{"name": "v", "message": "bad"}]
+    )
+    prompt = build_rstest_prompt(tmp_path, failing, attempt=2)
+    assert prompt.rstrip().endswith("until all tests pass.")
+    assert prompt.index("v: bad") < prompt.index("then re-run")

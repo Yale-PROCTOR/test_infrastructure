@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from test_infrastructure.cando2.prompts import (
     build_cando2_prompt,
 )
@@ -31,7 +33,7 @@ def test_build_cando2_prompt_lib(tmp_path: Path) -> None:
     )
 
     prompt = build_cando2_prompt(tmp_path, eval_res, attempt=1, min_coverage=80.0)
-    assert "# Task: Author and Validate Rust Tests via cando2 (Attempt 1)" in prompt
+    assert "# Task: Author and Validate Rust Tests via cando2\n" in prompt
     assert "Project Kind: `lib`" in prompt
     assert "runner/src/main.rs" in prompt
     assert "Failures:    1" in prompt
@@ -91,7 +93,7 @@ def test_build_cando2_prompt_bin(tmp_path: Path) -> None:
     assert "Relocation Verification" in prompt
     assert 'RUSTFLAGS="-A warnings" cargo run -- <args>' in prompt
     assert "Bulk Vector Generation via Scripting" in prompt
-    assert "Coverage Reporting Prerequisite" in prompt
+    assert "Coverage Reporting Prerequisite" not in prompt
     assert "FORBIDDEN HARNESS & CONFIGURATION FILES" in prompt
     assert "AUTOMATIC INTEGRITY REVERSION & GUARDRAILS" in prompt
     assert "ORGANIC TESTING & STOPPING CRITERIA" in prompt
@@ -182,6 +184,18 @@ def _bin_project(tmp_path: Path) -> None:
     (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
 
+def _project(tmp_path: Path, kind: str) -> None:
+    if kind == "bin":
+        _bin_project(tmp_path)
+        return
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "my_lib"\nversion = "0.1.0"\n\n[lib]\npath = "src/lib.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+
+
 def test_feedback_is_rendered_from_the_fields_not_from_summary(tmp_path: Path) -> None:
     _bin_project(tmp_path)
     eval_res = EvaluationResult(
@@ -236,3 +250,120 @@ def test_integrity_and_relocation_feedback_come_from_the_fields(
     assert "reverted read-only files: src/lib.rs" in prompt
     assert "Relocation Verification FAILED" in prompt
     assert "argv0" in prompt
+
+
+def test_prompt_is_static_until_the_attempt_section(tmp_path: Path) -> None:
+    _bin_project(tmp_path)
+    first = build_cando2_prompt(tmp_path, EvaluationResult(), attempt=1)
+    failing = EvaluationResult(
+        failures_count=1, failing_testcases=[{"name": "v", "message": "bad"}]
+    )
+    third = build_cando2_prompt(tmp_path, failing, attempt=3)
+
+    head1, _, tail1 = first.partition("\n## Attempt 1\n")
+    head3, _, tail3 = third.partition("\n## Attempt 3\n")
+    assert head1 == head3
+    assert "Attempt" not in head1
+    assert "- v: bad" in tail3
+    assert tail1 != tail3
+
+
+@pytest.mark.parametrize("kind", ["bin", "lib"])
+def test_each_rule_is_stated_once(tmp_path: Path, kind: str) -> None:
+    _project(tmp_path, kind)
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1, min_coverage=80.0)
+    assert prompt.count("completely acceptable to stop") == 1
+    assert prompt.count("## Objective") == 0
+    assert prompt.count("--coverage") == 1
+    assert prompt.count("Coverage Reporting Prerequisite") == 1
+
+
+@pytest.mark.parametrize(("kind", "budget"), [("bin", 8800), ("lib", 8200)])
+def test_prompt_stays_within_its_size_budget(
+    tmp_path: Path, kind: str, budget: int
+) -> None:
+    _project(tmp_path, kind)
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1)
+    assert len(prompt) < budget
+
+
+def test_no_coverage_target_means_no_coverage_instructions(tmp_path: Path) -> None:
+    _project(tmp_path, "bin")
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1)
+    assert "--coverage" not in prompt
+    assert "Coverage Reporting Prerequisite" not in prompt
+
+
+def test_fresh_first_attempt_has_no_evaluation_block(tmp_path: Path) -> None:
+    _bin_project(tmp_path)
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), attempt=1)
+    assert "Total tests" not in prompt
+    assert "Create the test vectors" in prompt
+
+
+def test_evaluation_block_is_fenced_when_there_is_something_to_report(
+    tmp_path: Path,
+) -> None:
+    _bin_project(tmp_path)
+    broken = EvaluationResult(compiler_errors=["error[E0425]: nope"])
+    failing = EvaluationResult(
+        failures_count=1, failing_testcases=[{"name": "v", "message": "bad"}]
+    )
+    for attempt, evaluation in ((1, broken), (2, failing)):
+        prompt = build_cando2_prompt(tmp_path, evaluation, attempt=attempt)
+        assert "```text\nTest Results Summary:" in prompt
+        assert "Create the test vectors" not in prompt
+
+
+def test_dead_code_directive_accompanies_the_coverage_target(tmp_path: Path) -> None:
+    _project(tmp_path, "bin")
+    marker = "do not need to artificially force coverage into dead code"
+    assert marker in build_cando2_prompt(
+        tmp_path, EvaluationResult(), 1, min_coverage=80.0
+    )
+    assert marker not in build_cando2_prompt(tmp_path, EvaluationResult(), 1)
+
+
+def test_footer_forbids_ad_hoc_test_scripts(tmp_path: Path) -> None:
+    _project(tmp_path, "bin")
+    for cov in (None, 80.0):
+        prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1, min_coverage=cov)
+        assert "do not run custom ad-hoc test scripts" in prompt
+
+
+_BOUNDARY_ORDER = [
+    "READ-ONLY SOURCE",
+    "FORBIDDEN HARNESS",
+    "AUTOMATIC INTEGRITY REVERSION",
+    "WRITE SCOPE",
+    "ORGANIC TESTING",
+    "ISOLATION & SANDBOX",
+    "RELOCATABILITY",
+    "AUTONOMY",
+]
+
+
+@pytest.mark.parametrize("kind", ["bin", "lib"])
+def test_boundaries_pair_prohibitions_with_permissions(
+    tmp_path: Path, kind: str
+) -> None:
+    _project(tmp_path, kind)
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1)
+    positions = [prompt.index(f"**{label}") for label in _BOUNDARY_ORDER]
+    assert positions == sorted(positions)
+
+
+def test_lib_quality_gate_comes_before_the_workflow(tmp_path: Path) -> None:
+    _project(tmp_path, "lib")
+    prompt = build_cando2_prompt(tmp_path, EvaluationResult(), 1)
+    assert prompt.index("2. **Quality Gate**") < prompt.index("**Recommended Workflow")
+
+
+def test_prompt_ends_with_the_task_after_feedback(tmp_path: Path) -> None:
+    _project(tmp_path, "bin")
+    failing = EvaluationResult(
+        failures_count=1, failing_testcases=[{"name": "v", "message": "bad"}]
+    )
+    prompt = build_cando2_prompt(tmp_path, failing, attempt=2)
+    assert prompt.rstrip().endswith("until all tests pass.")
+    assert prompt.index("- v: bad") < prompt.index("then re-run")
