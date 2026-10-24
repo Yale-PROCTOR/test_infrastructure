@@ -206,11 +206,12 @@ macro_rules! harness {
             procspawn::init();
 
             let opts = cli::parse_args(raw_args)?;
+            // Built before `opts.subcommand` is moved out by the `match` below.
+            let ctx = HarnessContext::from_opts(&opts)?;
             log::set_log_level(opts.log_level);
 
             match opts.subcommand {
                 cli::TopLevelSubcommand::Lib(lopts) => {
-                    let ctx = HarnessContext::from_opts(&opts)?;
                     CONTEXT.get_or_init(|| ctx.clone());
                     RUN_RUST.get_or_init(|| opts.rust);
                     let _ = &*LIBRARY;
