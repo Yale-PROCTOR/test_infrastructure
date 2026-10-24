@@ -30,6 +30,7 @@ from test_infrastructure.core.process import (
     run_process_isolated,
 )
 from test_infrastructure.core.sanitizer import VectorSanitizer
+from test_infrastructure.core.text import cap_messages, truncate_middle
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ def extract_compiler_errors(output: str) -> list[str]:
                 seen.add(el_clean)
                 errors.append(el_clean)
 
-    return errors
+    return cap_messages(errors)
 
 
 _COMPILER_OVERRIDE_EXACT: frozenset[str] = frozenset(
@@ -251,7 +252,7 @@ class Cando2Runner:
                 compiler_errors = extract_compiler_errors(proc.stderr)
 
             if proc.returncode != 0:
-                raw_err = proc.stderr.strip() if proc.stderr else ""
+                raw_err = truncate_middle(proc.stderr.strip()) if proc.stderr else ""
                 err_msg = str(
                     raw_err or f"cargo build exited with code {proc.returncode}"
                 )
@@ -740,7 +741,8 @@ class Cando2Runner:
                     msg = (
                         f"cando2 {subcommand} runner failed before producing a report "
                         f"(exit code {proc.returncode}).\n"
-                        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+                        f"stdout:\n{truncate_middle(proc.stdout)}\n"
+                        f"stderr:\n{truncate_middle(proc.stderr)}"
                     )
                     return self._create_all_error(test_vectors, msg)
 
@@ -777,7 +779,7 @@ class Cando2Runner:
                     vec_path = vector_file if vector_file.exists() else None
                     # `_classify_outcome` already carries the diff as the message
                     # for comparison failures; do not emit the same text twice.
-                    diff_str = str(diff_val) if diff_val else None
+                    diff_str = truncate_middle(str(diff_val)) if diff_val else None
                     incorrect_testcases.append(
                         Cando2TestCaseFailure(
                             name=name,
@@ -829,7 +831,9 @@ class Cando2Runner:
             diff_val = result.get("diff")
             return (
                 "failure",
-                str(diff_val) if diff_val is not None else "Vector comparison failed",
+                truncate_middle(str(diff_val))
+                if diff_val is not None
+                else "Vector comparison failed",
             )
         if outcome == "Timeout":
             return "failure", "Timeout"
@@ -837,19 +841,22 @@ class Cando2Runner:
             msg_val = result.get("message")
             return (
                 "failure",
-                str(msg_val) if msg_val is not None else "Benchmark failed",
+                truncate_middle(str(msg_val))
+                if msg_val is not None
+                else "Benchmark failed",
             )
         if outcome in ("Panic", "SegmentationFault"):
             out = result.get("output", {})
             return "failure", (
-                f"{outcome}\nstdout:\n{out.get('stdout', '')}\n"
-                f"stderr:\n{out.get('stderr', '')}"
+                f"{outcome}\nstdout:\n{truncate_middle(str(out.get('stdout', '')))}\n"
+                f"stderr:\n{truncate_middle(str(out.get('stderr', '')))}"
             )
         if outcome == "UnknownFailure":
             out = result.get("output", {})
             return "failure", (
                 f"Unknown failure (wait_status={result.get('wait_status')})\n"
-                f"stdout:\n{out.get('stdout', '')}\nstderr:\n{out.get('stderr', '')}"
+                f"stdout:\n{truncate_middle(str(out.get('stdout', '')))}\n"
+                f"stderr:\n{truncate_middle(str(out.get('stderr', '')))}"
             )
         return "error", f"Unrecognized outcome from cando2: {outcome!r}"
 

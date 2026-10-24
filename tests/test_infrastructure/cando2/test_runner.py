@@ -1183,3 +1183,56 @@ def test_create_all_error_reports_message_once() -> None:
     for tc in res.incorrect_testcases:
         assert tc.message == "not run: see execution_error"
     assert not res.ok
+
+
+def test_classify_outcome_caps_huge_crash_output() -> None:
+    from test_infrastructure.core.text import MAX_FAILURE_CHARS
+
+    big = "noise\n" * 200_000 + "panicked at src/lib.rs:88"
+    res = {"result": "Panic", "output": {"stdout": big, "stderr": big}}
+    bucket, msg = Cando2Runner._classify_outcome(res)
+    assert bucket == "failure"
+    assert msg is not None
+    assert len(msg) < 4 * MAX_FAILURE_CHARS
+    assert "panicked at src/lib.rs:88" in msg
+    assert "[truncated" in msg
+
+
+def test_classify_outcome_caps_huge_diff() -> None:
+    from test_infrastructure.core.text import MAX_FAILURE_CHARS
+
+    res = {"result": "VectorComparisonFailed", "diff": "-a\n+b\n" * 500_000}
+    _, msg = Cando2Runner._classify_outcome(res)
+    assert msg is not None
+    assert len(msg) < 2 * MAX_FAILURE_CHARS
+
+
+def test_extract_compiler_errors_caps_a_cascade() -> None:
+    lines = [
+        json.dumps(
+            {
+                "reason": "compiler-message",
+                "message": {"level": "error", "rendered": f"error[E0425]: v{i}"},
+            }
+        )
+        for i in range(500)
+    ]
+    errors = extract_compiler_errors("\n".join(lines))
+    assert errors[0] == "error[E0425]: v0"
+    assert len(errors) < 50
+    assert errors[-1].startswith("... and ")
+
+
+def test_build_project_caps_raw_stderr(tmp_path: Path, monkeypatch) -> None:
+    from test_infrastructure.core.text import MAX_FAILURE_CHARS
+
+    def mock_run(*args, **kwargs):
+        return subprocess.CompletedProcess(
+            args=args[0], returncode=101, stdout="", stderr="boom\n" * 500_000
+        )
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+    _, _, err_msg = Cando2Runner().build_project(
+        tmp_path, tmp_path / "target", timeout_s=10.0
+    )
+    assert len(err_msg) < 2 * MAX_FAILURE_CHARS

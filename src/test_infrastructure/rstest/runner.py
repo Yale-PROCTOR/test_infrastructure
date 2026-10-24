@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 
 from test_infrastructure.core.coverage import parse_llvm_cov_json
 from test_infrastructure.core.process import get_deterministic_env
+from test_infrastructure.core.text import cap_messages, truncate_middle
 from test_infrastructure.rstest.models import (
     CoverageSummary,
     TestCaseFailure,
@@ -54,7 +55,7 @@ def parse_junit_xml(
                 continue
 
             tc_name = str(testcase.get("name") or "unknown")
-            content = failure_tag.get_text().strip()
+            content = truncate_middle(failure_tag.get_text().strip())
 
             vector_path: Path | None = None
 
@@ -113,7 +114,7 @@ def extract_compiler_errors(stdout: str) -> list[str]:
             seen.add(rendered)
             errors.append(rendered)
 
-    return errors
+    return cap_messages(errors)
 
 
 class TestRunner:
@@ -361,7 +362,7 @@ class TestRunner:
             execution_error = ""
             if proc.returncode != 0 and result.tests == 0 and not compiler_errors:
                 execution_error = (
-                    proc.stderr.strip()
+                    truncate_middle(proc.stderr.strip())
                     or f"cargo nextest exited with code {proc.returncode}"
                 )
 

@@ -274,3 +274,40 @@ def test_build_env_deterministic() -> None:
     assert env["TZ"] == "UTC"
     assert env["LC_ALL"] == "C.UTF-8"
     assert env["LANG"] == "C.UTF-8"
+
+
+def test_parse_junit_xml_caps_huge_failure_message(tmp_path: Path) -> None:
+    from test_infrastructure.core.text import MAX_FAILURE_CHARS
+
+    body = "noise line\n" * 200_000 + "assertion failed at the end"
+    xml_path = tmp_path / "junit.xml"
+    xml_path.write_text(
+        '<?xml version="1.0"?><testsuites tests="1" failures="1" errors="0" '
+        'skipped="0"><testsuite name="s" tests="1"><testcase name="t::a" '
+        f'classname="c"><failure message="m">{body}</failure></testcase>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    res = parse_junit_xml(xml_path)
+    msg = res.incorrect_testcases[0].message
+    assert len(msg) < 2 * MAX_FAILURE_CHARS
+    assert msg.endswith("assertion failed at the end")
+    assert "[truncated" in msg
+
+
+def test_extract_compiler_errors_caps_a_cascade() -> None:
+    import json
+
+    stdout = "\n".join(
+        json.dumps(
+            {
+                "reason": "compiler-message",
+                "message": {"level": "error", "rendered": f"error[E0425]: v{i}"},
+            }
+        )
+        for i in range(500)
+    )
+    errors = extract_compiler_errors(stdout)
+    assert errors[0] == "error[E0425]: v0"
+    assert len(errors) < 50
+    assert errors[-1].startswith("... and ")
