@@ -248,98 +248,108 @@ def run_stage(
     work_dir.mkdir(parents=True, exist_ok=True)
     workspace_dir = work_dir / "rust"
 
-    try:
-        WorkspaceManager.stage_project(
-            src_rust,
-            workspace_dir,
-            skeleton_format=config.skeleton_format,
-        )
-    except Exception as e:
-        logger.error("Failed to stage project workspace: %s", e)
-        return _emit_stage_error(
-            stage_input.stage_id,
-            output_path,
-            f"Failed to stage project workspace: {e}",
-        )
-
-    try:
-        strategy = build_strategy(config)
-    except Exception as e:
-        logger.error("Failed to initialize strategy '%s': %s", config.strategy, e)
-        return _emit_stage_error(
-            stage_input.stage_id,
-            output_path,
-            f"Invalid strategy '{config.strategy}': {e}",
-        )
-
     artifacts_dir = stage_input.outputs.artifacts_dir
     if artifacts_dir is None:
         artifacts_dir = work_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    agent = None
-    if config.command == "generate":
-        if agent_override is not None:
-            agent = agent_override
-        else:
-            try:
-                agent = get_agent(config.agent, model=config.model)
-            except Exception as e:
-                logger.error("Failed to initialize agent '%s': %s", config.agent, e)
-                return _emit_stage_error(
-                    stage_input.stage_id,
-                    output_path,
-                    f"Invalid agent '{config.agent}': {e}",
-                    artifacts_dir=artifacts_dir,
-                    config_used=stage_input.config,
-                )
-
-    try:
-        result, success = execute_command(
-            config=config,
-            workspace_dir=workspace_dir,
-            strategy=strategy,
-            agent=agent,
-            artifacts_dir=artifacts_dir,
-            overwrite=overwrite,
-        )
-    except Exception as e:
-        logger.error("%s failed: %s", config.command.capitalize(), e)
-        return _emit_stage_error(
-            stage_input.stage_id,
-            output_path,
-            f"{config.command.capitalize()} failed: {e}",
-            artifacts_dir=artifacts_dir,
-            config_used=stage_input.config,
-        )
-
+    success = False
     delivered_rust: Path | None = None
-    if success:
-        if dst_rust is not None:
-            try:
-                delivered_rust = WorkspaceManager.deliver_project(
-                    workspace_dir, dst_rust, overwrite=overwrite
-                )
-            except Exception as e:
-                logger.error("Failed to deliver project to %s: %s", dst_rust, e)
-                return _emit_stage_error(
-                    stage_input.stage_id,
-                    output_path,
-                    f"Failed to deliver project to {dst_rust}: {e}",
-                    artifacts_dir=artifacts_dir,
-                    config_used=stage_input.config,
-                )
-        else:
-            delivered_rust = workspace_dir
+    try:
+        try:
+            WorkspaceManager.stage_project(
+                src_rust,
+                workspace_dir,
+                skeleton_format=config.skeleton_format,
+            )
+        except Exception as e:
+            logger.error("Failed to stage project workspace: %s", e)
+            return _emit_stage_error(
+                stage_input.stage_id,
+                output_path,
+                f"Failed to stage project workspace: {e}",
+            )
 
-    stage_out = build_stage_output(
-        stage_input=stage_input,
-        config=config,
-        delivered_rust=delivered_rust,
-        result=result,
-        success=success,
-    )
-    return _emit_stage_output(output_path, stage_out)
+        try:
+            strategy = build_strategy(config)
+        except Exception as e:
+            logger.error("Failed to initialize strategy '%s': %s", config.strategy, e)
+            return _emit_stage_error(
+                stage_input.stage_id,
+                output_path,
+                f"Invalid strategy '{config.strategy}': {e}",
+            )
+
+        agent = None
+        if config.command == "generate":
+            if agent_override is not None:
+                agent = agent_override
+            else:
+                try:
+                    agent = get_agent(config.agent, model=config.model)
+                except Exception as e:
+                    logger.error("Failed to initialize agent '%s': %s", config.agent, e)
+                    return _emit_stage_error(
+                        stage_input.stage_id,
+                        output_path,
+                        f"Invalid agent '{config.agent}': {e}",
+                        artifacts_dir=artifacts_dir,
+                        config_used=stage_input.config,
+                    )
+
+        try:
+            result, success = execute_command(
+                config=config,
+                workspace_dir=workspace_dir,
+                strategy=strategy,
+                agent=agent,
+                artifacts_dir=artifacts_dir,
+                overwrite=overwrite,
+            )
+        except Exception as e:
+            logger.error("%s failed: %s", config.command.capitalize(), e)
+            return _emit_stage_error(
+                stage_input.stage_id,
+                output_path,
+                f"{config.command.capitalize()} failed: {e}",
+                artifacts_dir=artifacts_dir,
+                config_used=stage_input.config,
+            )
+
+        if success:
+            if dst_rust is not None:
+                try:
+                    delivered_rust = WorkspaceManager.deliver_project(
+                        workspace_dir,
+                        dst_rust,
+                        overwrite=overwrite,
+                        clean_workspace=True,
+                    )
+                except Exception as e:
+                    logger.error("Failed to deliver project to %s: %s", dst_rust, e)
+                    return _emit_stage_error(
+                        stage_input.stage_id,
+                        output_path,
+                        f"Failed to deliver project to {dst_rust}: {e}",
+                        artifacts_dir=artifacts_dir,
+                        config_used=stage_input.config,
+                    )
+            else:
+                delivered_rust = workspace_dir
+
+        stage_out = build_stage_output(
+            stage_input=stage_input,
+            config=config,
+            delivered_rust=delivered_rust,
+            result=result,
+            success=success,
+        )
+        return _emit_stage_output(output_path, stage_out)
+    finally:
+        preserve = [artifacts_dir] if artifacts_dir is not None else []
+        if dst_rust is None and success:
+            preserve.append(workspace_dir)
+        WorkspaceManager.clean_directory(work_dir, preserve=preserve)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

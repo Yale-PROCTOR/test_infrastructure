@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, TextIO
@@ -115,6 +115,32 @@ class WorkspaceManager:
                 )
 
     @classmethod
+    def clean_directory(
+        cls, target_dir: Path, preserve: Sequence[Path] | None = None
+    ) -> None:
+        """Removes the contents of target_dir while preserving target_dir itself.
+
+        Any paths in `preserve` (or their children) are kept intact.
+        """
+        target = target_dir.resolve()
+        if not target.exists() or not target.is_dir():
+            return
+
+        preserve_set = {p.resolve() for p in (preserve or ())}
+
+        for item in list(target.iterdir()):
+            resolved_item = item.resolve()
+            if any(
+                resolved_item == p or p.is_relative_to(resolved_item)
+                for p in preserve_set
+            ):
+                continue
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink(missing_ok=True)
+
+    @classmethod
     def stage_project(
         cls,
         source_dir: Path,
@@ -172,6 +198,7 @@ class WorkspaceManager:
         workspace_dir: Path,
         destination_dir: Path,
         overwrite: bool = True,
+        clean_workspace: bool = False,
     ) -> Path:
         """Copies the finalized project from scratch workspace to output destination.
 
@@ -208,6 +235,9 @@ class WorkspaceManager:
             dirs_exist_ok=True,
         )
         cls._sanitize_nested_git_repos(destination)
+        if clean_workspace:
+            shutil.rmtree(workspace, ignore_errors=True)
+            logger.debug("Cleaned scratch workspace %s after delivery", workspace)
         logger.debug("Delivered project from %s to %s", workspace, destination)
         return destination
 

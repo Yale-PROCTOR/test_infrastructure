@@ -104,7 +104,7 @@ def test_deliver_project(tmp_path: Path) -> None:
     (workspace / ".venv" / "pyvenv.cfg").write_text("version = 3", encoding="utf-8")
 
     dst = tmp_path / "out_project"
-    res = WorkspaceManager.deliver_project(workspace, dst)
+    res = WorkspaceManager.deliver_project(workspace, dst, clean_workspace=True)
 
     assert res == dst
     assert (dst / "Cargo.toml").exists()
@@ -112,6 +112,7 @@ def test_deliver_project(tmp_path: Path) -> None:
     assert (dst / ".git" / "HEAD").exists()
     assert not (dst / "target").exists()
     assert not (dst / ".venv").exists()
+    assert not workspace.exists()
 
 
 def test_deliver_project_nonexistent(tmp_path: Path) -> None:
@@ -138,6 +139,39 @@ def test_deliver_project_destination_conflict_no_overwrite(tmp_path: Path) -> No
 
     with pytest.raises(WorkspaceError, match="already exists and is not empty"):
         WorkspaceManager.deliver_project(workspace, dst, overwrite=False)
+
+
+def test_clean_directory(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "file.txt").write_text("data", encoding="utf-8")
+    sub = work / "subdir"
+    sub.mkdir()
+    (sub / "nested.txt").write_text("nested", encoding="utf-8")
+
+    WorkspaceManager.clean_directory(work)
+    assert work.exists()
+    assert list(work.iterdir()) == []
+
+
+def test_clean_directory_with_preserve(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "file.txt").write_text("data", encoding="utf-8")
+    scratch = work / "rust"
+    scratch.mkdir()
+    (scratch / "target").mkdir()
+    (scratch / "target" / "build.bin").write_text("bin", encoding="utf-8")
+
+    artifacts = work / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "log.txt").write_text("log", encoding="utf-8")
+
+    WorkspaceManager.clean_directory(work, preserve=[artifacts])
+    assert work.exists()
+    assert (artifacts / "log.txt").exists()
+    assert not (work / "file.txt").exists()
+    assert not scratch.exists()
 
 
 def test_git_checkpoint_and_revert(tmp_path: Path) -> None:

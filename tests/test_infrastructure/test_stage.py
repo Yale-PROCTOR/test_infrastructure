@@ -891,7 +891,8 @@ def test_run_stage_workdir_isolation_and_delivery(
     assert code == 0
     # Workspace where execution happened was inside workdir/rust
     assert observed_workspace == custom_workdir / "rust"
-    assert (custom_workdir / "rust" / "Cargo.toml").exists()
+    # Scratch workspace in workdir was cleaned up after successful delivery
+    assert not (custom_workdir / "rust").exists()
 
     # Deliverable project was published to out_proj
     assert out_proj.exists()
@@ -940,6 +941,8 @@ def test_run_stage_failure_does_not_deliver_output(
 
     # out_proj must NOT be created on failure
     assert not out_proj.exists()
+    # Scratch workspace in workdir must also be cleaned up on failure
+    assert not (custom_workdir / "rust").exists()
 
     stage_out = StageOutput.read(output_file)
     assert stage_out.status == "failure"

@@ -508,6 +508,7 @@ def run_cli_command(args: argparse.Namespace) -> int:
         out_rust = None
         target_artifacts = None
         scratch_workspace = None
+        work_dir = None
 
     def _execute() -> int:
         target_workspace = (
@@ -531,35 +532,40 @@ def run_cli_command(args: argparse.Namespace) -> int:
             agent = get_agent(config.agent, model=config.model)
 
         try:
-            overwrite = bool(getattr(args, "overwrite", False))
-            result, success = execute_command(
-                config=config,
-                workspace_dir=target_workspace,
-                agent=agent,
-                artifacts_dir=target_artifacts,
-                overwrite=overwrite,
-            )
-            if success and out_rust is not None:
-                WorkspaceManager.deliver_project(
-                    target_workspace, out_rust, overwrite=True
+            try:
+                overwrite = bool(getattr(args, "overwrite", False))
+                result, success = execute_command(
+                    config=config,
+                    workspace_dir=target_workspace,
+                    agent=agent,
+                    artifacts_dir=target_artifacts,
+                    overwrite=overwrite,
                 )
-            return render_cli_output(config, result, success, args)
-        except Exception as e:
-            action_name = {
-                "setup": "Setup",
-                "run": "Test execution",
-                "generate": "Test generation",
-                "teardown": "Teardown",
-            }.get(config.command, config.command.capitalize())
-            logger.error(
-                "%s failed: %s",
-                action_name,
-                e,
-                exc_info=args.debug,
-            )
-            if json_output:
-                print_harness_error_json(f"{action_name} failed: {e}")
-            return EXIT_NOT_OK
+                if success and out_rust is not None:
+                    WorkspaceManager.deliver_project(
+                        target_workspace, out_rust, overwrite=True, clean_workspace=True
+                    )
+                return render_cli_output(config, result, success, args)
+            except Exception as e:
+                action_name = {
+                    "setup": "Setup",
+                    "run": "Test execution",
+                    "generate": "Test generation",
+                    "teardown": "Teardown",
+                }.get(config.command, config.command.capitalize())
+                logger.error(
+                    "%s failed: %s",
+                    action_name,
+                    e,
+                    exc_info=args.debug,
+                )
+                if json_output:
+                    print_harness_error_json(f"{action_name} failed: {e}")
+                return EXIT_NOT_OK
+        finally:
+            if work_dir is not None and scratch_workspace is not None:
+                preserve = [target_artifacts] if target_artifacts is not None else []
+                WorkspaceManager.clean_directory(work_dir, preserve=preserve)
 
     if target_artifacts is not None:
         with redirect_streams(target_artifacts / "testinfra.log"):

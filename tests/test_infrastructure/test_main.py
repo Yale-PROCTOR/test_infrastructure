@@ -268,7 +268,8 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
     assert rc == 0
     assert (run_dir / "out" / "rust").exists()
     assert (run_dir / "out" / "artifacts").exists()
-    assert (run_dir / "work" / "rust").exists()
+    assert (run_dir / "work").exists()
+    assert not (run_dir / "work" / "rust").exists()
 
     log_file = run_dir / "out" / "artifacts" / "testinfra.log"
     assert log_file.exists()
@@ -335,8 +336,9 @@ def test_main_cli_generate_with_run_dir_failure_does_not_deliver(
         ]
     )
     assert rc == 1
-    # Scratch workspace ran in work/rust
-    assert (run_dir / "work" / "rust").exists()
+    # Scratch workspace ran in work/rust and was cleaned up
+    assert not (run_dir / "work" / "rust").exists()
+    assert (run_dir / "work").exists()
     # out/rust must not exist when generation fails
     assert not (run_dir / "out" / "rust").exists()
 
