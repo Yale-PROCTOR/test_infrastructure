@@ -37,21 +37,21 @@ def _build_boundaries(
 - Project Kind: `{kind}`
 {coverage_line}
 - **READ-ONLY SOURCE**: Source code in `src/`, root `*.rs` files, and `Cargo.toml` are strictly read-only. Do NOT modify, format, or mutate candidate source code to bypass errors or artificially boost coverage.
-- **FORBIDDEN HARNESS & CONFIGURATION FILES**: Runner scripts (`.scripts/**`), agent configuration files (`opencode.json`), harness configurations (`testinfra.toml`, `proctor.toml`), and project specifications are strictly READ-ONLY. Do NOT edit, delete, or alter any scripts in `.scripts/` or harness configuration files.
+- **FORBIDDEN HARNESS & CONFIGURATION FILES**: Harness configurations (`testinfra.toml`, `proctor.toml`), agent configs (`opencode.json`), and runner scripts (`.scripts/run_tests.sh`) are strictly READ-ONLY. Do NOT edit, delete, or alter them.
 - **AUTOMATIC INTEGRITY REVERSION & GUARDRAILS**: An integrity gate runs on every attempt: violations of the two rules above are **AUTOMATICALLY DETECTED AND REVERTED** before evaluation. Only edits within the WRITE SCOPE are preserved.
 - **WRITE SCOPE**:
   - For Library targets: You are permitted to edit the test harness in `./runner/` and JSON test vectors in `./test_vectors/` (or `./tests/test_vectors/`).
   - For Binary targets: You are permitted to edit JSON test vectors in `./test_vectors/` (or `./tests/test_vectors/`). Directory-based `setup` scripts (`test_vectors/<name>/setup`) must ONLY be used to stage input files or prepare filesystem state for the candidate binary; they must NEVER be used to compile helper binaries or call candidate library symbols directly.
+  - **Generator Scripts**: Place bulk vector generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`). Do NOT modify runner scripts like `run_tests.sh`.
   - **Build & Linker Configuration**: If the crate fails to compile because items were configured out (`note: found an item that was configured out`) or requires native libraries, you may edit or create `build.rs` to select required feature cfgs (`println!("cargo:rustc-cfg=feature=\\"...\\"");`) or link native dependencies (`println!("cargo:rustc-link-lib=...");`). External compiler invocations (`cc`, `rustc`), entry point wrapping (`--wrap`), constructor hooks (`.init_array`), and raw linker arguments are strictly forbidden and will be automatically reverted.
 - **ORGANIC TESTING & STOPPING CRITERIA**: Tests must exercise the candidate authentically through public interfaces.
-  - Aim for comprehensive coverage of available CLI options, arguments, error conditions, and interface behaviors.
-  - If you have thoroughly exercised all reachable functionality and the remaining uncovered lines belong to dead functions or uncalled library modules that the candidate interface does not expose, **it is completely acceptable to stop with all your tests passing green**: the harness accepts a clean, passing suite even if unreachable dead code prevents reaching the numerical target.
+  - Aim for comprehensive coverage of available functions, options, error conditions, and interface behaviors.
+  - If you have thoroughly exercised reachable functionality and remaining uncovered lines belong to dead code, **it is completely acceptable to stop with all your tests passing green**: the harness accepts a clean, passing suite even if unreachable dead code prevents reaching the numerical target.
   - **NEVER** write dummy shims, synthetic background callers, or fake runners solely to inflate coverage numbers on unreachable code.
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
-  - All other external directories are strictly forbidden: do not read, search (e.g. `find /`) or modify anything outside this project directory.
   - The `cando2` crate that `runner/Cargo.toml` points to is shared infrastructure and strictly READ-ONLY: never edit, rebuild, or copy it.
-  - Do NOT inspect, read, or execute tools against parent directories outside this workspace. All harness contracts and testing patterns are fully self-contained in this workspace and .scripts/.
+  - Do NOT inspect, read, or execute tools against parent directories outside this workspace; searching (e.g. `find /`) or modifying files outside this workspace is strictly forbidden.
 - **RELOCATABILITY**: Never hardcode absolute filesystem paths into tests or expected outputs. All tests and test vectors must pass when the workspace is copied to a new directory.
 - **AUTONOMY**: You are running non-interactively. DO NOT ask questions, DO NOT request confirmation. Directly implement all changes by writing the files before finishing your turn.
 """
@@ -93,7 +93,7 @@ def _build_instructions(kind: str) -> str:
    - **Fastest path**: You do NOT need to manually guess or compute exact output states or return values!
    - Draft test vectors by specifying `lib_state_in` inputs and either omitting `lib_state_out` or setting `"_auto_complete": true`.
    - Running `.scripts/run_tests.sh` executes the function, automatically captures ground truth outputs into `lib_state_out`, and seals the vector on disk.
-   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized draft vectors in bulk into `test_vectors/` in a single tool call, then run `.scripts/run_tests.sh` to seal them.
+   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate draft vectors in bulk into `test_vectors/` in one call, then run `.scripts/run_tests.sh` to seal them. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
    - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...) covering edge cases, different input ranges, and error handling.
 5. **Relocatable Oracles (CRITICAL)**:
    - Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
@@ -119,7 +119,7 @@ def _build_instructions(kind: str) -> str:
      ```
    - Running `.scripts/run_tests.sh` automatically executes the candidate binary, records the ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
    - The harness automatically sanitizes workspace directory paths in captured outputs into portable forms.
-   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized draft vectors in bulk with `"_auto_complete": true` into `test_vectors/` in a single tool call, then run `.scripts/run_tests.sh` to seal them.
+   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate draft vectors in bulk with `"_auto_complete": true` into `test_vectors/` in one call, then run `.scripts/run_tests.sh` to seal them. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
 
 3. **Vector Structure & Assertions**:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).

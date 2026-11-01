@@ -377,12 +377,14 @@ class Cando2Strategy(TestGenStrategy):
             "proctor.toml",
             "SKELETON.json",
             "SKELETON.md",
+            ".scripts/run_tests.sh",
+            ".scripts/TESTING_PATTERNS.md",
         }
 
         for f in modified_files:
             posix_path = Path(f).as_posix()
 
-            # 1. Harness & agent configuration files
+            # 1. Harness & agent configuration files and scaffolded runner files
             if (
                 posix_path in forbidden_configs
                 or Path(posix_path).name in forbidden_configs
@@ -390,12 +392,7 @@ class Cando2Strategy(TestGenStrategy):
                 forbidden_edits.append(posix_path)
                 continue
 
-            # 2. Harness runner scripts in .scripts/
-            if posix_path == ".scripts" or posix_path.startswith(".scripts/"):
-                forbidden_edits.append(posix_path)
-                continue
-
-            # 3. Candidate Cargo manifest
+            # 2. Candidate Cargo manifest
             if posix_path == "Cargo.toml":
                 forbidden_edits.append(posix_path)
                 continue

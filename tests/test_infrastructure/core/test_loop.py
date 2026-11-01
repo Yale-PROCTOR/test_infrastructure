@@ -1646,3 +1646,42 @@ def test_failed_run_is_not_converged(tmp_path: Path) -> None:
     ).run(tmp_path)
     assert res.success is False
     assert res.converged is False
+
+
+def test_finalize_run_calls_agent_teardown_and_preserves_generator_scripts(
+    tmp_path: Path,
+) -> None:
+    fail = EvaluationResult(failures_count=1)
+    ok = EvaluationResult(successes_count=2, coverage_percent=50.0)
+
+    class CustomFakeAgent(FakeAgentBinary):
+        def __init__(self) -> None:
+            super().__init__()
+            self.teardown_called = False
+
+        @override
+        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+            (workspace_dir / "tests.rs").write_text("// test\n", encoding="utf-8")
+            (workspace_dir / "gen_vectors.py").write_text("print()", encoding="utf-8")
+            return super().run(workspace_dir, prompt, timeout_s)
+
+        @override
+        def teardown_workspace(self, workspace_dir: Path) -> None:
+            self.teardown_called = True
+            (workspace_dir / "agent_config.json").unlink(missing_ok=True)
+
+    agent = CustomFakeAgent()
+    (tmp_path / "agent_config.json").write_text("{}", encoding="utf-8")
+
+    res = ConvergenceLoop(
+        MockStrategy([fail, ok]),
+        agent,
+        TestGenConfig(attempts=1, timeout_s=300.0),
+    ).run(tmp_path)
+
+    assert res.success is True
+    assert agent.teardown_called is True
+    assert (tmp_path / "tests.rs").exists()
+    assert not (tmp_path / "agent_config.json").exists()
+    # Generator scripts are preserved for downstream pipeline reproducibility
+    assert (tmp_path / "gen_vectors.py").exists()

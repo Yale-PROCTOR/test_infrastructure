@@ -74,6 +74,10 @@ class OpenCodeAgent(BaseAgentBinary):
     def setup_workspace(self, workspace_dir: Path) -> None:
         self.ensure_config(workspace_dir)
 
+    @override
+    def teardown_workspace(self, workspace_dir: Path) -> None:
+        self.remove_config(workspace_dir)
+
     @classmethod
     def ensure_config(cls, workspace_dir: Path) -> None:
         """Ensure sandbox permissions config exists in workspace."""
@@ -81,6 +85,15 @@ class OpenCodeAgent(BaseAgentBinary):
         dot_config = workspace_dir / ".opencode.json"
         if not config_file.exists() and not dot_config.exists():
             config_file.write_text(_OPENCODE_SANDBOX_CONFIG, encoding="utf-8")
+
+    @classmethod
+    def remove_config(cls, workspace_dir: Path) -> None:
+        """Purge sandbox configuration files from workspace."""
+        for config in ("opencode.json", ".opencode.json"):
+            p = workspace_dir / config
+            if p.is_file() or p.is_symlink():
+                p.unlink(missing_ok=True)
+                logger.info("Removed agent configuration file: %s", p)
 
     @override
     def build_command(

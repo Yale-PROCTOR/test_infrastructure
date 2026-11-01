@@ -734,6 +734,12 @@ class ConvergenceLoop:
         )
         if success:
             self._sanitize_delivered_test_vectors(workspace_dir)
+            try:
+                self.agent.teardown_workspace(workspace_dir)
+            except Exception as e:
+                logger.debug(
+                    "Agent teardown_workspace failed on %s: %s", workspace_dir, e
+                )
             WorkspaceManager.write_runner_script(
                 workspace_dir, auto_complete=False, read_only=True
             )

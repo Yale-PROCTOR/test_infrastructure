@@ -13,6 +13,9 @@ def test_ensure_gitignore(tmp_path: Path) -> None:
     assert "*.profraw" in content
     assert "*.profdata" in content
     assert "/target" in content
+    assert "*.d" in content
+    assert "*.o" in content
+    assert "*.tmp" in content
 
     # Calling again is idempotent
     WorkspaceManager.ensure_gitignore(tmp_path)

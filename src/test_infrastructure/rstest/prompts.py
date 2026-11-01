@@ -49,10 +49,11 @@ def _build_boundaries(
 - Project Kind: `{kind}`
 {coverage_line}
 - **READ-ONLY SOURCE**: Source code in `src/`, root `*.rs` files, and `Cargo.toml` are strictly read-only. Do NOT modify, format, or mutate candidate source code to bypass errors or artificially boost coverage.
-- **FORBIDDEN HARNESS & CONFIGURATION FILES**: Runner scripts (`.scripts/**`), agent configuration files (`opencode.json`), harness configurations (`testinfra.toml`, `proctor.toml`), and project specifications are strictly READ-ONLY. Do NOT edit, delete, or alter any scripts in `.scripts/` or harness configuration files.
+- **FORBIDDEN HARNESS & CONFIGURATION FILES**: Harness configurations (`testinfra.toml`, `proctor.toml`), agent configs (`opencode.json`), and runner scripts (`.scripts/run_tests.sh`) are strictly READ-ONLY. Do NOT edit, delete, or alter them.
 - **AUTOMATIC INTEGRITY REVERSION & GUARDRAILS**: An integrity gate runs on every attempt: violations of the two rules above are **AUTOMATICALLY DETECTED AND REVERTED** before evaluation. Only edits within the WRITE SCOPE are preserved.
 - **WRITE SCOPE**:
   - You are permitted to create and edit files inside `./tests/` (`tests/int_tests.rs`, `tests/test_vectors/*.json`, or test helper files). Directory-based `setup` scripts (`tests/test_vectors/<name>/setup`) must ONLY be used to stage input files or prepare filesystem state for the candidate binary; they must NEVER be used to compile helper binaries or call candidate library symbols directly.
+  - **Generator Scripts**: Place bulk vector generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`). Do NOT modify runner scripts like `run_tests.sh`.
   - **Build & Linker Configuration**: If the crate fails to compile because items were configured out (`note: found an item that was configured out`) or requires native libraries, you may edit or create `build.rs` to select required feature cfgs (`println!("cargo:rustc-cfg=feature=\\"...\\"");`) or link native dependencies (`println!("cargo:rustc-link-lib=...");`). External compiler invocations (`cc`, `rustc`), entry point wrapping (`--wrap`), constructor hooks (`.init_array`), and raw linker arguments are strictly forbidden and will be automatically reverted.
 - **ORGANIC TESTING & STOPPING CRITERIA**: Tests must exercise the candidate authentically through public interfaces.
   - Aim for comprehensive coverage of available functions, options, error conditions, and interface behaviors.
@@ -60,8 +61,7 @@ def _build_boundaries(
   - **NEVER** write dummy shims, synthetic background callers, or fake runners solely to inflate coverage numbers on unreachable code.
 - **ISOLATION & SANDBOX**: Work strictly within this project directory.
   - You may use `/tmp` for temporary scratch files or bash output redirection.
-  - All other external directories are strictly forbidden: do not read, search (e.g. `find /`) or modify anything outside this project directory.
-  - Do NOT inspect, read, or execute tools against parent directories outside this workspace. All harness contracts and testing patterns are fully self-contained in this workspace and .scripts/.
+  - Do NOT inspect, read, or execute tools against parent directories outside this workspace; modifying or searching (e.g. `find /`) outside this project directory is strictly forbidden.
   - All permanent test suites, JSON test vectors, and harnesses must be created in `./tests/`.
 - **RELOCATABILITY**: Never hardcode absolute filesystem paths into tests or expected outputs. All tests and test vectors must pass when the workspace is copied to a new directory.
 - **AUTONOMY**: You are running non-interactively. DO NOT ask questions, DO NOT request user confirmation, and DO NOT ask 'Shall I proceed?'. Directly implement all changes by writing the files before finishing your turn.
@@ -79,7 +79,7 @@ def _build_lib_instructions(crate_name: str) -> str:
    - **Declare only needed fields**: `LibState` uses `#[serde(default)]`. Inspect 1 vector file, declare the fields you actually use (e.g. `primary_values: Vec<i64>`, `insert_value: i64`, `target_index: usize`, `size: usize`). Serde automatically ignores all other fields.
    - In `test_lib_interface`, instantiate the library object, call the corresponding library functions with `vector.lib_state_in`, and assert on `vector.lib_state_out`.
 3. Create JSON test vectors in `tests/test_vectors/*.json` covering valid inputs, edge cases, and expected outputs.
-   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized test vectors in bulk into `tests/test_vectors/` in a single tool call.
+   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate test vectors in bulk into `tests/test_vectors/` in one call. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
    - **JSON Escaping Rule (CRITICAL)**: In JSON strings, all backslashes MUST be escaped. When writing regular expressions, always double-escape backslashes (e.g. use `"\\\\s+"`, `"\\\\d+"`, `"\\\\b"`, `"\\\\S+"` instead of `"\\s+"`). Single backslashes like `"\\s"` are invalid JSON syntax and will cause test loading to fail.
    - **Relocatable Oracles (CRITICAL)**: Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
 4. **Direct Unit Tests (`#[test]`)**:
@@ -99,7 +99,7 @@ def _build_bin_instructions(crate_name: str) -> str:
 1. Inspect the CLI behavior and source code in `src/` (such as `src/main.rs`).
 2. **Initial Test Vectors Setup**: The proc macro `#[files("tests/test_vectors/**/*.json")]` requires at least one `.json` vector file in `tests/test_vectors/` to compile. Start by creating initial JSON test vectors in `tests/test_vectors/*.json` (e.g. `01_help.json`, `02_no_args.json`) or author direct `#[test]` functions in `tests/int_tests.rs`.
 3. Author JSON test vectors in `tests/test_vectors/*.json` specifying `argv`, `stdin`, `stdout`, `stderr`, and `rc`.
-   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually one by one. You are strongly encouraged to write a concise Python or shell script directly in the repository to generate parameterized test vectors in bulk into `tests/test_vectors/` in a single tool call.
+   - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate test vectors in bulk into `tests/test_vectors/` in one call. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
    - **JSON Escaping Rule (CRITICAL)**: In JSON strings, all backslashes MUST be escaped. When writing regular expressions, always double-escape backslashes (e.g. use `"\\\\s+"`, `"\\\\d+"`, `"\\\\b"`, `"\\\\S+"` instead of `"\\s+"`). Single backslashes like `"\\s"` are invalid JSON syntax and will cause test loading to fail.
    - **Relocatable Oracles (CRITICAL)**:
      - Never hardcode absolute filesystem paths, current working directory (`pwd`), or binary path invocations (`argv[0]`) into exact-match patterns.

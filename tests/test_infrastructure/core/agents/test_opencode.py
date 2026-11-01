@@ -79,3 +79,12 @@ def test_opencode_trajectory_parser() -> None:
 
     summary = OpenCodeAgent.summarise_opencode_events(sample_jsonl)
     assert "1 tool call(s): bash" in summary
+
+
+def test_opencode_teardown_workspace(tmp_path: Path) -> None:
+    agent = OpenCodeAgent()
+    agent.setup_workspace(tmp_path)
+    assert (tmp_path / "opencode.json").exists()
+
+    agent.teardown_workspace(tmp_path)
+    assert not (tmp_path / "opencode.json").exists()

@@ -157,6 +157,14 @@ def test_rstest_strategy_validate_workspace_integrity(tmp_path: Path) -> None:
     forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
     assert ".scripts/run_tests.sh" in forbidden
 
+    # Permitted: adding a new generator script in .scripts/testgen/
+    (tmp_path / ".scripts" / "testgen").mkdir(exist_ok=True)
+    (tmp_path / ".scripts" / "testgen" / "gen_vectors.py").write_text(
+        "print('test')\n", encoding="utf-8"
+    )
+    forbidden = strat.validate_workspace_integrity(tmp_path, checkpoint)
+    assert ".scripts/testgen/gen_vectors.py" not in forbidden
+
     # Forbidden: unsafe build.rs with process command
     (tmp_path / "build.rs").write_text(
         'fn main() { std::process::Command::new("cc").status(); }\n',

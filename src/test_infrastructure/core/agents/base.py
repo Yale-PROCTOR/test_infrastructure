@@ -68,6 +68,9 @@ class AgentBinary(abc.ABC):
     @abc.abstractmethod
     def setup_workspace(self, workspace_dir: Path) -> None: ...
 
+    @abc.abstractmethod
+    def teardown_workspace(self, workspace_dir: Path) -> None: ...
+
 
 def run_agent_subprocess(
     cmd: list[str],
@@ -153,6 +156,11 @@ class BaseAgentBinary(AgentBinary):
     @override
     def setup_workspace(self, workspace_dir: Path) -> None:
         """Hook for agent-specific workspace configuration (e.g. sandbox configs)."""
+        del workspace_dir
+
+    @override
+    def teardown_workspace(self, workspace_dir: Path) -> None:
+        """Hook for agent-specific workspace teardown (e.g. purging sandbox configs)."""
         del workspace_dir
 
     def get_environment(self, workspace_dir: Path) -> dict[str, str] | None:

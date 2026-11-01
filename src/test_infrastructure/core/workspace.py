@@ -318,6 +318,9 @@ class WorkspaceManager:
             ".testinfra",
             "*.profraw",
             "*.profdata",
+            "*.d",
+            "*.o",
+            "*.tmp",
         ]
         ignores_to_add = [c for c in candidates if c not in existing_ignore]
         if ignores_to_add:
