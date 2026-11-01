@@ -87,7 +87,7 @@ def build_stage_config(stage_input: StageInput) -> TestGenConfig:
 def build_stage_output(
     stage_input: StageInput,
     config: TestGenConfig,
-    workspace_dir: Path,
+    delivered_rust: Path | None,
     result: EvaluationResult | TestGenRunResult | None,
     success: bool,
 ) -> StageOutput:
@@ -146,7 +146,7 @@ def build_stage_output(
         status=status,
         stage_id=stage_input.stage_id,
         outputs=OutputDestinations(
-            rust_project=workspace_dir,
+            rust_project=delivered_rust if success else None,
             artifacts_dir=stage_input.outputs.artifacts_dir,
         ),
         config_used=stage_input.config,
@@ -172,7 +172,6 @@ def _emit_stage_error(
     stage_id: str,
     output_path: Path,
     error: str,
-    workspace_dir: Path | None = None,
     artifacts_dir: Path | None = None,
     config_used: dict[str, Any] | None = None,
 ) -> int:
@@ -181,7 +180,7 @@ def _emit_stage_error(
         status="failure",
         stage_id=stage_id,
         outputs=OutputDestinations(
-            rust_project=workspace_dir,
+            rust_project=None,
             artifacts_dir=artifacts_dir,
         ),
         config_used=config_used or {},
@@ -227,16 +226,32 @@ def run_stage(
         )
 
     dst_rust = stage_input.outputs.rust_project
-    if dst_rust is None:
-        if stage_input.framework.workdir is not None:
-            dst_rust = stage_input.framework.workdir / "rust_project"
-        else:
-            dst_rust = input_path.parent / "rust_project"
+    overwrite = bool(stage_input.config.get("overwrite", False))
+
+    if (
+        dst_rust is not None
+        and not overwrite
+        and dst_rust.exists()
+        and any(dst_rust.iterdir())
+    ):
+        logger.error("Destination output already exists and is not empty: %s", dst_rust)
+        return _emit_stage_error(
+            stage_input.stage_id,
+            output_path,
+            f"Destination directory already exists and is not empty: {dst_rust}",
+        )
+
+    if stage_input.framework.workdir is not None:
+        work_dir = stage_input.framework.workdir
+    else:
+        work_dir = input_path.parent / "work"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    workspace_dir = work_dir / "rust"
 
     try:
-        workspace_dir = WorkspaceManager.stage_project(
+        WorkspaceManager.stage_project(
             src_rust,
-            dst_rust,
+            workspace_dir,
             skeleton_format=config.skeleton_format,
         )
     except Exception as e:
@@ -258,8 +273,9 @@ def run_stage(
         )
 
     artifacts_dir = stage_input.outputs.artifacts_dir
-    if artifacts_dir is None and stage_input.framework.workdir is not None:
-        artifacts_dir = stage_input.framework.workdir / "artifacts"
+    if artifacts_dir is None:
+        artifacts_dir = work_dir / "artifacts"
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     agent = None
     if config.command == "generate":
@@ -274,13 +290,11 @@ def run_stage(
                     stage_input.stage_id,
                     output_path,
                     f"Invalid agent '{config.agent}': {e}",
-                    workspace_dir=workspace_dir,
                     artifacts_dir=artifacts_dir,
                     config_used=stage_input.config,
                 )
 
     try:
-        overwrite = bool(stage_input.config.get("overwrite", False))
         result, success = execute_command(
             config=config,
             workspace_dir=workspace_dir,
@@ -295,15 +309,33 @@ def run_stage(
             stage_input.stage_id,
             output_path,
             f"{config.command.capitalize()} failed: {e}",
-            workspace_dir=workspace_dir,
             artifacts_dir=artifacts_dir,
             config_used=stage_input.config,
         )
 
+    delivered_rust: Path | None = None
+    if success:
+        if dst_rust is not None:
+            try:
+                delivered_rust = WorkspaceManager.deliver_project(
+                    workspace_dir, dst_rust, overwrite=overwrite
+                )
+            except Exception as e:
+                logger.error("Failed to deliver project to %s: %s", dst_rust, e)
+                return _emit_stage_error(
+                    stage_input.stage_id,
+                    output_path,
+                    f"Failed to deliver project to {dst_rust}: {e}",
+                    artifacts_dir=artifacts_dir,
+                    config_used=stage_input.config,
+                )
+        else:
+            delivered_rust = workspace_dir
+
     stage_out = build_stage_output(
         stage_input=stage_input,
         config=config,
-        workspace_dir=workspace_dir,
+        delivered_rust=delivered_rust,
         result=result,
         success=success,
     )

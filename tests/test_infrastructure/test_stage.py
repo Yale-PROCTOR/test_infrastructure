@@ -842,3 +842,142 @@ def test_generate_stage_reports_whether_the_run_converged(
     metrics = StageOutput.read(output_file).metrics
     assert metrics.get("converged") is converged
     assert metrics.get("iterations") == 3
+
+
+def test_run_stage_workdir_isolation_and_delivery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_infrastructure.envelope import FrameworkSettings
+
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n', encoding="utf-8"
+    )
+    (src_proj / "src").mkdir()
+    (src_proj / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+
+    custom_workdir = tmp_path / "custom_scratch_workdir"
+    out_proj = tmp_path / "final_out_proj"
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+
+    StageInput(
+        run_id="run-workdir-test",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        framework=FrameworkSettings(workdir=custom_workdir),
+        config={"command": "run", "strategy": "rstest"},
+    ).write(input_file)
+
+    observed_workspace: Path | None = None
+
+    def mock_execute_command(**kwargs):
+        nonlocal observed_workspace
+        observed_workspace = kwargs["workspace_dir"]
+        # Simulate building an ephemeral target directory in scratch workspace
+        (observed_workspace / "target").mkdir(exist_ok=True)
+        (observed_workspace / "target" / "transient.o").write_text(
+            "bin", encoding="utf-8"
+        )
+        return EvaluationResult(successes_count=2), True
+
+    monkeypatch.setattr(
+        "test_infrastructure.stage.execute_command", mock_execute_command
+    )
+
+    code = run_stage(input_file, output_file)
+    assert code == 0
+    # Workspace where execution happened was inside workdir/rust
+    assert observed_workspace == custom_workdir / "rust"
+    assert (custom_workdir / "rust" / "Cargo.toml").exists()
+
+    # Deliverable project was published to out_proj
+    assert out_proj.exists()
+    assert (out_proj / "Cargo.toml").exists()
+    assert (out_proj / "src" / "lib.rs").exists()
+    # Ephemeral build artifacts from workdir were excluded from out_proj
+    assert not (out_proj / "target").exists()
+
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "success"
+    assert stage_out.outputs.rust_project == out_proj
+
+
+def test_run_stage_failure_does_not_deliver_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_infrastructure.envelope import FrameworkSettings
+
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n', encoding="utf-8"
+    )
+
+    custom_workdir = tmp_path / "scratch_workdir"
+    out_proj = tmp_path / "undelivered_out_proj"
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+
+    StageInput(
+        run_id="run-fail-test",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        framework=FrameworkSettings(workdir=custom_workdir),
+        config={"command": "run", "strategy": "rstest"},
+    ).write(input_file)
+
+    monkeypatch.setattr(
+        "test_infrastructure.stage.execute_command",
+        lambda **kwargs: (EvaluationResult(failures_count=1), False),
+    )
+
+    code = run_stage(input_file, output_file)
+    assert code == 1
+
+    # out_proj must NOT be created on failure
+    assert not out_proj.exists()
+
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert stage_out.outputs.rust_project is None
+
+
+def test_run_stage_destination_conflict_no_overwrite(tmp_path: Path) -> None:
+    src_proj = tmp_path / "src_proj"
+    src_proj.mkdir()
+    (src_proj / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\n', encoding="utf-8"
+    )
+
+    out_proj = tmp_path / "conflict_out"
+    out_proj.mkdir()
+    (out_proj / "preexisting.txt").write_text("do not overwrite", encoding="utf-8")
+
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+
+    StageInput(
+        run_id="run-conflict-test",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=src_proj),
+        outputs=OutputDestinations(rust_project=out_proj),
+        config={"command": "run", "strategy": "rstest", "overwrite": False},
+    ).write(input_file)
+
+    code = run_stage(input_file, output_file)
+    assert code == 1
+
+    stage_out = StageOutput.read(output_file)
+    assert stage_out.status == "failure"
+    assert "Destination directory already exists and is not empty" in str(
+        stage_out.error
+    )
+    assert stage_out.outputs.rust_project is None
+    # Preexisting content is untouched
+    assert (out_proj / "preexisting.txt").read_text(
+        encoding="utf-8"
+    ) == "do not overwrite"

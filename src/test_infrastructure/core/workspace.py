@@ -167,6 +167,51 @@ class WorkspaceManager:
         return target
 
     @classmethod
+    def deliver_project(
+        cls,
+        workspace_dir: Path,
+        destination_dir: Path,
+        overwrite: bool = True,
+    ) -> Path:
+        """Copies the finalized project from scratch workspace to output destination.
+
+        Ignores ephemeral build output (`target`), virtual environments,
+        and python caches. Retains git history and materializes symlinks.
+        """
+        workspace = workspace_dir.resolve()
+        destination = destination_dir.resolve()
+
+        if not workspace.exists() or not workspace.is_dir():
+            raise WorkspaceError(
+                f"Workspace directory does not exist or is not a directory: {workspace}"
+            )
+
+        cargo_toml = workspace / "Cargo.toml"
+        if not cargo_toml.exists():
+            raise WorkspaceError(f"No Cargo.toml found in workspace: {workspace}")
+
+        cls.check_destination(destination, overwrite=overwrite)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+        def _ignore_patterns(path: str, names: list[str]) -> set[str]:
+            ignored = set()
+            for name in names:
+                if name in {"target", ".venv", "__pycache__"}:
+                    ignored.add(name)
+            return ignored
+
+        shutil.copytree(
+            workspace,
+            destination,
+            symlinks=False,
+            ignore=_ignore_patterns,
+            dirs_exist_ok=True,
+        )
+        cls._sanitize_nested_git_repos(destination)
+        logger.debug("Delivered project from %s to %s", workspace, destination)
+        return destination
+
+    @classmethod
     def ensure_skeleton(cls, project_dir: Path, format: str = "json") -> Path:
         """Ensures SKELETON files exist in project_dir, generating if absent."""
         from test_infrastructure.core.skeleton import (

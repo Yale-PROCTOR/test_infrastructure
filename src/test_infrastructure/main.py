@@ -503,16 +503,20 @@ def run_cli_command(args: argparse.Namespace) -> int:
         out_artifacts.mkdir(parents=True, exist_ok=True)
         work_dir.mkdir(parents=True, exist_ok=True)
         target_artifacts = out_artifacts
+        scratch_workspace = work_dir / "rust"
     else:
         out_rust = None
         target_artifacts = None
+        scratch_workspace = None
 
     def _execute() -> int:
         target_workspace = (
             WorkspaceManager.stage_project(
-                project_dir, out_rust, skeleton_format=config.skeleton_format
+                project_dir,
+                scratch_workspace,
+                skeleton_format=config.skeleton_format,
             )
-            if out_rust is not None
+            if scratch_workspace is not None
             else project_dir
         )
 
@@ -535,6 +539,10 @@ def run_cli_command(args: argparse.Namespace) -> int:
                 artifacts_dir=target_artifacts,
                 overwrite=overwrite,
             )
+            if success and out_rust is not None:
+                WorkspaceManager.deliver_project(
+                    target_workspace, out_rust, overwrite=True
+                )
             return render_cli_output(config, result, success, args)
         except Exception as e:
             action_name = {

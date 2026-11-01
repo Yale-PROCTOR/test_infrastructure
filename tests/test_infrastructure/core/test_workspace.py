@@ -86,6 +86,60 @@ def test_stage_project_materializes_symlinks(tmp_path: Path) -> None:
     assert (dst / "link.txt").read_text(encoding="utf-8") == "real content\n"
 
 
+def test_deliver_project(tmp_path: Path) -> None:
+    workspace = tmp_path / "scratch_workspace"
+    workspace.mkdir()
+    (workspace / "Cargo.toml").write_text('[package]\nname = "foo"\n', encoding="utf-8")
+    (workspace / "src").mkdir()
+    (workspace / "src" / "lib.rs").write_text("pub fn test() {}\n", encoding="utf-8")
+
+    # Retained: .git
+    (workspace / ".git").mkdir()
+    (workspace / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    # Excluded: target, .venv, __pycache__
+    (workspace / "target").mkdir()
+    (workspace / "target" / "build.bin").write_text("binary", encoding="utf-8")
+    (workspace / ".venv").mkdir()
+    (workspace / ".venv" / "pyvenv.cfg").write_text("version = 3", encoding="utf-8")
+
+    dst = tmp_path / "out_project"
+    res = WorkspaceManager.deliver_project(workspace, dst)
+
+    assert res == dst
+    assert (dst / "Cargo.toml").exists()
+    assert (dst / "src" / "lib.rs").exists()
+    assert (dst / ".git" / "HEAD").exists()
+    assert not (dst / "target").exists()
+    assert not (dst / ".venv").exists()
+
+
+def test_deliver_project_nonexistent(tmp_path: Path) -> None:
+    with pytest.raises(WorkspaceError, match="does not exist"):
+        WorkspaceManager.deliver_project(tmp_path / "nonexistent", tmp_path / "dst")
+
+
+def test_deliver_project_no_cargo_toml(tmp_path: Path) -> None:
+    src = tmp_path / "no_cargo"
+    src.mkdir()
+    (src / "test.txt").write_text("hello", encoding="utf-8")
+    with pytest.raises(WorkspaceError, match="No Cargo.toml found"):
+        WorkspaceManager.deliver_project(src, tmp_path / "dst")
+
+
+def test_deliver_project_destination_conflict_no_overwrite(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "Cargo.toml").write_text('[package]\nname = "foo"\n', encoding="utf-8")
+
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    (dst / "existing.txt").write_text("existing", encoding="utf-8")
+
+    with pytest.raises(WorkspaceError, match="already exists and is not empty"):
+        WorkspaceManager.deliver_project(workspace, dst, overwrite=False)
+
+
 def test_git_checkpoint_and_revert(tmp_path: Path) -> None:
     proj = tmp_path / "proj"
     proj.mkdir()

@@ -268,7 +268,7 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
     assert rc == 0
     assert (run_dir / "out" / "rust").exists()
     assert (run_dir / "out" / "artifacts").exists()
-    assert (run_dir / "work").exists()
+    assert (run_dir / "work" / "rust").exists()
 
     log_file = run_dir / "out" / "artifacts" / "testinfra.log"
     assert log_file.exists()
@@ -278,6 +278,67 @@ def test_main_cli_generate_with_run_dir(monkeypatch, tmp_path: Path) -> None:
     assert "Test generation finished after 1 attempt(s)" in log_content
     assert (run_dir / "out" / "rust" / "SKELETON.json").exists()
     assert not (run_dir / "out" / "rust" / "SKELETON.md").exists()
+
+
+def test_main_cli_generate_with_run_dir_failure_does_not_deliver(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from test_infrastructure.core.agents import FakeAgentBinary
+    from test_infrastructure.core.loop import ConvergenceLoop
+    from test_infrastructure.core.models import EvaluationResult, TestGenRunResult
+    from test_infrastructure.rstest.strategy import RstestStrategy
+
+    project_dir = tmp_path / "src_project_fail"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "src_project_fail"\nversion = "0.1.0"\n\n[lib]\n',
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / "run_output_fail"
+
+    monkeypatch.setattr(
+        "test_infrastructure.main.get_agent",
+        lambda name, **kwargs: FakeAgentBinary(),
+    )
+    monkeypatch.setattr(
+        RstestStrategy,
+        "setup_workspace",
+        lambda self, project_dir, timeout_s, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        ConvergenceLoop,
+        "run",
+        lambda self, workspace_dir, initial_assets=None, artifacts_dir=None: (
+            TestGenRunResult(
+                success=False,
+                strategy_name="rstest",
+                iterations=2,
+                final_evaluation=EvaluationResult(
+                    failures_count=1,
+                ),
+            )
+        ),
+    )
+
+    rc = main(
+        [
+            "generate",
+            "rstest",
+            "--target-kind",
+            "lib",
+            "--project-dir",
+            str(project_dir),
+            "--run-dir",
+            str(run_dir),
+            "--model",
+            "test-model",
+        ]
+    )
+    assert rc == 1
+    # Scratch workspace ran in work/rust
+    assert (run_dir / "work" / "rust").exists()
+    # out/rust must not exist when generation fails
+    assert not (run_dir / "out" / "rust").exists()
 
 
 def test_main_cli_generate_with_skeleton_format_all(
