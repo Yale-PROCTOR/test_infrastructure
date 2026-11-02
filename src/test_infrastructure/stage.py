@@ -63,8 +63,6 @@ def build_parser() -> argparse.ArgumentParser:
 def build_stage_config(stage_input: StageInput) -> TestGenConfig:
     """Builds and validates TestGenConfig from StageInput and project manifest."""
     raw_config = dict(stage_input.config)
-    if stage_input.framework.timeout_s is not None:
-        raw_config["timeout_s"] = float(stage_input.framework.timeout_s)
     # `inputs.test_package` is proctor's own test interface (run_test.sh + test_data/),
     # which this stage does not consume. A cando2 runner or external vectors are
     # selected explicitly via the `runner` / `vectors` config keys.

@@ -743,6 +743,31 @@ def test_build_stage_config_ignores_test_package(tmp_path: Path) -> None:
     assert config.vectors is None
 
 
+def test_build_stage_config_ignores_framework_timeout(tmp_path: Path) -> None:
+    """Outer stage framework.timeout_s must not override per-attempt timeout."""
+    from test_infrastructure.envelope import FrameworkSettings
+
+    # 1. Unspecified in config: defaults to 900.0s despite framework.timeout_s
+    stage_in = StageInput(
+        run_id="r",
+        stage_id="test_generation",
+        config={"command": "run", "strategy": "cando2"},
+        framework=FrameworkSettings(timeout_s=2800),
+    )
+    config = build_stage_config(stage_in)
+    assert config.timeout_s == 900.0
+
+    # 2. Explicitly specified in config: uses config.timeout_s
+    stage_in_custom = StageInput(
+        run_id="r",
+        stage_id="test_generation",
+        config={"command": "run", "strategy": "cando2", "timeout_s": 450.0},
+        framework=FrameworkSettings(timeout_s=2800),
+    )
+    config_custom = build_stage_config(stage_in_custom)
+    assert config_custom.timeout_s == 450.0
+
+
 def test_build_stage_config_run_does_not_complete_vectors_by_default(
     tmp_path: Path,
 ) -> None:
