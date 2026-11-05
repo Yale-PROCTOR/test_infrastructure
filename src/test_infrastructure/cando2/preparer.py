@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import functools
-import hashlib
 import json
 import logging
 import re
@@ -381,8 +380,10 @@ class Cando2Preparer:
         ):
             self.scaffold_test_vectors(kind=kind, overwrite=overwrite)
 
+        # `run` (seed_agent_assets=False) only reads runner/: it builds through a
+        # generated manifest (Cando2Runner._generate_runner_manifest).
         source_runner = self.layout.find_runner_dir()
-        if source_runner is not None:
+        if seed_agent_assets and source_runner is not None:
             self.patch_runner_dependencies(source_runner)
             readme_path = source_runner / "README.md"
             if (
@@ -765,7 +766,12 @@ harness! {{
             shutil.copy2(assets_path, target_vectors / assets_path.name)
 
     def patch_runner_dependencies(self, runner_dir: Path) -> None:
-        """Patches Cargo.toml and ensures pinned toolchain in runner_dir."""
+        """Points runner_dir at the vendored cando2 crate and pins its toolchain.
+
+        This makes the project's runner buildable and readable for the agent. The
+        package name is left alone: the per-path unique name for the shared target
+        is set in the generated build manifest, never in the project.
+        """
         toolchain_dest = runner_dir / "rust-toolchain.toml"
         if not toolchain_dest.exists():
             toolchain_dest.write_text(
@@ -781,21 +787,6 @@ harness! {{
             if "workspace" not in doc:
                 doc["workspace"] = tomlkit.table()
                 changed = True
-
-            if "package" in doc and "name" in doc["package"]:
-                pkg_name = str(doc["package"]["name"])
-                hash_suffix = hashlib.md5(
-                    self.project_dir.as_posix().encode()
-                ).hexdigest()[:8]
-                expected_suffix = f"_hash_{hash_suffix}"
-
-                if not pkg_name.endswith(expected_suffix):
-                    new_name = (
-                        re.sub(r"_hash_[a-f0-9]{8}$", "", pkg_name) + expected_suffix
-                    )
-                    if new_name != pkg_name:
-                        doc["package"]["name"] = new_name
-                        changed = True
 
             expected_path = str(self.cando2_path.resolve())
             for section in ["dependencies", "dev-dependencies"]:

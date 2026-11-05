@@ -40,7 +40,7 @@ testinfra <command> [strategy] [options]
 ### Core Subcommands
 
 #### 1. `run`
-Executes tests, auto-resolving strategy and target kind from `testinfra.toml` if omitted. `run` applies `--runner` / `--test-vectors` and the idempotent harness setup first, but it never writes a placeholder test vector: a project without vectors reports `harness_error` (missing `test_vectors/`) or `no_tests` (empty). Starter vectors come from `setup` and `generate`. Besides `target/` and `Cargo.lock` files created by building, `run` changes nothing in a set-up project at its current location. For a `lib` runner it also rewrites `runner/Cargo.toml` so that the package name carries a hash of the project path and the `cando2` dependency points to the local copy, so a project moved to another path gets that file updated; with `--auto-complete` it also builds the runner and fills expected outputs of qualifying vectors.
+Executes tests, auto-resolving strategy and target kind from `testinfra.toml` if omitted. `run` applies `--runner` / `--test-vectors` and the idempotent harness setup first, but it never writes a placeholder test vector: a project without vectors reports `harness_error` (missing `test_vectors/`) or `no_tests` (empty). Starter vectors come from `setup` and `generate`. Besides `target/` and `Cargo.lock` files created by building, `run` changes nothing in a set-up project at its current location. This holds wherever the project sits: `runner/` is only read, also after the project was copied or moved (see "Runner build" below). With `--auto-complete` it also fills expected outputs of qualifying vectors.
 ```bash
 # Run tests using manifest-defined strategy
 uv run testinfra run --project-dir path/to/project
@@ -179,6 +179,7 @@ Strategies implement the `TestGenStrategy` abstract base class to support divers
   - Compiles the target crate with dynamic C ABI linkage (`cdylib` / `rlib`).
   - Scaffolds an isolated `runner/` crate implementing the `cando2::harness!` and `lib_fn!` macros.
   - Dynamically loads and tests candidate functions with process isolation (`procspawn`).
+  - **Runner build**: `runner/` is never built in place. testinfra generates a manifest under `<cando2>/target/runners/<path-hash>/Cargo.toml` that points `[[bin]]` at the project's `runner/src/main.rs`, makes path dependencies absolute (`cando2` at the vendored crate) and names the package `<name>_hash_<path-hash>`. All runners share `<cando2>/target`, so cando2's dependencies are compiled once, and each project path (e.g. each parallel worktree) gets its own executable. The build runs outside the project, so the project's `.cargo/config.toml` (meant for the candidate) does not apply to it. `setup` / `generate` still point `runner/Cargo.toml` at the vendored `cando2` crate (absolute path, `[workspace]`, `rust-toolchain.toml`) for the agent, without renaming the package.
 - **Starter Scaffolding**:
   - Automatically synthesizes a compiling initial runner template (`runner/src/main.rs`) and starter vectors using symbolic AST analysis.
 

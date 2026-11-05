@@ -204,7 +204,8 @@ def test_preparer_stage_runner_and_teardown(tmp_path: Path) -> None:
         patched_toml = tomllib.load(fp)
 
     assert "workspace" in patched_toml
-    assert patched_toml["package"]["name"].startswith("custom_runner_hash_")
+    # The unique build name lives in the generated manifest, not in the project.
+    assert patched_toml["package"]["name"] == "custom_runner"
     assert patched_toml["dependencies"]["cando2"]["path"] == str(
         get_local_cando2_path().resolve()
     )
@@ -891,3 +892,64 @@ def test_setup_with_seeding_writes_the_testing_patterns_guide(tmp_path: Path) ->
     project_dir = _bare_lib(tmp_path)
     Cando2Preparer(project_dir).setup(timeout_s=30, seed_agent_assets=True)
     assert (project_dir / ".scripts" / "TESTING_PATTERNS.md").exists()
+
+
+def _lib_project_with_runner(project_dir: Path, runner_name: str) -> Path:
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "proj"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "proj"\ncrate-type = ["cdylib", "rlib"]\n',
+        encoding="utf-8",
+    )
+    runner_dir = project_dir / "runner"
+    (runner_dir / "src").mkdir(parents=True)
+    (runner_dir / "Cargo.toml").write_text(
+        f'[package]\nname = "{runner_name}"\nversion = "0.1.0"\n\n'
+        '[dependencies]\ncando2 = { path = "../../tools/cando2" }\n',
+        encoding="utf-8",
+    )
+    (runner_dir / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    return runner_dir
+
+
+def test_patch_runner_dependencies_keeps_an_existing_hash_suffix(
+    tmp_path: Path,
+) -> None:
+    """Already set-up runners are not renamed, wherever the project now sits."""
+    runner_dir = _lib_project_with_runner(tmp_path / "proj", "runner_hash_22d0772d")
+
+    Cando2Preparer(tmp_path / "proj").patch_runner_dependencies(runner_dir)
+
+    with (runner_dir / "Cargo.toml").open("rb") as fp:
+        assert tomllib.load(fp)["package"]["name"] == "runner_hash_22d0772d"
+
+
+def test_setup_without_seeding_leaves_the_runner_untouched(tmp_path: Path) -> None:
+    """`run` passes seed_agent_assets=False and must not write into runner/."""
+    runner_dir = _lib_project_with_runner(tmp_path / "proj", "custom_runner")
+    before = (runner_dir / "Cargo.toml").read_bytes()
+
+    Cando2Preparer(tmp_path / "proj").setup(
+        timeout_s=30, target_kind="lib", seed_agent_assets=False
+    )
+
+    assert (runner_dir / "Cargo.toml").read_bytes() == before
+    assert sorted(p.name for p in runner_dir.iterdir()) == ["Cargo.toml", "src"]
+
+
+def test_setup_with_seeding_patches_the_runner_for_the_agent(tmp_path: Path) -> None:
+    """setup/generate still point the runner at the vendored cando2 crate."""
+    runner_dir = _lib_project_with_runner(tmp_path / "proj", "custom_runner")
+
+    Cando2Preparer(tmp_path / "proj").setup(
+        timeout_s=30, target_kind="lib", seed_agent_assets=True
+    )
+
+    with (runner_dir / "Cargo.toml").open("rb") as fp:
+        patched = tomllib.load(fp)
+    assert patched["package"]["name"] == "custom_runner"
+    assert patched["dependencies"]["cando2"]["path"] == str(
+        get_local_cando2_path().resolve()
+    )
+    assert (runner_dir / "rust-toolchain.toml").exists()
+    assert (runner_dir / "README.md").exists()
