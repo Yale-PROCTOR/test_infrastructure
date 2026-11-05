@@ -1236,3 +1236,144 @@ def test_build_project_caps_raw_stderr(tmp_path: Path, monkeypatch) -> None:
         tmp_path, tmp_path / "target", timeout_s=10.0
     )
     assert len(err_msg) < 2 * MAX_FAILURE_CHARS
+
+
+def _make_runner_project(project: Path, runner_name: str = "demo_runner") -> Path:
+    """A set-up lib project whose runner uses the corpus-style relative cando2 path."""
+    runner_dir = project / "runner"
+    (runner_dir / "src").mkdir(parents=True)
+    (runner_dir / "Cargo.toml").write_text(
+        f'[package]\nname = "{runner_name}"\nversion = "0.1.0"\nedition = "2024"\n\n'
+        '[lints.rust]\nnon_snake_case = "allow"\n\n'
+        "[dependencies]\n"
+        'cando2 = { path = "../../../../tools/cando2" }\n'
+        'helper = { path = "../helper" }\n'
+        'serde = "1.0"\n',
+        encoding="utf-8",
+    )
+    (runner_dir / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    return runner_dir
+
+
+def _runner_snapshot(runner_dir: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(runner_dir).as_posix(): p.read_bytes()
+        for p in sorted(runner_dir.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_generate_runner_manifest_points_at_project_sources(tmp_path: Path) -> None:
+    import tomllib
+
+    cando2 = tmp_path / "cando2"
+    cando2.mkdir()
+    project = tmp_path / "proj"
+    runner_dir = _make_runner_project(project)
+    (runner_dir / "build.rs").write_text("fn main() {}\n", encoding="utf-8")
+    runner = Cando2Runner(cando2_path=cando2)
+
+    manifest_dir, exe_name = runner._generate_runner_manifest(project, runner_dir)
+
+    assert manifest_dir.parent == cando2.resolve() / "target" / "runners"
+    assert not manifest_dir.is_relative_to(project)
+    doc = tomllib.loads((manifest_dir / "Cargo.toml").read_text(encoding="utf-8"))
+    assert exe_name.startswith("demo_runner_hash_")
+    assert doc["package"]["name"] == exe_name
+    assert doc["package"]["edition"] == "2024"
+    assert doc["package"]["autobins"] is False
+    assert doc["package"]["build"] == str((runner_dir / "build.rs").resolve())
+    assert doc["bin"] == [
+        {"name": exe_name, "path": str((runner_dir / "src" / "main.rs").resolve())}
+    ]
+    assert doc["dependencies"]["cando2"]["path"] == str(cando2.resolve())
+    assert doc["dependencies"]["helper"]["path"] == str((project / "helper").resolve())
+    assert doc["dependencies"]["serde"] == "1.0"
+    assert doc["lints"] == {"rust": {"non_snake_case": "allow"}}
+    assert "workspace" in doc
+
+
+def test_generate_runner_manifest_replaces_an_old_hash_suffix(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    runner_dir = _make_runner_project(project, runner_name="demo_hash_22d0772d")
+    runner = Cando2Runner(cando2_path=tmp_path / "cando2")
+
+    _, exe_name = runner._generate_runner_manifest(project, runner_dir)
+
+    assert exe_name.startswith("demo_hash_")
+    assert exe_name.count("_hash_") == 1
+
+
+def test_generate_runner_manifest_is_unique_per_project_path(tmp_path: Path) -> None:
+    """Worktrees of the same code build distinct executables in the shared target."""
+    runner = Cando2Runner(cando2_path=tmp_path / "cando2")
+    first = tmp_path / "worktree_a"
+    second = tmp_path / "worktree_b"
+    first_runner = _make_runner_project(first)
+    second_runner = _make_runner_project(second)
+
+    dir_a, name_a = runner._generate_runner_manifest(first, first_runner)
+    dir_a_again, name_a_again = runner._generate_runner_manifest(first, first_runner)
+    dir_b, name_b = runner._generate_runner_manifest(second, second_runner)
+
+    assert (dir_a, name_a) == (dir_a_again, name_a_again)
+    assert dir_a != dir_b
+    assert name_a != name_b
+
+
+def test_generate_runner_manifest_is_written_once_and_seeds_the_lock(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "proj"
+    runner_dir = _make_runner_project(project)
+    (runner_dir / "Cargo.lock").write_text("# pinned\n", encoding="utf-8")
+    runner = Cando2Runner(cando2_path=tmp_path / "cando2")
+
+    manifest_dir, _ = runner._generate_runner_manifest(project, runner_dir)
+    manifest = manifest_dir / "Cargo.toml"
+    first_mtime = manifest.stat().st_mtime_ns
+    assert (manifest_dir / "Cargo.lock").read_text(encoding="utf-8") == "# pinned\n"
+    # cargo owns the generated lock from now on; it is not re-seeded.
+    (manifest_dir / "Cargo.lock").write_text("# updated by cargo\n", encoding="utf-8")
+    time.sleep(0.01)
+
+    runner._generate_runner_manifest(project, runner_dir)
+
+    assert manifest.stat().st_mtime_ns == first_mtime
+    lock = (manifest_dir / "Cargo.lock").read_text(encoding="utf-8")
+    assert lock == "# updated by cargo\n"
+
+
+def test_build_custom_runner_builds_the_generated_manifest(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The project's runner/ is only read; the build happens outside the project."""
+    project = tmp_path / "proj"
+    runner_dir = _make_runner_project(project)
+    (runner_dir / "Cargo.lock").write_text("# pinned\n", encoding="utf-8")
+    before = _runner_snapshot(runner_dir)
+    runner = Cando2Runner(cando2_path=tmp_path / "cando2")
+    calls: list[dict[str, Any]] = []
+
+    def mock_run(cmd, *args, **kwargs):
+        calls.append({"cmd": cmd, "cwd": kwargs.get("cwd")})
+        manifest = Path(cmd[cmd.index("--manifest-path") + 1])
+        name = manifest.parent.name
+        release = tmp_path / "cando2" / "target" / "release"
+        release.mkdir(parents=True, exist_ok=True)
+        (release / f"demo_runner_hash_{name}").touch()
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    exe = runner.build_custom_runner(project, runner_dir, timeout_s=10.0)
+
+    assert len(calls) == 1
+    cmd = calls[0]["cmd"]
+    manifest_dir = (tmp_path / "cando2").resolve() / "target" / "runners"
+    assert cmd[:3] == ["cargo", "build", "--release"]
+    assert Path(cmd[cmd.index("--manifest-path") + 1]).parent.parent == manifest_dir
+    assert not Path(calls[0]["cwd"]).is_relative_to(project)
+    assert exe.parent == (tmp_path / "cando2").resolve() / "target" / "release"
+    assert exe.name.startswith("demo_runner_hash_")
+    assert _runner_snapshot(runner_dir) == before

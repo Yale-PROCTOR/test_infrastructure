@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -20,7 +21,6 @@ from test_infrastructure.cando2.models import (
 )
 from test_infrastructure.cando2.preparer import (
     Cando2Layout,
-    Cando2Preparer,
     detect_project_kind,
     get_local_cando2_path,
 )
@@ -33,6 +33,11 @@ from test_infrastructure.core.sanitizer import VectorSanitizer
 from test_infrastructure.core.text import cap_messages, truncate_middle
 
 logger = logging.getLogger(__name__)
+
+
+def runner_hash(project_dir: Path) -> str:
+    """Short id of a project path; keeps runners apart in the shared target."""
+    return hashlib.md5(project_dir.resolve().as_posix().encode()).hexdigest()[:8]
 
 
 def safe_copy_file(src: Path, dest: Path) -> None:
@@ -130,7 +135,7 @@ class Cando2Runner:
         self.vector_timeout_s = vector_timeout_s
         self._binrunner_exe: Path | None = None
 
-    def _get_runner_env(self, runner_dir: Path | None = None) -> dict[str, str]:
+    def _get_runner_env(self) -> dict[str, str]:
         """Constructs an isolated build environment for internal harness tools."""
         env = {
             k: v for k, v in os.environ.items() if not is_cargo_compiler_override(k, v)
@@ -276,19 +281,85 @@ class Cando2Runner:
                 if not dest.exists() or so_file.stat().st_mtime > dest.stat().st_mtime:
                     safe_copy_file(so_file, dest)
 
-    def build_custom_runner(self, runner_dir: Path, timeout_s: float) -> Path:
-        """Builds the custom library runner from `runner_dir`."""
-        runner_env = self._get_runner_env(runner_dir)
+    def _generate_runner_manifest(
+        self, project_dir: Path, runner_dir: Path
+    ) -> tuple[Path, str]:
+        """Writes a testinfra-owned manifest that builds `runner_dir` in place.
+
+        The project's runner is only read: the generated manifest lives under the
+        shared target, points `[[bin]]` at the runner's own `src/main.rs`, makes every
+        path dependency absolute (cando2 at the vendored crate) and gives the package
+        a name unique per project path, so runners of different projects (or of
+        parallel worktrees of one project) never share an executable.
+        Returns the manifest directory and the executable name.
+        """
+        project_hash = runner_hash(project_dir)
+        manifest_dir = self.cando2_path.resolve() / "target" / "runners" / project_hash
+        runner_dir = runner_dir.resolve()
+
+        doc = tomlkit.parse((runner_dir / "Cargo.toml").read_text(encoding="utf-8"))
+        package = doc["package"]
+        assert isinstance(package, dict)
+        base_name = re.sub(r"_hash_[a-f0-9]{8}$", "", str(package["name"]))
+        exe_name = f"{base_name}_hash_{project_hash}"
+        package["name"] = exe_name
+        for key in ("autobins", "autoexamples", "autotests", "autobenches"):
+            package[key] = False
+        if "build" in package:
+            package["build"] = str((runner_dir / str(package["build"])).resolve())
+        elif (runner_dir / "build.rs").exists():
+            package["build"] = str(runner_dir / "build.rs")
+
+        bins = tomlkit.aot()
+        main_rs = tomlkit.table()
+        main_rs["name"] = exe_name
+        main_rs["path"] = str(runner_dir / "src" / "main.rs")
+        bins.append(main_rs)
+        doc["bin"] = bins
+
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            deps = doc.get(section)
+            if not isinstance(deps, dict):
+                continue
+            for name, dep in deps.items():
+                if not isinstance(dep, dict) or "path" not in dep:
+                    continue
+                if name == "cando2":
+                    dep["path"] = str(self.cando2_path.resolve())
+                else:
+                    dep["path"] = str((runner_dir / str(dep["path"])).resolve())
+
+        if "workspace" not in doc:
+            doc["workspace"] = tomlkit.table()
+
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        manifest = manifest_dir / "Cargo.toml"
+        content = tomlkit.dumps(doc)
+        if not manifest.exists() or manifest.read_text(encoding="utf-8") != content:
+            manifest.write_text(content, encoding="utf-8")
+        source_lock = runner_dir / "Cargo.lock"
+        generated_lock = manifest_dir / "Cargo.lock"
+        if source_lock.exists() and not generated_lock.exists():
+            shutil.copy2(source_lock, generated_lock)
+        return manifest_dir, exe_name
+
+    def build_custom_runner(
+        self, project_dir: Path, runner_dir: Path, timeout_s: float
+    ) -> Path:
+        """Builds the custom library runner of `project_dir` without writing to it."""
+        manifest_dir, exe_name = self._generate_runner_manifest(project_dir, runner_dir)
         cmd = [
             "cargo",
             "build",
             "--release",
+            "--manifest-path",
+            str(manifest_dir / "Cargo.toml"),
         ]
-        logger.debug("Building custom runner in %s", runner_dir)
+        logger.debug("Building custom runner %s via %s", runner_dir, manifest_dir)
         proc = run_process_isolated(
             cmd,
-            cwd=runner_dir,
-            env=runner_env,
+            cwd=manifest_dir,
+            env=self._get_runner_env(),
             check=False,
             capture_output=True,
             text=True,
@@ -297,23 +368,10 @@ class Cando2Runner:
         if proc.returncode != 0:
             raise RuntimeError(f"Custom runner build failed:\n{proc.stderr}")
 
-        shared_target = self.cando2_path.resolve() / "target"
-        package_name = self._get_package_name(runner_dir)
-        exe = shared_target / "release" / package_name
+        exe = self.cando2_path.resolve() / "target" / "release" / exe_name
         if not exe.exists():
             raise FileNotFoundError(f"Custom runner executable not found at {exe}")
         return exe
-
-    @staticmethod
-    def _get_package_name(cargo_dir: Path) -> str:
-        toml_path = cargo_dir / "Cargo.toml"
-        if not toml_path.exists():
-            return cargo_dir.name
-        try:
-            doc = tomlkit.parse(toml_path.read_text(encoding="utf-8"))
-            return str(doc.get("package", {}).get("name", cargo_dir.name))
-        except Exception:
-            return cargo_dir.name
 
     def build_binrunner(self, timeout_s: float) -> Path:
         """Builds `cando_binrunner` once and returns its path."""
@@ -448,9 +506,9 @@ class Cando2Runner:
                         if item.is_file():
                             safe_copy_file(item, std_release / item.name)
 
+        runner_dir = layout.find_runner_dir() if kind == "lib" else None
         if kind == "lib":
             requested_lib = None
-            runner_dir = layout.find_runner_dir()
             if runner_dir is not None:
                 runner_main = runner_dir / "src" / "main.rs"
                 if runner_main.exists():
@@ -505,24 +563,15 @@ class Cando2Runner:
                                 candidate_bin = f.resolve()
                                 break
 
-        runner_dir: Path | None = None
         try:
             if kind == "lib":
-                runner_dir = layout.find_runner_dir()
-                if not runner_dir or not runner_dir.exists():
+                if runner_dir is None:
                     return Cando2RunResult(
                         execution_error=(
                             "No runner directory found for library project"
                         ),
                     )
-
-                preparer = Cando2Preparer(
-                    cwd,
-                    self.cando2_path,
-                    runner_toolchain=self.runner_toolchain,
-                )
-                preparer.patch_runner_dependencies(runner_dir)
-                runner_exe = self.build_custom_runner(runner_dir, timeout_s)
+                runner_exe = self.build_custom_runner(cwd, runner_dir, timeout_s)
                 subcommand = "lib"
             else:
                 runner_exe = self.build_binrunner(timeout_s)
