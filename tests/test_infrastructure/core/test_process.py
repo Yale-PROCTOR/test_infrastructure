@@ -81,6 +81,55 @@ def test_run_process_isolated_timeout_kills_process_group() -> None:
         os.kill(child_pid, 0)
 
 
+def _left_behind_child_script() -> str:
+    """Forks a child that outlives its parent; the parent prints its PID and exits.
+
+    The child closes the captured pipes so `communicate()` returns at once, like a
+    procspawn child that writes to temp files.
+    """
+    return (
+        "import os, sys, time\n"
+        "pid = os.fork()\n"
+        "if pid == 0:\n"
+        "    devnull = os.open(os.devnull, os.O_RDWR)\n"
+        "    for fd in (0, 1, 2):\n"
+        "        os.dup2(devnull, fd)\n"
+        "    time.sleep(30)\n"
+        "    os._exit(0)\n"
+        "print(pid, flush=True)\n"
+    )
+
+
+def _assert_gone(pid: int) -> None:
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.05)
+    os.kill(pid, 9)
+    pytest.fail(f"process {pid} outlived run_process_isolated")
+
+
+def test_run_process_isolated_kills_what_is_left_after_a_normal_return() -> None:
+    """A timed-out lib vector's process outlived the runner (issue #10)."""
+    res = run_process_isolated(
+        [sys.executable, "-c", _left_behind_child_script()], text=True
+    )
+
+    assert res.returncode == 0
+    _assert_gone(int(res.stdout.strip()))
+
+
+def test_run_process_isolated_kills_what_is_left_after_a_failed_check() -> None:
+    script = _left_behind_child_script() + "sys.exit(3)\n"
+    with pytest.raises(subprocess.CalledProcessError) as exc_info:
+        run_process_isolated([sys.executable, "-c", script], text=True, check=True)
+
+    _assert_gone(int(exc_info.value.stdout.strip()))
+
+
 def test_get_deterministic_env_defaults() -> None:
     env = get_deterministic_env()
     for key, expected_val in DETERMINISTIC_ENV_VARS.items():

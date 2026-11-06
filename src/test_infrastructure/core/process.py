@@ -47,12 +47,16 @@ def get_deterministic_env(
 
 
 def _kill_process_tree(proc: subprocess.Popen[Any]) -> None:
-    """Kill a process and all its descendant processes in its process group."""
-    if hasattr(os, "killpg") and hasattr(os, "getpgid"):
-        with contextlib.suppress(ProcessLookupError, OSError):
-            pgid = os.getpgid(proc.pid)
-            os.killpg(pgid, signal.SIGKILL)
-            return
+    """Kill a process and everything left in its process group.
+
+    The command is started with `start_new_session=True`, so its group id is its
+    pid. The pid is used directly: once the leader has exited and been reaped,
+    `os.getpgid(proc.pid)` fails, but its descendants are still in the group.
+    """
+    if hasattr(os, "killpg"):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        return
     with contextlib.suppress(ProcessLookupError, OSError):
         proc.kill()
 
@@ -68,11 +72,12 @@ def run_process_isolated(
     check: bool = False,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
-    """Execute a command in a new process group, killing all descendants on timeout.
+    """Execute a command in a new process group and kill the group when it ends.
 
-    Guarantees that on timeout or cancellation, any child worker processes (such
-    as those spawned by forking test runners, build scripts, or language servers)
-    are terminated via SIGKILL on their process group rather than orphaned.
+    Guarantees that on return, timeout or cancellation, any child worker processes
+    (such as those spawned by forking test runners, build scripts, or language
+    servers) are terminated via SIGKILL on their process group rather than
+    orphaned. A process that leaves the group itself (`setsid`) is not reached.
     """
     if subprocess.run is not _ORIGINAL_SUBPROCESS_RUN:
         kwargs_copy = dict(kwargs)
@@ -122,6 +127,10 @@ def run_process_isolated(
         with contextlib.suppress(Exception):
             proc.wait(timeout=5.0)
         raise
+
+    # Whatever the command left running (e.g. a timed-out cando2 lib vector, or a
+    # forking candidate's children) would outlive this call; see issue #10.
+    _kill_process_tree(proc)
 
     retcode = proc.poll()
     if check and retcode:

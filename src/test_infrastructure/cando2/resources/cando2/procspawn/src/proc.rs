@@ -431,6 +431,11 @@ impl<T: Serialize + DeserializeOwned> ProcessHandle<T> {
                         thread::sleep(remaining.min(to_sleep));
                         to_sleep *= 2;
                     } else {
+                        // Diverges from upstream, which leaves the process running: a
+                        // timed-out lib vector then outlived the runner and was only
+                        // stopped by the OOM killer (test_infrastructure issue #10).
+                        // Kill and reap it, as `PooledHandle::join_timeout` does.
+                        self.kill().ok();
                         return Err(SpawnError::new_timeout());
                     }
                 }
@@ -545,9 +550,10 @@ impl<T: Serialize + DeserializeOwned> JoinHandle<T> {
 
     /// Like `join` but with a timeout.
     ///
-    /// Can be called multiple times. If anything other than a timeout error is returned, the
-    /// handle becomes unusuable, and subsequent calls to either `join` or `join_timeout` will
-    /// return an error.
+    /// On a timeout the child process is killed (pooled calls are cancelled), so the
+    /// handle cannot be joined again. If anything other than a timeout error is
+    /// returned, the handle becomes unusable as well, and subsequent calls to either
+    /// `join` or `join_timeout` will return an error.
     pub fn join_timeout(&mut self, timeout: Duration) -> Result<T, SpawnError> {
         match self.inner {
             Ok(ref mut handle_inner) => {
