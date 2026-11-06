@@ -36,8 +36,9 @@ def test_test_gen_config_defaults() -> None:
     assert cfg.strategy == "cando2"
     assert cfg.agent == "opencode"
     assert cfg.attempts == 3
-    assert cfg.timeout_s == 900.0
-    assert cfg.vector_timeout_s == 30.0
+    assert cfg.build_timeout_s == 900.0
+    assert cfg.agent_timeout_s == 900.0
+    assert cfg.vector_timeout_s == 60.0
     assert cfg.runner is None
     assert cfg.cando2_path is None
     assert cfg.complete_vectors is False
@@ -52,7 +53,8 @@ def test_test_gen_config_custom() -> None:
         agent="claude-code",
         model="claude-3-5-sonnet",
         attempts=5,
-        timeout_s=150.0,
+        build_timeout_s=150.0,
+        agent_timeout_s=1200.0,
         vector_timeout_s=45.0,
         runner=Path("/tmp/runner"),
         cando2_path=Path("/tmp/cando2"),
@@ -62,7 +64,8 @@ def test_test_gen_config_custom() -> None:
     assert cfg.agent == "claude-code"
     assert cfg.model == "claude-3-5-sonnet"
     assert cfg.attempts == 5
-    assert cfg.timeout_s == 150.0
+    assert cfg.build_timeout_s == 150.0
+    assert cfg.agent_timeout_s == 1200.0
     assert cfg.vector_timeout_s == 45.0
     assert cfg.runner == Path("/tmp/runner")
     assert cfg.cando2_path == Path("/tmp/cando2")

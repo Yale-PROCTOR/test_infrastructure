@@ -114,7 +114,9 @@ def test_convergence_loop_immediate_pass(tmp_path: Path) -> None:
     eval_pass = EvaluationResult(successes_count=5)
     strategy = MockStrategy([eval_pass])
     agent = FakeAgentBinary()
-    loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=3, timeout_s=300.0))
+    loop = ConvergenceLoop(
+        strategy, agent, TestGenConfig(attempts=3, build_timeout_s=300.0)
+    )
 
     res = loop.run(tmp_path)
 
@@ -134,7 +136,9 @@ def test_convergence_loop_passes_on_attempt_2(tmp_path: Path) -> None:
         (ws / "fixed.txt").write_text("fixed", encoding="utf-8")
 
     agent = FakeAgentBinary(action=fix_action)
-    loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=3, timeout_s=300.0))
+    loop = ConvergenceLoop(
+        strategy, agent, TestGenConfig(attempts=3, build_timeout_s=300.0)
+    )
 
     res = loop.run(tmp_path)
 
@@ -147,13 +151,47 @@ def test_convergence_loop_fails_after_max_attempts(tmp_path: Path) -> None:
     eval_fail = EvaluationResult(failures_count=1)
     strategy = MockStrategy([eval_fail])
     agent = FakeAgentBinary()
-    loop = ConvergenceLoop(strategy, agent, TestGenConfig(attempts=2, timeout_s=300.0))
+    loop = ConvergenceLoop(
+        strategy, agent, TestGenConfig(attempts=2, build_timeout_s=300.0)
+    )
 
     res = loop.run(tmp_path)
 
     assert res.success is False
     assert res.iterations == 2
     assert len(agent.invocations) == 2
+
+
+def test_convergence_loop_gives_each_step_its_own_limit(tmp_path: Path) -> None:
+    """Agent attempts get `agent_timeout_s`; evaluations get `build_timeout_s`."""
+    eval_fail = EvaluationResult(failures_count=1)
+    seen: dict[str, list[float]] = {"agent": [], "evaluate": []}
+
+    class RecordingStrategy(MockStrategy):
+        @override
+        def evaluate(
+            self,
+            project_dir: Path,
+            timeout_s: float,
+            collect_coverage: bool = False,
+        ) -> EvaluationResult:
+            seen["evaluate"].append(timeout_s)
+            return super().evaluate(project_dir, timeout_s, collect_coverage)
+
+    class RecordingAgent(FakeAgentBinary):
+        @override
+        def run(
+            self, workspace_dir: Path, prompt: str, timeout_s: float
+        ) -> AgentExecutionResult:
+            seen["agent"].append(timeout_s)
+            return super().run(workspace_dir, prompt, timeout_s)
+
+    config = TestGenConfig(attempts=1, build_timeout_s=111.0, agent_timeout_s=222.0)
+    ConvergenceLoop(RecordingStrategy([eval_fail]), RecordingAgent(), config).run(
+        tmp_path
+    )
+
+    assert seen == {"agent": [222.0], "evaluate": [111.0, 111.0]}
 
 
 def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
@@ -178,7 +216,7 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
 
@@ -209,7 +247,7 @@ def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
     )
 
     # 1. When artifacts_dir is None, no in-workspace artifact dump is created
@@ -222,7 +260,7 @@ def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
     loop2 = ConvergenceLoop(
         strategy2,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
     )
     res2 = loop2.run(workspace_dir, artifacts_dir=artifacts_dir)
     assert res2.success is True
@@ -325,7 +363,7 @@ def test_convergence_loop_telemetry_and_efficiency_summary(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
 
@@ -359,7 +397,7 @@ def test_convergence_loop_zero_attempts_baseline(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=0, timeout_s=300.0),
+        TestGenConfig(attempts=0, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
 
@@ -395,7 +433,7 @@ def test_summary_json_preserves_success_when_agent_process_fails(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
 
@@ -436,7 +474,7 @@ def test_exhaustion_fails_when_agent_makes_zero_work(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=80.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, min_coverage=80.0),
     )
     res = loop.run(tmp_path)
     assert res.success is False
@@ -453,7 +491,7 @@ def test_exhaustion_fails_when_coverage_is_zero(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=50.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, min_coverage=50.0),
     )
     res = loop.run(tmp_path)
     assert res.success is False
@@ -472,7 +510,7 @@ def test_exhaustion_soft_success_with_subthreshold_coverage(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=80.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, min_coverage=80.0),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -492,7 +530,7 @@ def test_exhaustion_soft_success_without_coverage_configured(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=None),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, min_coverage=None),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -508,7 +546,7 @@ def test_loop_invokes_complete_test_vectors_when_enabled(tmp_path: Path) -> None
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=True),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, complete_vectors=True),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -525,7 +563,7 @@ def test_loop_skips_complete_test_vectors_when_disabled(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=False),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, complete_vectors=False),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -548,7 +586,7 @@ def test_loop_runner_script_auto_complete_lifecycle(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=True),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, complete_vectors=True),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -585,7 +623,7 @@ def test_loop_delivery_sanitizes_vectors_on_success(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -650,7 +688,7 @@ def test_loop_rejects_non_relocatable_convergence(tmp_path: Path, monkeypatch) -
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
     )
 
     # First attempt: relocation verification fails
@@ -696,7 +734,7 @@ def test_finalize_run_calls_strategy_finalize_workspace(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -736,7 +774,7 @@ def test_finalize_run_creates_clean_final_checkpoint(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -801,7 +839,7 @@ def test_convergence_loop_handles_evaluation_crash_and_cleans_workspace(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
         revert_on_failure=True,
     )
     res = loop.run(tmp_path)
@@ -832,7 +870,7 @@ def test_convergence_loop_handles_vector_completion_crash(tmp_path: Path) -> Non
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, complete_vectors=True),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, complete_vectors=True),
         revert_on_failure=True,
     )
     res = loop.run(tmp_path)
@@ -860,7 +898,7 @@ def test_convergence_loop_evaluation_crash_sets_execution_error_without_fake_tes
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
         revert_on_failure=True,
     )
     res = loop.run(tmp_path)
@@ -890,7 +928,7 @@ def test_checkpoint_failure_on_passing_attempt_does_not_abort_loop(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
 
     orig_create = WorkspaceManager.create_checkpoint
@@ -937,7 +975,7 @@ def test_last_resort_recovery_salvages_passing_attempt_on_fatal_crash(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
     )
 
     # When attempt 2 suffers an unhandled fatal error, loop.run() must salvage
@@ -969,7 +1007,7 @@ def test_fatal_crash_without_prior_pass_returns_structured_failure(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
 
     # Must return a structured TestGenRunResult(success=False) rather than raising
@@ -1001,7 +1039,7 @@ def test_convergence_loop_invokes_agent_setup_workspace_upfront(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -1035,7 +1073,7 @@ def test_convergence_loop_pruning_net_gaining_attempt(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0, min_coverage=80.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0, min_coverage=80.0),
     )
     res = loop.run(tmp_path)
 
@@ -1064,7 +1102,7 @@ def test_handle_exhaustion_rollback_to_baseline_when_no_attempt_passed(
     loop = ConvergenceLoop(
         strategy,
         FailingAgent(),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
     assert res.success is False
@@ -1154,7 +1192,7 @@ def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
     loop = ConvergenceLoop(
         strategy,
         CheatingAgent(),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
 
@@ -1196,7 +1234,7 @@ def test_integrity_gate_records_a_structured_warning(tmp_path: Path) -> None:
             )
 
     loop = ConvergenceLoop(
-        strategy, CheatingAgent(), TestGenConfig(attempts=1, timeout_s=300.0)
+        strategy, CheatingAgent(), TestGenConfig(attempts=1, build_timeout_s=300.0)
     )
     final = loop.run(tmp_path).final_evaluation
 
@@ -1216,7 +1254,7 @@ def test_integrity_gate_adds_no_warning_when_nothing_was_reverted(
         [EvaluationResult(failures_count=1), EvaluationResult(successes_count=2)]
     )
     loop = ConvergenceLoop(
-        strategy, FakeAgentBinary(), TestGenConfig(attempts=1, timeout_s=300.0)
+        strategy, FakeAgentBinary(), TestGenConfig(attempts=1, build_timeout_s=300.0)
     )
     assert loop.run(tmp_path).final_evaluation.warnings == []
 
@@ -1261,7 +1299,7 @@ def test_integrity_gate_warning_carried_to_next_attempt_prompt(
     loop = ConvergenceLoop(
         strategy,
         agent,
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
 
@@ -1309,7 +1347,7 @@ def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
     loop = ConvergenceLoop(
         strategy,
         LinkerWrapAgent(),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
 
@@ -1352,7 +1390,7 @@ def test_attempt_patch_diff_is_per_attempt_delta(tmp_path: Path) -> None:
     loop = ConvergenceLoop(
         strategy,
         FakeAgentBinary(action=action),
-        TestGenConfig(attempts=3, timeout_s=300.0),
+        TestGenConfig(attempts=3, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
     loop.run(workspace_dir)
@@ -1389,7 +1427,7 @@ def test_attempt_patch_diff_excludes_integrity_reverted_edits(tmp_path: Path) ->
     loop = ConvergenceLoop(
         strategy,
         FakeAgentBinary(action=action),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
     loop.run(workspace_dir)
@@ -1415,7 +1453,7 @@ def test_final_patch_diff_is_cumulative_over_all_attempts(tmp_path: Path) -> Non
     loop = ConvergenceLoop(
         strategy,
         FakeAgentBinary(action=action),
-        TestGenConfig(attempts=2, timeout_s=300.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
     res = loop.run(workspace_dir)
@@ -1442,7 +1480,7 @@ def test_final_patch_diff_is_empty_when_run_is_rolled_back(tmp_path: Path) -> No
     loop = ConvergenceLoop(
         strategy,
         FakeAgentBinary(action=action),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
     res = loop.run(workspace_dir)
@@ -1479,7 +1517,7 @@ def test_failed_relocation_is_attached_not_merged_initial(
     strategy = MockStrategy([primary])
     _relocation_patch(monkeypatch, [(False, _failed_relocation_clone())])
     loop = ConvergenceLoop(
-        strategy, FakeAgentBinary(), TestGenConfig(attempts=0, timeout_s=300.0)
+        strategy, FakeAgentBinary(), TestGenConfig(attempts=0, build_timeout_s=300.0)
     )
     res = loop.run(tmp_path)
 
@@ -1503,7 +1541,7 @@ def test_failed_relocation_build_error_is_not_turned_into_a_failure(
     loop = ConvergenceLoop(
         MockStrategy([primary]),
         FakeAgentBinary(),
-        TestGenConfig(attempts=0, timeout_s=300.0),
+        TestGenConfig(attempts=0, build_timeout_s=300.0),
     )
     final = loop.run(tmp_path).final_evaluation
     assert final.failures_count == 0
@@ -1523,7 +1561,7 @@ def test_failed_relocation_is_attached_not_merged_in_attempt(
     loop = ConvergenceLoop(
         MockStrategy([initial, att1]),
         FakeAgentBinary(),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
     final = res.final_evaluation
@@ -1547,7 +1585,7 @@ def test_passed_relocation_is_attached_and_keeps_passed(
     loop = ConvergenceLoop(
         MockStrategy([primary]),
         FakeAgentBinary(),
-        TestGenConfig(attempts=0, timeout_s=300.0),
+        TestGenConfig(attempts=0, build_timeout_s=300.0),
     )
     res = loop.run(tmp_path)
     assert res.success is True
@@ -1574,7 +1612,7 @@ def test_attempt_evaluation_artifact_is_rendered_from_the_fields(
     loop = ConvergenceLoop(
         strategy,
         FakeAgentBinary(),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
         artifacts_dir=artifacts_dir,
     )
     loop.run(workspace_dir)
@@ -1592,7 +1630,7 @@ def test_converged_is_true_when_the_initial_state_already_converges(
     res = ConvergenceLoop(
         MockStrategy([EvaluationResult(successes_count=5)]),
         FakeAgentBinary(),
-        TestGenConfig(attempts=3, timeout_s=300.0),
+        TestGenConfig(attempts=3, build_timeout_s=300.0),
     ).run(tmp_path)
     assert res.success is True
     assert res.converged is True
@@ -1607,7 +1645,7 @@ def test_converged_is_true_when_an_attempt_converges(tmp_path: Path) -> None:
     res = ConvergenceLoop(
         MockStrategy([fail, fail, ok]),
         FakeAgentBinary(action=edit),
-        TestGenConfig(attempts=3, timeout_s=300.0),
+        TestGenConfig(attempts=3, build_timeout_s=300.0),
     ).run(tmp_path)
     assert res.success is True
     assert res.converged is True
@@ -1627,7 +1665,7 @@ def test_passing_below_the_coverage_target_is_success_but_not_converged(
     res = ConvergenceLoop(
         MockStrategy([partial]),
         FakeAgentBinary(action=edit),
-        TestGenConfig(attempts=2, timeout_s=300.0, min_coverage=80.0),
+        TestGenConfig(attempts=2, build_timeout_s=300.0, min_coverage=80.0),
         artifacts_dir=art,
     ).run(workspace)
 
@@ -1642,7 +1680,7 @@ def test_failed_run_is_not_converged(tmp_path: Path) -> None:
     res = ConvergenceLoop(
         MockStrategy([EvaluationResult(failures_count=1)]),
         FakeAgentBinary(),
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     ).run(tmp_path)
     assert res.success is False
     assert res.converged is False
@@ -1676,7 +1714,7 @@ def test_finalize_run_calls_agent_teardown_and_preserves_generator_scripts(
     res = ConvergenceLoop(
         MockStrategy([fail, ok]),
         agent,
-        TestGenConfig(attempts=1, timeout_s=300.0),
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
     ).run(tmp_path)
 
     assert res.success is True

@@ -54,7 +54,21 @@ uv run testinfra run --project-dir path/to/project --auto-complete
 # Explicitly specify strategy and runner
 uv run testinfra run cando2 --project-dir path/to/project --runner path/to/runner
 uv run testinfra run rstest --project-dir path/to/project
+
+# Slow vectors: give each up to 30 min
+uv run testinfra run --project-dir path/to/project --vector-timeout 1800
 ```
+
+#### Time limits
+Each limit applies to one thing, and none caps another (`run`, `setup` and `generate` accept them; `--agent-timeout` is for `generate`). There is no limit for the whole command: every step is bounded, so the command is too; a caller with a wall-clock budget enforces it itself.
+
+| Option | Limits | Default |
+| :-- | :-- | :-- |
+| `--build-timeout` | each build step (project build, runner build, `cargo add`, coverage report) | 900 s |
+| `--vector-timeout` | each test vector; a vector run's own limit is derived from it (`n × (vector + 15 s) + 60 s`), so it is never cut short by another option | 60 s |
+| `--agent-timeout` | each coding-agent attempt | 900 s |
+
+A vector over its limit is a `Timeout` failure. If a run is stopped anyway (a runner that hangs past the run's limit), the vectors that finished keep their results and the rest are failures with outcome `NotRun` and the reason (`status: "failed"`, not `harness_error`). The config keys are `build_timeout_s`, `vector_timeout_s` and `agent_timeout_s`; the orchestrator's `framework.timeout_s` does not change them.
 
 #### 2. `generate`
 Runs the autonomous synthesis loop with an external coding agent to iteratively implement and repair tests until convergence.
@@ -156,6 +170,7 @@ The stage configuration (`stage_input.json::config.command`) supports 4 unified 
     "agent": "opencode",
     "model": "<model-name>",
     "attempts": 3,
+    "agent_timeout_s": 1200,
     "collect_coverage": true,
     "min_coverage": 80.0
   }
@@ -180,7 +195,7 @@ Strategies implement the `TestGenStrategy` abstract base class to support divers
   - Scaffolds an isolated `runner/` crate implementing the `cando2::harness!` and `lib_fn!` macros.
   - Dynamically loads and tests candidate functions with process isolation (`procspawn`).
   - **Runner build**: `runner/` is never built in place. testinfra generates a manifest under `<cando2>/target/runners/<path-hash>/Cargo.toml` that points `[[bin]]` at the project's `runner/src/main.rs`, makes path dependencies absolute (`cando2` at the vendored crate) and names the package `<name>_hash_<path-hash>`. All runners share `<cando2>/target`, so cando2's dependencies are compiled once, and each project path (e.g. each parallel worktree) gets its own executable. The build runs outside the project, so the project's `.cargo/config.toml` (meant for the candidate) does not apply to it. `setup` / `generate` still point `runner/Cargo.toml` at the vendored `cando2` crate (absolute path, `[workspace]`, `rust-toolchain.toml`) for the agent, without renaming the package.
-  - **Vector timeouts**: a vector that exceeds `--vector-timeout` is reported as `Timeout` and its process is killed (lib vectors: the vendored procspawn's `join_timeout` kills the child). Every command testinfra runs (runner, cargo, agent) starts in its own process group, and whatever is still running in that group when the command returns is killed, so no vector, forked child or build helper outlives `run`. A process that leaves the group itself (`setsid`) is not reached.
+  - **Vector timeouts**: a vector that exceeds `--vector-timeout` is reported as `Timeout` and its process is killed (lib vectors: the vendored procspawn's `join_timeout` kills the child). Every command testinfra runs (runner, cargo, agent) starts in its own process group, and whatever is still running in that group when the command returns is killed, so no vector, forked child or build helper outlives `run`. A process that leaves the group itself (`setsid`) is not reached. The vendored cando2 runs vectors in name order and rewrites its report after each one, so a run stopped part-way keeps what finished.
 - **Starter Scaffolding**:
   - Automatically synthesizes a compiling initial runner template (`runner/src/main.rs`) and starter vectors using symbolic AST analysis.
 
@@ -232,6 +247,7 @@ same rule, except that serde reads `"has_ub": null` there as absent.
 - **Target Support**: Automatically detects and adapts to executable (`bin`) or library (`lib`) targets.
 - **Harness Layout**: Integration test suites located in `tests/int_tests.rs` driven by JSON vectors in `tests/test_vectors/*.json`.
 - **Outcome Parsing**: Executes suites via `cargo nextest` with JUnit XML parsing.
+- **Vector timeouts**: each test (one per vector) is stopped by nextest at `--vector-timeout`, set through a tool config file under `target/testinfra/`; the project's own `.config/nextest.toml` is not changed.
 
 #### Test Vector JSON Schemas (`rstest`)
 

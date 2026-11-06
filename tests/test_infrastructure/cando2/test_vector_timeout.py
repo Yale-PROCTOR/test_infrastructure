@@ -119,3 +119,42 @@ def test_timed_out_lib_vector_is_killed_by_the_runner(
         ("slow", "Timeout")
     ]
     assert left == [], f"vector processes left running: {left}"
+
+
+def test_a_stopped_run_keeps_the_vectors_that_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run stopped part-way dropped every result (issue #11).
+
+    The run's own limit is shortened so it stops while `slow` runs (its vector
+    limit is long); cando2's per-vector report keeps `fast`, which ran first.
+    """
+    if shutil.which("cargo") is None or not Path("/proc/self/environ").exists():
+        pytest.skip("needs cargo and /proc")
+
+    from test_infrastructure.cando2 import runner as cando2_runner
+
+    monkeypatch.setattr(cando2_runner, "vector_run_timeout", lambda n, v: 8.0)
+    marker = uuid.uuid4().hex
+    project = tmp_path / "sleepy"
+    _sleepy_lib_project(project, marker)
+    assert (
+        main(["setup", "cando2", "--project-dir", str(project), "--target-kind", "lib"])
+        == 0
+    )
+    (project / "runner" / "src" / "main.rs").write_text(_RUNNER_MAIN, encoding="utf-8")
+    capsys.readouterr()
+
+    rc = main(
+        ["run", "--project-dir", str(project), "--vector-timeout", "50", "--json"]
+    )
+    result = json.loads(capsys.readouterr().out)
+
+    assert rc == 1
+    assert result["status"] == "failed", result
+    assert result["execution_error"] == ""
+    assert result["successes_count"] == 1
+    assert [
+        (f["name"], f["outcome"], f["message"]) for f in result["failing_testcases"]
+    ] == [("slow", "NotRun", "not run: the cando2 run timed out after 8s")]
+    assert _processes_with_marker(marker) == []

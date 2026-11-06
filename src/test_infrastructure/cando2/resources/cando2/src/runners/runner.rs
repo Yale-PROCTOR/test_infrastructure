@@ -443,14 +443,7 @@ where
     /// Pretty-prints the output if the log level isn't quiet, otherwise prints properly escaped
     /// JSON that can be injested by a higher level orchestrator
     pub fn output_report(&self, out_file: Option<PathBuf>) -> Result<(), CandoError> {
-        let report: HashMap<_, _> = self
-            .report
-            .iter()
-            .map(|(key, val)| {
-                let new_key = key.clone().unwrap_or_else(|| String::from("null"));
-                (new_key, val)
-            })
-            .collect();
+        let report = named_report(&self.report);
 
         // Print report as JSON (pretty printing if we're not in LogLevel::QUIET)
         log!(LogLevel::QUIET, "{}", serde_json::to_string(&report)?);
@@ -459,10 +452,58 @@ where
         log!(LogLevel::NORMAL, "{}", json_str);
 
         if let Some(f) = out_file {
-            fs::write(f, json_str)?;
+            write_atomically(&f, &json_str)?;
         }
 
         Ok(())
+    }
+}
+
+/// The report keyed by vector name, with the unnamed vector (`None`) as `"null"`
+fn named_report<S, E>(
+    report: &HashMap<Option<String>, TestOutcome<S, E>>,
+) -> HashMap<String, &TestOutcome<S, E>>
+where
+    S: RunnableState<E> + PartialEq + Clone,
+    E: Clone + Serialize + Debug,
+{
+    report
+        .iter()
+        .map(|(key, val)| (key.clone().unwrap_or_else(|| String::from("null")), val))
+        .collect()
+}
+
+/// Writes `contents` to `path` through a temporary file and a rename, so a reader never sees a
+/// half-written file, even if this process is killed while writing.
+fn write_atomically(path: &Path, contents: &str) -> Result<(), CandoError> {
+    let mut tmp_name = path.as_os_str().to_owned();
+    tmp_name.push(".partial");
+    let tmp = PathBuf::from(tmp_name);
+    fs::write(&tmp, contents)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Rewrites the report file with the vectors run so far.
+///
+/// Diverges from upstream, which writes the report only once every vector has run: a caller
+/// that stops a long run (test_infrastructure's run time limit, issue #11) then lost every result.
+/// A failed write only costs that progress, so it is logged and the run goes on.
+fn write_progress_report<S, E>(
+    report: &HashMap<Option<String>, TestOutcome<S, E>>,
+    out_file: Option<&Path>,
+) where
+    S: RunnableState<E> + PartialEq + Clone,
+    E: Clone + Serialize + Debug,
+{
+    let Some(out_file) = out_file else {
+        return;
+    };
+    let written = serde_json::to_string_pretty(&named_report(report))
+        .map_err(CandoError::from)
+        .and_then(|json_str| write_atomically(out_file, &json_str));
+    if let Err(e) = written {
+        log!(LogLevel::NORMAL, "Could not write the progress report: {}", e);
     }
 }
 
@@ -477,6 +518,7 @@ where
 /// `has_state`: if the runner already has some `state` (a library runner can initialize state from
 /// --zero or --fuzzed for example)
 /// `timeout`: maximum allotted time to run an individual test_vector
+/// `progress_report`: file rewritten with the report so far after each vector
 ///
 /// # Returns
 ///
@@ -495,6 +537,7 @@ pub fn run_all_tests<
     timeout: Option<u64>,
     bench_mode: Option<BenchMode>,
     complete_vectors: bool,
+    progress_report: Option<&Path>,
 ) -> Result<RunAllTestResult<S, E>, CatastrophicError> {
     // If the runner already has state (from lib options like --zero, etc...)
     // the there's no need to load any vectors
@@ -517,7 +560,12 @@ pub fn run_all_tests<
     }
 
     // Otherwise we need to load the test vectors
-    let test_vectors = TestVector::load_vectors(test_vector_dir, vector_names)?;
+    // Diverges from upstream, which runs them in `HashMap` order: run them in name order, so a
+    // run stopped part-way keeps a predictable prefix (test_infrastructure issue #11).
+    let mut test_vectors: Vec<_> = TestVector::load_vectors(test_vector_dir, vector_names)?
+        .into_iter()
+        .collect();
+    test_vectors.sort_by(|a, b| a.0.cmp(&b.0));
     let mut report = HashMap::new();
     let mut vector_fail = false;
     let mut bench_fail = false;
@@ -544,6 +592,7 @@ pub fn run_all_tests<
                 bench_fail = true;
             }
         }
+        write_progress_report(&report, progress_report);
     }
 
     Ok(RunAllTestResult {
@@ -592,7 +641,21 @@ pub fn parse_exit_status<S: RunnableState<E> + PartialEq + Clone, E: Clone + Ser
 
 #[cfg(test)]
 mod tests {
-    use super::get_diff;
+    use super::{get_diff, write_atomically};
+
+    #[test]
+    fn write_atomically_replaces_the_file_and_leaves_no_partial_file() {
+        let dir = std::env::temp_dir().join(format!("cando2_atomic_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let report = dir.join("report.json");
+        std::fs::write(&report, "old").unwrap();
+
+        write_atomically(&report, "{\"1.json\": {}}").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&report).unwrap(), "{\"1.json\": {}}");
+        assert!(!dir.join("report.json.partial").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn get_diff_is_plain_text() {

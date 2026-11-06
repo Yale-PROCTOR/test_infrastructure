@@ -811,8 +811,8 @@ def test_runner_run_tests_vector_timeout_decoupling(
     call1 = captured_calls[0]
     timeout_flag_idx = call1["cmd"].index("--timeout") + 1
     assert call1["cmd"][timeout_flag_idx] == "25"
-    # overall_timeout = min(900, 25 * 2 + 60) = 110
-    assert call1["kwargs"]["timeout"] == 110
+    # vector_run_timeout: 2 * (25 + 15) + 60
+    assert call1["kwargs"]["timeout"] == 140
 
     # 2. Test explicit vector_timeout_s override (10.0)
     captured_calls.clear()
@@ -821,8 +821,108 @@ def test_runner_run_tests_vector_timeout_decoupling(
     call2 = captured_calls[0]
     timeout_flag_idx = call2["cmd"].index("--timeout") + 1
     assert call2["cmd"][timeout_flag_idx] == "10"
-    # overall_timeout = min(900, 10 * 2 + 60) = 80
-    assert call2["kwargs"]["timeout"] == 80
+    # vector_run_timeout: 2 * (10 + 15) + 60
+    assert call2["kwargs"]["timeout"] == 110
+
+    # 3. The build limit does not cap the vector run (issue #11)
+    captured_calls.clear()
+    runner.run_tests(tmp_path, timeout_s=900.0, vector_timeout_s=1800.0)
+    assert captured_calls[0]["cmd"][timeout_flag_idx] == "1800"
+    assert captured_calls[0]["kwargs"]["timeout"] == 2 * (1800 + 15) + 60
+
+
+def _lib_project_with_vectors(root: Path, names: list[str]) -> Path:
+    """A lib project with a stub runner; returns its `test_vectors` dir."""
+    (root / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = root / "test_vectors"
+    for name in names:
+        (vectors_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (vectors_dir / name).write_text(
+            '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+        )
+    runner_dir = root / "runner"
+    runner_dir.mkdir()
+    (runner_dir / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    return vectors_dir
+
+
+def _stub_builds(runner: Cando2Runner, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *args, **kwargs: fake_exe)
+
+
+def test_run_tests_keeps_the_vectors_that_finished_when_the_run_is_stopped(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A stopped run dropped every result as "not run" (issue #11).
+
+    cando2 rewrites its report after each vector; the vectors in it are kept,
+    and only the rest are failures, not run, with the reason.
+    """
+    vectors_dir = _lib_project_with_vectors(tmp_path, ["1.json", "2.json", "3.json"])
+    runner = Cando2Runner(vector_timeout_s=50.0)
+    _stub_builds(runner, tmp_path, monkeypatch)
+
+    def stopped_after_one_vector(cmd, *args, **kwargs):
+        report = Path(cmd[cmd.index("--output") + 1])
+        report.write_text(json.dumps({"1.json": {"result": "Pass"}}), encoding="utf-8")
+        raise subprocess.TimeoutExpired(cmd, 165.0)
+
+    monkeypatch.setattr(subprocess, "run", stopped_after_one_vector)
+    reason = "the cando2 run timed out after 165s"
+
+    res = runner.run_tests(tmp_path, timeout_s=900.0)
+
+    assert res.execution_error is None or res.execution_error == ""
+    assert (res.successes, res.failures, res.errors) == (1, 2, 0)
+    assert [
+        (f.name, f.outcome, f.message, f.test_vector_path)
+        for f in res.incorrect_testcases
+    ] == [
+        ("2", "NotRun", f"not run: {reason}", vectors_dir / "2.json"),
+        ("3", "NotRun", f"not run: {reason}", vectors_dir / "3.json"),
+    ]
+    assert not (tmp_path / "target").exists() or not list(
+        (tmp_path / "target").rglob("*report*.json")
+    )
+
+
+def test_run_tests_per_vector_call_that_outlives_its_limit_is_a_timeout(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Vectors run one call each (sub-directories): a call that outlives the
+    vector's limit was an exception from `run_tests`; it is a `Timeout`.
+    """
+    _lib_project_with_vectors(tmp_path, ["a/1.json", "a/2.json", "z.json"])
+    runner = Cando2Runner(vector_timeout_s=5.0)
+    _stub_builds(runner, tmp_path, monkeypatch)
+    timeouts: list[float] = []
+
+    def one_call_per_vector(cmd, *args, **kwargs):
+        vector = cmd[cmd.index("-v") + 1]
+        timeouts.append(kwargs["timeout"])
+        if vector == "a/2.json":
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        report = Path(cmd[cmd.index("--output") + 1])
+        report.write_text(json.dumps({vector: {"result": "Pass"}}), encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", one_call_per_vector)
+
+    res = runner.run_tests(tmp_path, timeout_s=900.0)
+
+    assert timeouts == [5 + 15] * 3
+    assert (res.successes, res.failures) == (2, 1)
+    assert [(f.name, f.outcome, f.message) for f in res.incorrect_testcases] == [
+        ("a/2", "Timeout", "Timeout"),
+    ]
 
 
 def test_run_tests_passes_complete_vectors_flag(tmp_path: Path, monkeypatch) -> None:

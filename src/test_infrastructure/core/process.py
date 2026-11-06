@@ -46,6 +46,26 @@ def get_deterministic_env(
     return env
 
 
+def describe_timeout(exc: subprocess.TimeoutExpired, step: str) -> str:
+    """`<step> timed out after <limit>s`."""
+    return f"{step} timed out after {exc.timeout:g}s"
+
+
+# Margin for a vector's process start and report beyond its own limit, and for
+# the runner's start-up, in `vector_run_timeout`.
+VECTOR_OVERHEAD_S = 15.0
+RUN_OVERHEAD_S = 60.0
+
+
+def vector_run_timeout(n_vectors: int, vector_timeout_s: float) -> float:
+    """Limit for one run of `n_vectors` vectors, each limited to `vector_timeout_s`.
+
+    Every vector already stops at its own limit, so this only catches a runner
+    that hangs; it is derived from the vectors alone and never shorter.
+    """
+    return max(n_vectors, 1) * (vector_timeout_s + VECTOR_OVERHEAD_S) + RUN_OVERHEAD_S
+
+
 def _kill_process_tree(proc: subprocess.Popen[Any]) -> None:
     """Kill a process and everything left in its process group.
 

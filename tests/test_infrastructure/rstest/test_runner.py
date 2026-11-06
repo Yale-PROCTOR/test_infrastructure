@@ -310,3 +310,52 @@ def test_extract_compiler_errors_caps_a_cascade() -> None:
     assert errors[0] == "error[E0425]: v0"
     assert len(errors) < 50
     assert errors[-1].startswith("... and ")
+
+
+def test_runner_stops_each_test_at_the_vector_timeout(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Each rstest test (one per vector) is stopped by nextest at the vector limit.
+
+    The nextest call builds and then runs, so its limit is the build limit plus
+    the limit for the vectors; the project's own nextest config is not touched.
+    """
+    vectors = tmp_path / "tests" / "test_vectors"
+    vectors.mkdir(parents=True)
+    for name in ("1.json", "2.json"):
+        (vectors / name).write_text("{}", encoding="utf-8")
+    calls: list[dict[str, object]] = []
+
+    def mock_run(args, cwd, env, timeout, capture_output, text, check):
+        calls.append({"args": args, "timeout": timeout})
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    TestRunner(vector_timeout_s=7.0).run_tests(tmp_path, timeout_s=60.0)
+
+    args = calls[0]["args"]
+    assert isinstance(args, list)
+    tool_config = args[args.index("--tool-config-file") + 1]
+    limits = tmp_path.resolve() / "target" / "testinfra" / "nextest-limits.toml"
+    assert tool_config == f"testinfra:{limits}"
+    assert 'slow-timeout = { period = "7s", terminate-after = 1 }' in (
+        limits.read_text(encoding="utf-8")
+    )
+    assert calls[0]["timeout"] == 60.0 + 2 * (7.0 + 15.0) + 60.0
+    assert "slow-timeout" not in (tmp_path / ".config" / "nextest.toml").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_runner_reports_which_limit_stopped_the_test_run(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def timed_out(args, cwd, env, timeout, capture_output, text, check):
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    monkeypatch.setattr(subprocess, "run", timed_out)
+
+    res = TestRunner(vector_timeout_s=5.0).run_tests(tmp_path, timeout_s=10.0)
+
+    assert res.execution_error == "Test run timed out after 90s"

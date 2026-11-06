@@ -11,7 +11,7 @@ from typing import override
 
 from pydantic import BaseModel, ConfigDict
 
-from test_infrastructure.core.process import run_process_isolated
+from test_infrastructure.core.process import describe_timeout, run_process_isolated
 from test_infrastructure.core.telemetry import AttemptTelemetry
 
 logger = logging.getLogger(__name__)
@@ -116,11 +116,8 @@ def run_agent_subprocess(
         )
     except subprocess.TimeoutExpired as e:
         duration = time.monotonic() - start_time
-        logger.error(
-            "%s agent execution timed out after %.1f seconds",
-            agent_name,
-            timeout_s,
-        )
+        reason = describe_timeout(e, f"{agent_name} agent execution")
+        logger.error("%s", reason)
         raw_out = e.stdout
         stdout = raw_out.decode() if isinstance(raw_out, bytes) else (raw_out or "")
         return AgentExecutionResult(
@@ -129,7 +126,7 @@ def run_agent_subprocess(
             stdout=stdout,
             stderr="",
             duration_s=duration,
-            error_message=f"Timeout after {timeout_s}s",
+            error_message=reason,
         )
     except Exception as e:
         duration = time.monotonic() - start_time

@@ -9,8 +9,10 @@ import pytest
 
 from test_infrastructure.core.process import (
     DETERMINISTIC_ENV_VARS,
+    describe_timeout,
     get_deterministic_env,
     run_process_isolated,
+    vector_run_timeout,
 )
 
 
@@ -167,3 +169,15 @@ def test_get_deterministic_env_does_not_mutate_os_environ() -> None:
     _ = get_deterministic_env(extra_env={"MUTATION_CHECK": "1"})
     assert "MUTATION_CHECK" not in os.environ
     assert os.environ == orig_env
+
+
+def test_describe_timeout_names_the_step_and_its_limit() -> None:
+    with pytest.raises(subprocess.TimeoutExpired) as exc:
+        run_process_isolated(["sleep", "5"], timeout_s=0.2)
+    assert describe_timeout(exc.value, "Build") == "Build timed out after 0.2s"
+
+
+def test_vector_run_timeout_is_derived_from_the_vectors_alone() -> None:
+    assert vector_run_timeout(1, 1800.0) == 1800 + 15 + 60
+    assert vector_run_timeout(50, 30.0) == 50 * (30 + 15) + 60
+    assert vector_run_timeout(0, 30.0) == vector_run_timeout(1, 30.0)

@@ -5,6 +5,9 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
+# Default limit for each test vector (`--vector-timeout`), in seconds.
+DEFAULT_VECTOR_TIMEOUT_S = 60.0
+
 EvaluationStatus = Literal["ok", "failed", "build_failed", "harness_error", "no_tests"]
 
 
@@ -123,14 +126,19 @@ class TestGenConfig(BaseModel):
     agent: str = "opencode"
     model: str | None = None
     attempts: int = Field(default=3, ge=0)
-    timeout_s: float = Field(default=900.0, gt=0.0)
+    # Time limits, each for one thing (there is no limit for the whole command).
+    # Each build step: cargo builds, `cargo add`, coverage reports.
+    build_timeout_s: float = Field(default=900.0, gt=0.0)
+    # Each coding-agent attempt (`generate`).
+    agent_timeout_s: float = Field(default=900.0, gt=0.0)
     bin_override: Path | None = None
     lib_override: Path | None = None
     vectors: Path | None = None
     collect_coverage: bool = False
     min_coverage: float | None = Field(default=None, ge=0.0, le=100.0)
     complete_vectors: bool = False
-    vector_timeout_s: float = Field(default=30.0, gt=0.0)
+    # Each test vector; a vector run's own limit is derived from it.
+    vector_timeout_s: float = Field(default=DEFAULT_VECTOR_TIMEOUT_S, gt=0.0)
     runner: Path | None = None
     cando2_path: Path | None = None
 
@@ -138,10 +146,11 @@ class TestGenConfig(BaseModel):
     @classmethod
     def _normalize_aliases(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            # Accept vector_timeout as alias for vector_timeout_s
-            if "vector_timeout" in data and "vector_timeout_s" not in data:
-                data = dict(data)
-                data["vector_timeout_s"] = data.pop("vector_timeout")
+            # Accept `<name>` as alias for `<name>_s` for the time limits
+            for name in ("build_timeout", "agent_timeout", "vector_timeout"):
+                if name in data and f"{name}_s" not in data:
+                    data = dict(data)
+                    data[f"{name}_s"] = data.pop(name)
             # Accept auto_complete as alias for complete_vectors
             if "auto_complete" in data and "complete_vectors" not in data:
                 data = dict(data)

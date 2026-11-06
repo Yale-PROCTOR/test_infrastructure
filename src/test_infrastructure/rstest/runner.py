@@ -11,7 +11,13 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from test_infrastructure.core.coverage import parse_llvm_cov_json
-from test_infrastructure.core.process import get_deterministic_env
+from test_infrastructure.core.models import DEFAULT_VECTOR_TIMEOUT_S
+from test_infrastructure.core.process import (
+    describe_timeout,
+    get_deterministic_env,
+    run_process_isolated,
+    vector_run_timeout,
+)
 from test_infrastructure.core.text import cap_messages, truncate_middle
 from test_infrastructure.rstest.models import (
     CoverageSummary,
@@ -126,9 +132,27 @@ class TestRunner:
         self,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
+        vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
     ):
         self.bin_override = bin_override
         self.lib_override = lib_override
+        self.vector_timeout_s = vector_timeout_s
+
+    def _write_nextest_limits(self, cwd: Path) -> Path:
+        """Writes nextest's per-test limit (`--vector-timeout`) under `target/`.
+
+        Passed as a tool config file, so the project's own `.config/nextest.toml`
+        still takes precedence and is never rewritten by `run`.
+        """
+        path = cwd / "target" / "testinfra" / "nextest-limits.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        period = max(1, round(self.vector_timeout_s))
+        path.write_text(
+            "[profile.default]\n"
+            f'slow-timeout = {{ period = "{period}s", terminate-after = 1 }}\n',
+            encoding="utf-8",
+        )
+        return path
 
     def _build_env(
         self,
@@ -218,11 +242,11 @@ class TestRunner:
                     "--",
                     "--test-threads=1",
                 ]
-                subprocess.run(
+                run_process_isolated(
                     run_args,
                     cwd=cwd,
                     env=env,
-                    timeout=timeout_s,
+                    timeout_s=timeout_s,
                     capture_output=True,
                     text=True,
                     check=False,
@@ -244,11 +268,11 @@ class TestRunner:
                     "--json",
                     "--summary-only",
                 ]
-                proc = subprocess.run(
+                proc = run_process_isolated(
                     rep_args,
                     cwd=cwd,
                     env=env,
-                    timeout=timeout_s,
+                    timeout_s=timeout_s,
                     capture_output=True,
                     text=True,
                     check=False,
@@ -276,11 +300,11 @@ class TestRunner:
                     "--no-fail-fast",
                 ]
             )
-            proc = subprocess.run(
+            proc = run_process_isolated(
                 args,
                 cwd=cwd,
                 env=env,
-                timeout=timeout_s,
+                timeout_s=timeout_s,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -312,7 +336,6 @@ class TestRunner:
         collect_coverage: bool = False,
     ) -> TestRunResult:
         cwd = project_dir.resolve()
-        timeout = timeout_s
 
         if shutil.which("cargo-nextest") is None:
             return TestRunResult(
@@ -330,6 +353,11 @@ class TestRunner:
         if xml_path.exists():
             xml_path.unlink()
 
+        # One nextest call builds and then runs every test (one per vector), each
+        # stopped at the vector limit; `timeout_s` is the build's share.
+        n_vectors = len(list(test_vectors_dir.glob("*.json")))
+        timeout = timeout_s + vector_run_timeout(n_vectors, self.vector_timeout_s)
+        limits = self._write_nextest_limits(cwd)
         args = [
             "cargo",
             "nextest",
@@ -337,6 +365,8 @@ class TestRunner:
             "--no-fail-fast",
             "--cargo-message-format",
             "json",
+            "--tool-config-file",
+            f"testinfra:{limits}",
         ]
 
         env = self._build_env(
@@ -346,11 +376,11 @@ class TestRunner:
         )
 
         try:
-            proc = subprocess.run(
+            proc = run_process_isolated(
                 args,
                 cwd=cwd,
                 env=env,
-                timeout=timeout,
+                timeout_s=timeout,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -392,8 +422,8 @@ class TestRunner:
                 coverage=coverage,
             )
 
-        except subprocess.TimeoutExpired:
-            return TestRunResult(execution_error=f"Test run timed out after {timeout}s")
+        except subprocess.TimeoutExpired as e:
+            return TestRunResult(execution_error=describe_timeout(e, "Test run"))
         except FileNotFoundError:
             return TestRunResult(
                 execution_error="cargo or cargo-nextest executable not found"

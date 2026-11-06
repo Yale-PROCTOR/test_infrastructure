@@ -25,9 +25,13 @@ from test_infrastructure.cando2.preparer import (
     get_local_cando2_path,
 )
 from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
+from test_infrastructure.core.models import DEFAULT_VECTOR_TIMEOUT_S
 from test_infrastructure.core.process import (
+    VECTOR_OVERHEAD_S,
+    describe_timeout,
     get_deterministic_env,
     run_process_isolated,
+    vector_run_timeout,
 )
 from test_infrastructure.core.sanitizer import VectorSanitizer
 from test_infrastructure.core.text import cap_messages, truncate_middle
@@ -124,7 +128,7 @@ class Cando2Runner:
         runner_toolchain: str = DEFAULT_RUNNER_TOOLCHAIN,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
-        vector_timeout_s: float = 30.0,
+        vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
     ) -> None:
         self.cando2_path = (
             cando2_path.resolve() if cando2_path else get_local_cando2_path()
@@ -265,8 +269,8 @@ class Cando2Runner:
 
             self._copy_so_deps(target_dir)
             return True, [], ""
-        except subprocess.TimeoutExpired:
-            return False, [], f"Project compilation timed out after {timeout_s}s"
+        except subprocess.TimeoutExpired as e:
+            return False, [], describe_timeout(e, "Project compilation")
         except Exception as e:
             return False, [], str(e)
 
@@ -588,11 +592,10 @@ class Cando2Runner:
         actual_vector_timeout = (
             vector_timeout_s if vector_timeout_s is not None else self.vector_timeout_s
         )
-        per_vector_timeout = int(actual_vector_timeout)
-        overall_timeout = min(
-            int(timeout_s),
-            per_vector_timeout * max(len(test_vectors), 1) + 60,
-        )
+        per_vector_timeout = max(1, int(actual_vector_timeout))
+        # Each vector stops at its own limit; `timeout_s` (the build limit) does not
+        # cap the run (issue #11).
+        overall_timeout = vector_run_timeout(len(test_vectors), per_vector_timeout)
 
         run_env = get_deterministic_env(extra_env=cov_env)
 
@@ -604,6 +607,9 @@ class Cando2Runner:
 
         try:
             report: dict[str, Any] = {}
+            # Vectors that did not run because the run was stopped, and why.
+            not_run: list[Path] = []
+            stop_reason = ""
             if has_hierarchical_or_setup:
                 for v in test_vectors:
                     rel_v = v.relative_to(test_vectors_dir)
@@ -703,15 +709,20 @@ class Cando2Runner:
                         v_cmd.extend(["-n", candidate_bin.name])
 
                     try:
-                        run_process_isolated(
-                            v_cmd,
-                            cwd=working_dir,
-                            env=run_env,
-                            check=False,
-                            capture_output=True,
-                            text=True,
-                            timeout_s=per_vector_timeout + 15,
-                        )
+                        try:
+                            run_process_isolated(
+                                v_cmd,
+                                cwd=working_dir,
+                                env=run_env,
+                                check=False,
+                                capture_output=True,
+                                text=True,
+                                timeout_s=per_vector_timeout + VECTOR_OVERHEAD_S,
+                            )
+                        except subprocess.TimeoutExpired:
+                            # The runner outlived the vector's own limit.
+                            report[str(rel_v)] = {"result": "Timeout"}
+                            continue
                         if report_path.exists():
                             try:
                                 report_text = report_path.read_text(
@@ -781,34 +792,40 @@ class Cando2Runner:
                         text=True,
                         timeout_s=overall_timeout,
                     )
-                except subprocess.TimeoutExpired:
-                    return self._create_all_error(
-                        test_vectors, "Timeout running cando2"
-                    )
-
-                if not report_path.exists():
-                    msg = (
-                        f"cando2 {subcommand} runner failed before producing a report "
-                        f"(exit code {proc.returncode}).\n"
-                        f"stdout:\n{truncate_middle(proc.stdout)}\n"
-                        f"stderr:\n{truncate_middle(proc.stderr)}"
-                    )
-                    return self._create_all_error(test_vectors, msg)
-
-                try:
-                    report_text = report_path.read_text(encoding="utf-8").strip()
-                    if not report_text:
-                        return self._create_all_error(
-                            test_vectors, "cando2 produced an empty report file"
+                except subprocess.TimeoutExpired as e:
+                    # cando2 rewrites its report after each vector, so the vectors
+                    # that finished are kept; only the rest are reported as not run.
+                    report = self._read_partial_report(report_path)
+                    not_run = [
+                        v
+                        for v in test_vectors
+                        if str(v.relative_to(test_vectors_dir)) not in report
+                    ]
+                    stop_reason = describe_timeout(e, "the cando2 run")
+                else:
+                    if not report_path.exists():
+                        msg = (
+                            f"cando2 {subcommand} runner failed before producing a "
+                            f"report (exit code {proc.returncode}).\n"
+                            f"stdout:\n{truncate_middle(proc.stdout)}\n"
+                            f"stderr:\n{truncate_middle(proc.stderr)}"
                         )
-                    report = json.loads(report_text)
-                except Exception as e:
-                    return self._create_all_error(
-                        test_vectors, f"Could not parse cando2 report: {e}"
-                    )
-                finally:
-                    if report_path.exists():
-                        report_path.unlink()
+                        return self._create_all_error(test_vectors, msg)
+
+                    try:
+                        report_text = report_path.read_text(encoding="utf-8").strip()
+                        if not report_text:
+                            return self._create_all_error(
+                                test_vectors, "cando2 produced an empty report file"
+                            )
+                        report = json.loads(report_text)
+                    except Exception as e:
+                        return self._create_all_error(
+                            test_vectors, f"Could not parse cando2 report: {e}"
+                        )
+                    finally:
+                        if report_path.exists():
+                            report_path.unlink()
 
             stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
             incorrect_testcases: list[Cando2TestCaseFailure] = []
@@ -838,6 +855,17 @@ class Cando2Runner:
                             test_vector_path=vec_path,
                         )
                     )
+
+            for v in not_run:
+                stats["failure"] += 1
+                incorrect_testcases.append(
+                    Cando2TestCaseFailure(
+                        name=str(v.relative_to(test_vectors_dir))[: -len(".json")],
+                        outcome="NotRun",
+                        message=f"not run: {stop_reason}",
+                        test_vector_path=v,
+                    )
+                )
 
             coverage: CoverageSummary | None = None
             if (
@@ -908,6 +936,18 @@ class Cando2Runner:
                 f"stderr:\n{truncate_middle(str(out.get('stderr', '')))}"
             )
         return "error", f"Unrecognized outcome from cando2: {outcome!r}"
+
+    @staticmethod
+    def _read_partial_report(report_path: Path) -> dict[str, Any]:
+        """The vectors cando2 finished before it was stopped; removes the file."""
+        try:
+            text = report_path.read_text(encoding="utf-8").strip()
+            report = json.loads(text) if text else {}
+            return report if isinstance(report, dict) else {}
+        except (OSError, ValueError):
+            return {}
+        finally:
+            report_path.unlink(missing_ok=True)
 
     @staticmethod
     def _create_all_error(test_vectors: list[Path], message: str) -> Cando2RunResult:

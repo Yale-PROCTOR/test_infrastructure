@@ -16,6 +16,7 @@ from test_infrastructure.core.manifest import (
     resolve_declared_target_kind,
 )
 from test_infrastructure.core.models import (
+    DEFAULT_VECTOR_TIMEOUT_S,
     EvaluationResult,
     StrategyName,
     TestGenConfig,
@@ -111,10 +112,19 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     base_parser.add_argument(
-        "--timeout",
+        "--build-timeout",
         type=float,
-        default=TestGenConfig.model_fields["timeout_s"].default,
-        help="Timeout in seconds for operations",
+        default=TestGenConfig.model_fields["build_timeout_s"].default,
+        help="Time limit in seconds for each build step (cargo builds, coverage)",
+    )
+    base_parser.add_argument(
+        "--vector-timeout",
+        type=float,
+        default=TestGenConfig.model_fields["vector_timeout_s"].default,
+        help=(
+            "Time limit in seconds for each test vector; a vector run's limit is "
+            "derived from it"
+        ),
     )
     base_parser.add_argument(
         "--coverage",
@@ -268,6 +278,12 @@ def build_parser() -> argparse.ArgumentParser:
             help="Maximum loop iteration attempts",
         )
         p.add_argument(
+            "--agent-timeout",
+            type=float,
+            default=TestGenConfig.model_fields["agent_timeout_s"].default,
+            help="Time limit in seconds for each agent attempt",
+        )
+        p.add_argument(
             "--skeleton-format",
             choices=["json", "markdown", "all"],
             default="json",
@@ -416,7 +432,8 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
             agent=getattr(args, "agent", "opencode"),
             model=getattr(args, "model", None),
             attempts=getattr(args, "attempts", 3),
-            timeout_s=getattr(args, "timeout", 900.0),
+            build_timeout_s=getattr(args, "build_timeout", 900.0),
+            agent_timeout_s=getattr(args, "agent_timeout", 900.0),
             collect_coverage=getattr(args, "coverage", False),
             min_coverage=getattr(args, "min_coverage", None),
             complete_vectors=bool(getattr(args, "auto_complete", False)),
@@ -425,7 +442,7 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
             vectors=vectors_path,
             runner=runner_path,
             cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
-            vector_timeout_s=getattr(args, "vector_timeout", 30.0),
+            vector_timeout_s=getattr(args, "vector_timeout", DEFAULT_VECTOR_TIMEOUT_S),
         )
     except Exception as e:
         raise CliUsageError(f"Configuration error: {e}") from e

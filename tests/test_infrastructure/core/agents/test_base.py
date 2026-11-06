@@ -31,7 +31,7 @@ def test_agent_command_timeout(tmp_path: Path) -> None:
     cmd = [sys.executable, "-c", "import time; time.sleep(2)"]
     res = run_agent_subprocess(cmd, tmp_path, "TestAgent", timeout_s=0.2)
     assert res.success is False
-    assert "Timeout" in res.error_message
+    assert res.error_message == "TestAgent agent execution timed out after 0.2s"
 
 
 def test_base_agent_run_lifecycle(tmp_path: Path) -> None:

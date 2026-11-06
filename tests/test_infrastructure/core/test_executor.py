@@ -46,7 +46,7 @@ def test_execute_setup(tmp_path: Path, monkeypatch) -> None:
     mock_strat.setup_workspace.assert_called_once_with(
         tmp_path,
         initial_assets=None,
-        timeout_s=cfg.timeout_s,
+        timeout_s=cfg.build_timeout_s,
         overwrite=True,
     )
     assert tmp_path in written_scripts
@@ -64,15 +64,15 @@ def test_execute_run_success(tmp_path: Path) -> None:
     mock_strat.setup_workspace.assert_called_once_with(
         tmp_path,
         initial_assets=None,
-        timeout_s=cfg.timeout_s,
+        timeout_s=cfg.build_timeout_s,
         overwrite=False,
         seed_agent_assets=False,
     )
     mock_strat.complete_test_vectors.assert_called_once_with(
-        tmp_path, timeout_s=cfg.timeout_s
+        tmp_path, timeout_s=cfg.build_timeout_s
     )
     mock_strat.evaluate.assert_called_once_with(
-        tmp_path, timeout_s=cfg.timeout_s, collect_coverage=False
+        tmp_path, timeout_s=cfg.build_timeout_s, collect_coverage=False
     )
     mock_strat.is_converged.assert_called_once_with(eval_res, min_coverage=None)
 
@@ -96,7 +96,7 @@ def test_execute_run_not_converged(tmp_path: Path) -> None:
     assert eval_res.passed is False
     mock_strat.complete_test_vectors.assert_not_called()
     mock_strat.evaluate.assert_called_once_with(
-        tmp_path, timeout_s=cfg.timeout_s, collect_coverage=True
+        tmp_path, timeout_s=cfg.build_timeout_s, collect_coverage=True
     )
 
 

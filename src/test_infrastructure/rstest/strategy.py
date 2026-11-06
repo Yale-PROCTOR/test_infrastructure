@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Literal, override
 
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
-from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.models import DEFAULT_VECTOR_TIMEOUT_S, EvaluationResult
 from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.rstest.preparer import ProjectPreparer
 from test_infrastructure.rstest.prompts import build_rstest_prompt
@@ -21,10 +21,12 @@ class RstestStrategy(TestGenStrategy):
         self,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
+        vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
     ) -> None:
         self._runner = TestRunner(
             bin_override=bin_override,
             lib_override=lib_override,
+            vector_timeout_s=vector_timeout_s,
         )
 
     @property

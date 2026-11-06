@@ -108,7 +108,7 @@ def test_cando2_greenfield_library_convergence(
         strategy="cando2",
         agent="fake",
         attempts=2,
-        timeout_s=60.0,
+        build_timeout_s=60.0,
     )
 
     loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
@@ -162,7 +162,7 @@ def test_cando2_greenfield_binary_convergence(
         strategy="cando2",
         agent="fake",
         attempts=2,
-        timeout_s=60.0,
+        build_timeout_s=60.0,
     )
 
     loop = ConvergenceLoop(strategy=strategy, agent=agent, config=config)
@@ -344,7 +344,7 @@ def test_cando2_loop_convergence_with_draft_vectors(
         strategy=strategy,
         agent=agent,
         config=TestGenConfig(
-            strategy="cando2", attempts=1, timeout_s=30.0, complete_vectors=True
+            strategy="cando2", attempts=1, build_timeout_s=30.0, complete_vectors=True
         ),
     )
 

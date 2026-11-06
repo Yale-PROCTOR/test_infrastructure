@@ -919,6 +919,40 @@ def test_main_cli_vector_timeout(tmp_path: Path, monkeypatch) -> None:
     assert captured_kwargs.get("vector_timeout_s") == 12.5
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["run", "cando2"],
+        ["run", "rstest"],
+        ["setup", "cando2", "--target-kind", "lib"],
+        ["generate", "cando2", "--target-kind", "lib", "--in-place", "--agent", "fake"],
+        ["generate", "rstest", "--target-kind", "lib", "--in-place", "--agent", "fake"],
+    ],
+)
+def test_cli_time_limits_each_mean_one_thing(tmp_path: Path, argv: list[str]) -> None:
+    """Each step has its own limit, and no option caps another (#11)."""
+    from test_infrastructure.main import build_cli_config
+
+    project = str(tmp_path)
+    defaults = build_cli_config(
+        build_parser().parse_args([*argv, "--project-dir", project])
+    )[1]
+    assert not hasattr(defaults, "timeout_s")
+    assert defaults.build_timeout_s == 900.0
+    assert defaults.agent_timeout_s == 900.0
+    assert defaults.vector_timeout_s == 60.0
+
+    limits = ["--build-timeout", "120", "--vector-timeout", "1800"]
+    if argv[0] == "generate":
+        limits += ["--agent-timeout", "600"]
+    config = build_cli_config(
+        build_parser().parse_args([*argv, "--project-dir", project, *limits])
+    )[1]
+    assert config.build_timeout_s == 120.0
+    assert config.vector_timeout_s == 1800.0
+    assert config.agent_timeout_s == (600.0 if argv[0] == "generate" else 900.0)
+
+
 def test_main_auto_complete_cli_flag() -> None:
     from test_infrastructure.main import build_parser
 

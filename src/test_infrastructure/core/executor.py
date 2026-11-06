@@ -28,7 +28,7 @@ def execute_setup(
     strat = strategy or build_strategy(config)
     setup_kwargs: dict[str, Any] = {
         "initial_assets": config.vectors,
-        "timeout_s": config.timeout_s,
+        "timeout_s": config.build_timeout_s,
         "overwrite": overwrite,
     }
     if config.target_kind is not None:
@@ -55,7 +55,7 @@ def execute_run(
 
     run_setup_kwargs: dict[str, Any] = {
         "initial_assets": config.vectors,
-        "timeout_s": config.timeout_s,
+        "timeout_s": config.build_timeout_s,
         "overwrite": False,
         "seed_agent_assets": False,
     }
@@ -68,7 +68,9 @@ def execute_run(
             "Completing test vectors in %s before running tests",
             workspace_dir,
         )
-        ok, msg = strat.complete_test_vectors(workspace_dir, timeout_s=config.timeout_s)
+        ok, msg = strat.complete_test_vectors(
+            workspace_dir, timeout_s=config.build_timeout_s
+        )
         if not ok:
             logger.warning("Vector completion encountered issues: %s", msg)
 
@@ -80,7 +82,7 @@ def execute_run(
     collect_cov = config.collect_coverage or config.min_coverage is not None
     eval_res = strat.evaluate(
         workspace_dir,
-        timeout_s=config.timeout_s,
+        timeout_s=config.build_timeout_s,
         collect_coverage=collect_cov,
     )
     converged = strat.is_converged(eval_res, min_coverage=config.min_coverage)

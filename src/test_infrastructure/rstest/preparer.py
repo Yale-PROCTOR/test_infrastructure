@@ -5,13 +5,13 @@ import json
 import logging
 import shlex
 import shutil
-import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 import tomlkit
 
+from test_infrastructure.core.process import run_process_isolated
 from test_infrastructure.core.workspace import WorkspaceManager
 from test_infrastructure.rstest.models import ProjectKind
 
@@ -245,9 +245,9 @@ def add_dev_dependencies(
 
         args = ["cargo", "add", "--dev", *shlex.split(line)]
         logger.debug("Running: %s in %s", " ".join(args), project_dir)
-        subprocess.run(
+        run_process_isolated(
             args,
-            timeout=timeout_s,
+            timeout_s=timeout_s,
             check=True,
             capture_output=True,
             text=True,

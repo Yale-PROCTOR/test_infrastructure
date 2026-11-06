@@ -157,7 +157,7 @@ class ConvergenceLoop:
 
         setup_kwargs: dict[str, Any] = {
             "initial_assets": initial_assets,
-            "timeout_s": self.config.timeout_s,
+            "timeout_s": self.config.build_timeout_s,
         }
         if self.config.target_kind is not None:
             setup_kwargs["target_kind"] = self.config.target_kind
@@ -178,7 +178,7 @@ class ConvergenceLoop:
         try:
             eval_result = self.strategy.evaluate(
                 workspace_dir,
-                timeout_s=self.config.timeout_s,
+                timeout_s=self.config.build_timeout_s,
                 collect_coverage=collect_cov,
             )
         except Exception as e:
@@ -193,7 +193,7 @@ class ConvergenceLoop:
             reloc_ok, reloc_eval = RelocationVerifier.verify_relocation(
                 workspace_dir,
                 self.strategy,
-                timeout_s=self.config.timeout_s,
+                timeout_s=self.config.build_timeout_s,
             )
             relocation_run = VerificationRun(kind="relocation", result=reloc_eval)
             eval_result = eval_result.model_copy(
@@ -326,7 +326,7 @@ class ConvergenceLoop:
         agent_result = self.agent.run(
             workspace_dir=workspace_dir,
             prompt=prompt,
-            timeout_s=self.config.timeout_s,
+            timeout_s=self.config.agent_timeout_s,
         )
 
         rendered_log, attempt_metrics = self.agent.parse_trajectory(agent_result.stdout)
@@ -381,7 +381,7 @@ class ConvergenceLoop:
             logger.info("Attempting automatic test vector output completion...")
             try:
                 comp_ok, comp_msg = self.strategy.complete_test_vectors(
-                    workspace_dir, timeout_s=self.config.timeout_s
+                    workspace_dir, timeout_s=self.config.build_timeout_s
                 )
                 if not comp_ok:
                     logger.warning("Vector completion encountered issues: %s", comp_msg)
@@ -395,7 +395,7 @@ class ConvergenceLoop:
         try:
             new_eval = self.strategy.evaluate(
                 workspace_dir,
-                timeout_s=self.config.timeout_s,
+                timeout_s=self.config.build_timeout_s,
                 collect_coverage=collect_cov,
             )
         except Exception as e:
@@ -435,7 +435,7 @@ class ConvergenceLoop:
                 try:
                     pruned_eval = self.strategy.evaluate(
                         workspace_dir,
-                        timeout_s=self.config.timeout_s,
+                        timeout_s=self.config.build_timeout_s,
                         collect_coverage=collect_cov,
                     )
                     if pruned_eval.passed and pruned_eval.tests_count > 0:
@@ -487,7 +487,7 @@ class ConvergenceLoop:
             reloc_ok, reloc_eval = RelocationVerifier.verify_relocation(
                 workspace_dir,
                 self.strategy,
-                timeout_s=self.config.timeout_s,
+                timeout_s=self.config.build_timeout_s,
             )
             relocation_run = VerificationRun(kind="relocation", result=reloc_eval)
             new_eval = new_eval.model_copy(

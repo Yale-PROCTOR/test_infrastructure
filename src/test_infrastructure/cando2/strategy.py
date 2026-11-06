@@ -17,7 +17,7 @@ from test_infrastructure.cando2.prompts import build_cando2_prompt
 from test_infrastructure.cando2.runner import Cando2Runner
 from test_infrastructure.cando2.vendored import VendoredCrateGuard
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
-from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.models import DEFAULT_VECTOR_TIMEOUT_S, EvaluationResult
 from test_infrastructure.core.protocols import TestGenStrategy
 
 logger = logging.getLogger(__name__)
@@ -93,7 +93,7 @@ class Cando2Strategy(TestGenStrategy):
         cando2_path: Path | None = None,
         runner: Path | None = None,
         runner_toolchain: str = DEFAULT_RUNNER_TOOLCHAIN,
-        vector_timeout_s: float = 30.0,
+        vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
     ) -> None:
         self._runner = Cando2Runner(
             cando2_path=cando2_path,
@@ -156,12 +156,6 @@ class Cando2Strategy(TestGenStrategy):
             type=Path,
             default=None,
             help="Path to pre-compiled or instrumented library override (.so)",
-        )
-        parser.add_argument(
-            "--vector-timeout",
-            type=float,
-            default=30.0,
-            help="Timeout in seconds for individual test vectors",
         )
 
     @override

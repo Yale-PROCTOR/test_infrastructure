@@ -45,6 +45,7 @@ pub fn conduct_bin(raw_args: &[&str]) -> Result<RunAllTestResult<(), ()>, CandoE
                 opts.timeout,
                 opts.bench,
                 opts.complete_vectors,
+                opts.output.as_deref(),
             )?;
             res.output_report(opts.output)?;
             Ok(res)
