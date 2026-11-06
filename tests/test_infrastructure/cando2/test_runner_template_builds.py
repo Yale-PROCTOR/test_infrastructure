@@ -61,3 +61,26 @@ def test_lib_runner_template_compiles_against_the_vendored_crate(
 
     assert "E0382" not in proc.stderr, proc.stderr[-1500:]
     assert proc.returncode == 0, proc.stderr[-1500:]
+
+
+def test_vendored_crate_skips_every_vector_that_carries_has_ub(tmp_path: Path) -> None:
+    """`has_ub` holds the reason for the UB; present means skipped, as in the corpus.
+
+    A value-based reading once ran the corpus's descriptive `"has_ub": "Overflow"`
+    vectors (issue #09).
+    """
+    if shutil.which("cargo") is None:
+        pytest.skip("cargo is not installed")
+
+    proc = subprocess.run(
+        ["cargo", "test", "--offline", "--quiet", "--lib", "has_ub"],
+        cwd=LOCAL_CANDO2_PATH,
+        env={**os.environ, "CARGO_TARGET_DIR": str(tmp_path / "target")},
+        capture_output=True,
+        text=True,
+        timeout=900,
+        check=False,
+    )
+
+    assert proc.returncode == 0, (proc.stdout + proc.stderr)[-1500:]
+    assert "2 passed" in proc.stdout, proc.stdout[-1500:]

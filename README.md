@@ -218,6 +218,11 @@ When executed with `--auto-complete` (enabled by default during `generate`), the
 }
 ```
 
+**Undefined behaviour (`has_ub`):** as in the corpus, `has_ub` holds the reason a vector exhibits UB
+(e.g. `"has_ub": "Buffer Overflow"`). If the field is present the vector is skipped, whatever its value
+(`false`, `0` and `null` included); only an absent field means "run it". The `rstest` harness follows the
+same rule, except that serde reads `"has_ub": null` there as absent.
+
 ---
 
 ### 2. `rstest` (Parameterized Integration Tests)
@@ -248,7 +253,7 @@ When executed with `--auto-complete` (enabled by default during `generate`), the
   "lib_state_out": { "foo": 3, "bar": 4 },
   "stdout": { "pattern": "ok\n", "is_regex": false },
   "stderr": { "pattern": "", "is_regex": false },
-  "has_ub": null
+  "has_ub": "optional reason to skip test"
 }
 ```
 

@@ -32,18 +32,10 @@ fn test_from_json(#[files("tests/test_vectors/**/*.json")] path: PathBuf) {
     let json_content = std::fs::read_to_string(&path).expect("Failed to read file");
     let test_case: TestVector = serde_json::from_str(&json_content).expect("Invalid JSON format");
 
+    // As in cando2: `has_ub` holds the reason for the UB; if present, the test is skipped.
     if let Some(ref ub) = test_case.has_ub {
-        let is_ub = match ub {
-            serde_json::Value::Bool(b) => *b,
-            serde_json::Value::Number(n) => n.as_i64() != Some(0),
-            serde_json::Value::String(s) => !s.is_empty(),
-            serde_json::Value::Null => false,
-            _ => true,
-        };
-        if is_ub {
-            eprintln!("Skipping test due to UB: {:?}", ub);
-            return;
-        }
+        eprintln!("Skipping test due to UB: {:?}", ub);
+        return;
     }
 
     let (mut cmd, target_desc) = if let Ok(bin_path) = std::env::var("TEST_DRIVER_BIN") {

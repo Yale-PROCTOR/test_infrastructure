@@ -9,21 +9,13 @@ use {
 };
 
 /// Need a custom deserializer for `has_ub` because some of the binary tests have numbered fields
-/// while others have string fields or boolean fields.
+/// while others have string fields. So we just deserialize it to a `bool` if it's present and
+/// ignore any value (the corpus stores the reason for the UB there, e.g. `"Buffer Overflow"`)
 fn deserialize_has_ub<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: Deserializer<'de>,
 {
-    match serde_json::Value::deserialize(deserializer)? {
-        serde_json::Value::Bool(b) => Ok(b),
-        serde_json::Value::Number(n) => Ok(n.as_i64().map_or(false, |v| v != 0)),
-        serde_json::Value::String(s) => {
-            let s_lower = s.to_ascii_lowercase();
-            Ok(s_lower == "true" || s_lower == "1" || s_lower == "yes")
-        }
-        serde_json::Value::Null => Ok(false),
-        _ => Ok(false),
-    }
+    Ok(serde_json::Value::deserialize(deserializer).is_ok())
 }
 
 /// This type represents a single test vector defined in a JSON file.
@@ -330,26 +322,36 @@ mod tests {
 
     #[test]
     fn test_deserialize_has_ub() {
-        let v1: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": false}"#).unwrap();
-        assert!(!v1.has_ub);
+        // As in the corpus's cando2: present means UB, whatever the value.
+        for json in [
+            r#"{"has_ub": "index -1 out of bounds"}"#,
+            r#"{"has_ub": "Buffer Overflow"}"#,
+            r#"{"has_ub": true}"#,
+            r#"{"has_ub": 1}"#,
+            r#"{"has_ub": "1"}"#,
+            r#"{"has_ub": "yes"}"#,
+            r#"{"has_ub": false}"#,
+            r#"{"has_ub": 0}"#,
+            r#"{"has_ub": ""}"#,
+            r#"{"has_ub": "false"}"#,
+            r#"{"has_ub": null}"#,
+        ] {
+            let v: TestVector<(), ()> = TestVector::from_json(json).unwrap();
+            assert!(v.has_ub, "{json} should be UB");
+        }
 
-        let v2: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": true}"#).unwrap();
-        assert!(v2.has_ub);
+        let absent: TestVector<(), ()> = TestVector::from_json(r#"{}"#).unwrap();
+        assert!(!absent.has_ub);
+    }
 
-        let v3: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": 0}"#).unwrap();
-        assert!(!v3.has_ub);
-
-        let v4: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": 1}"#).unwrap();
-        assert!(v4.has_ub);
-
-        let v5: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": "false"}"#).unwrap();
-        assert!(!v5.has_ub);
-
-        let v6: TestVector<(), ()> = TestVector::from_json(r#"{"has_ub": "true"}"#).unwrap();
-        assert!(v6.has_ub);
-
-        let v7: TestVector<(), ()> = TestVector::from_json(r#"{}"#).unwrap();
-        assert!(!v7.has_ub);
+    #[test]
+    fn test_has_ub_is_not_written_back_when_absent() {
+        // A completed vector is written back; a `false` marker would turn it into UB.
+        let v: TestVector<(), ()> = TestVector::from_json(r#"{"stdin": "x"}"#).unwrap();
+        let json = serde_json::to_string(&v).unwrap();
+        assert!(!json.contains("has_ub"), "{json}");
+        let reread: TestVector<(), ()> = TestVector::from_json(&json).unwrap();
+        assert!(!reread.has_ub);
     }
 }
 
