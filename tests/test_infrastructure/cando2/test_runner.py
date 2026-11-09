@@ -1023,13 +1023,15 @@ def test_safe_copy_file_linux_etxtbsy(tmp_path: Path) -> None:
     if not Path(sleep_exe).exists():
         pytest.skip("sleep binary not available for ETXTBSY test")
 
-    busy_dest = tmp_path / "busy_runner"
+    sleep_name = Path(sleep_exe).name
+    busy_dest = tmp_path / sleep_name
     shutil.copy2(sleep_exe, busy_dest)
     busy_dest.chmod(0o755)
 
-    proc = subprocess.Popen([str(busy_dest), "2"])
+    proc = subprocess.Popen([sleep_name, "2"], executable=str(busy_dest))
     try:
-        time.sleep(0.05)  # Ensure kernel process entry is established
+        time.sleep(0.1)  # Ensure kernel process entry is established
+        assert proc.poll() is None, f"Process exited prematurely: {proc.returncode}"
         new_src = tmp_path / "replacement.bin"
         new_src.write_text("updated", encoding="utf-8")
 
