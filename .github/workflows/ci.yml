@@ -37,3 +37,6 @@ jobs:
 
       - name: Run Quick Tests (pytest)
         run: uv run pytest tests/test_infrastructure -m "not slow" -lvvv
+
+      - name: Run Slow Tests (pytest)
+        run: uv run pytest tests/test_infrastructure -m "slow" -lvvv
