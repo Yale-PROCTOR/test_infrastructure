@@ -158,8 +158,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--target-kind",
             choices=["lib", "bin"],
-            required=True,
-            help="Target project kind ('lib' or 'bin')",
+            default=None,
+            help="Target project kind, which is auto-detected if omitted.",
         )
         p.add_argument(
             "--overwrite",
@@ -197,10 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--target-kind",
         choices=["lib", "bin"],
         default=None,
-        help=(
-            "Target project kind ('lib' or 'bin'). "
-            "If omitted, resolved from testinfra.toml"
-        ),
+        help="Target project kind, which is auto-detected if omitted.",
     )
     run_p.add_argument(
         "--json",
@@ -239,8 +236,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--target-kind",
             choices=["lib", "bin"],
-            required=True,
-            help="Target project kind ('lib' or 'bin')",
+            default=None,
+            help="Target project kind, which is auto-detected if omitted.",
         )
         mode_group = p.add_mutually_exclusive_group(required=True)
         mode_group.add_argument(

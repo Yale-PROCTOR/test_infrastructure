@@ -560,18 +560,39 @@ def test_main_cli_setup_cando2(monkeypatch, tmp_path: Path) -> None:
     assert setup_called is True
 
 
-def test_main_cli_setup_missing_target_kind_fails(tmp_path: Path) -> None:
-    import pytest
+@pytest.mark.parametrize(
+    ("proctor_toml", "expected"),
+    [
+        ('target_kind = "library"\n', "lib"),
+        ('target_kind = "executable"\n', "bin"),
+        (None, None),
+    ],
+)
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["setup", "cando2"],
+        ["generate", "cando2", "--in-place", "--agent", "fake"],
+    ],
+)
+def test_cli_target_kind_is_optional(
+    tmp_path: Path, argv: list[str], proctor_toml: str | None, expected: str | None
+) -> None:
+    """Like the stage, setup and generate detect the kind when it is not given:
+    proctor.toml here, else the strategy at setup (runner/, vectors, crate layout)."""
+    from test_infrastructure.main import build_cli_config
 
     project_dir = tmp_path / "my_project"
     project_dir.mkdir()
     (project_dir / "Cargo.toml").write_text(
-        '[package]\nname = "my_project"\nversion = "0.1.0"\n\n[lib]\n',
-        encoding="utf-8",
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n', encoding="utf-8"
     )
+    if proctor_toml is not None:
+        (project_dir / "proctor.toml").write_text(proctor_toml, encoding="utf-8")
 
-    with pytest.raises(SystemExit):
-        main(["setup", "cando2", "--project-dir", str(project_dir)])
+    args = build_parser().parse_args([*argv, "--project-dir", str(project_dir)])
+    assert args.target_kind is None
+    assert build_cli_config(args)[1].target_kind == expected
 
 
 def test_main_cli_teardown_cando2(monkeypatch, tmp_path: Path) -> None:
