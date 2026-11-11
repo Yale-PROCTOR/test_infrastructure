@@ -35,7 +35,7 @@ from test_infrastructure.cando2.preparer import (
     detect_project_kind,
     get_local_cando2_path,
 )
-from test_infrastructure.cando2.ub import crash_reason, mark_has_ub
+from test_infrastructure.cando2.ub import crash_reason, is_unmarked_draft, mark_has_ub
 from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
 from test_infrastructure.core.models import DEFAULT_VECTOR_TIMEOUT_S
 from test_infrastructure.core.process import (
@@ -557,8 +557,23 @@ class Cando2Runner:
         vector_timeout_s: float | None = None,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
+        sanitize: bool = False,
     ) -> Cando2RunResult:
-        """Executes candidate in completion mode on qualified vectors."""
+        """Executes candidate in completion mode on qualified vectors.
+
+        With `sanitize`, the drafts first run under AddressSanitizer, and those it
+        reports on are marked `has_ub` (so they are skipped, not sealed) before the
+        completion run (issue #14). A sanitized build that cannot be made is logged
+        and the completion goes on without it.
+        """
+        if (
+            sanitize
+            and (bin_override or self.bin_override) is None
+            and (lib_override or self.lib_override) is None
+        ):
+            self._mark_sanitizer_findings(
+                project_dir, timeout_s=timeout_s, vector_timeout_s=vector_timeout_s
+            )
         res = self.run_tests(
             project_dir,
             timeout_s=timeout_s,
@@ -574,6 +589,30 @@ class Cando2Runner:
         VectorSanitizer.sanitize_workspace(project_dir)
         return res
 
+    def _mark_sanitizer_findings(
+        self,
+        project_dir: Path,
+        *,
+        timeout_s: float,
+        vector_timeout_s: float | None,
+    ) -> None:
+        """Runs the unmarked drafts under ASan and marks those it reports on."""
+        res = self.run_tests(
+            project_dir,
+            timeout_s=timeout_s,
+            vector_timeout_s=vector_timeout_s,
+            sanitize=True,
+            only_unmarked_drafts=True,
+        )
+        if res.execution_error or res.compiler_errors:
+            logger.warning(
+                "Completing without AddressSanitizer: %s",
+                res.execution_error or "; ".join(res.compiler_errors),
+            )
+            return
+        for finding in res.sanitizer_findings:
+            mark_has_ub(finding.test_vector_path, finding.reason)
+
     def run_tests(
         self,
         project_dir: Path,
@@ -586,12 +625,15 @@ class Cando2Runner:
         complete_vectors: bool = False,
         target_dir: Path | None = None,
         sanitize: bool = False,
+        only_unmarked_drafts: bool = False,
     ) -> Cando2RunResult:
         """Runs the vectors; with `sanitize`, against an AddressSanitizer build.
 
         The sanitized build lives in `<target>/asan` (the normal build is untouched),
         each vector runs on its own with its own report directory, and the vectors
         ASan reported on are in `sanitizer_findings`. Coverage is not collected then.
+        `only_unmarked_drafts` runs only the drafts without a `has_ub`, and builds
+        nothing if there are none.
         """
         cwd = project_dir.resolve()
         layout = Cando2Layout(cwd)
@@ -604,6 +646,10 @@ class Cando2Runner:
             )
 
         test_vectors = sorted(test_vectors_dir.rglob("*.json"))
+        if only_unmarked_drafts:
+            test_vectors = [v for v in test_vectors if is_unmarked_draft(v)]
+            if not test_vectors:
+                return Cando2RunResult()
 
         bin_over = bin_override or self.bin_override
         lib_over = lib_override or self.lib_override

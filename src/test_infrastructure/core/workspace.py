@@ -542,12 +542,19 @@ class WorkspaceManager:
         project_dir: Path,
         auto_complete: bool = False,
         read_only: bool = False,
+        sanitize_completion: bool = False,
     ) -> Path:
-        """Generate an executable .scripts/run_tests.sh script for the workspace."""
+        """Generate an executable .scripts/run_tests.sh script for the workspace.
+
+        `sanitize_completion` makes the agent's own completions mark the drafts
+        AddressSanitizer reports on, as the loop's do (cando2; issue #14).
+        """
         scripts_dir = project_dir / ".scripts"
         scripts_dir.mkdir(parents=True, exist_ok=True)
         repo_root = Path(__file__).resolve().parents[3]
         flag = " --auto-complete" if auto_complete else ""
+        if auto_complete and sanitize_completion:
+            flag += " --sanitize-completion"
         content = f"""#!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(dirname "$(realpath "${{BASH_SOURCE[0]}}")")"

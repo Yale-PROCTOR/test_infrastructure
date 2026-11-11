@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any, Literal, override
 
+import pytest
+
 from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.agents.base import AgentExecutionResult
 from test_infrastructure.core.loop import ConvergenceLoop
@@ -1796,3 +1798,29 @@ def test_a_passed_strategy_check_converges(tmp_path: Path, monkeypatch) -> None:
     assert res.converged is True
     assert strategy.checked == 1
     assert res.final_evaluation.passed
+
+
+@pytest.mark.parametrize("sanitize_completion", [True, False])
+def test_loop_runner_script_completes_under_asan_like_the_loop(
+    tmp_path: Path, sanitize_completion: bool
+) -> None:
+    """The agent's own completions must not seal what the loop's would mark."""
+    strategy = MockStrategy(
+        [EvaluationResult(failures_count=1), EvaluationResult(successes_count=1)]
+    )
+    runner_script = tmp_path / ".scripts" / "run_tests.sh"
+    seen: list[str] = []
+    agent = FakeAgentBinary(
+        action=lambda ws, prompt: seen.append(runner_script.read_text("utf-8"))
+    )
+    config = TestGenConfig(
+        command="generate",
+        agent="fake",
+        attempts=1,
+        build_timeout_s=300.0,
+        sanitize_completion=sanitize_completion,
+    )
+    assert ConvergenceLoop(strategy, agent, config).run(tmp_path).success is True
+    assert len(seen) == 1
+    assert "--auto-complete" in seen[0]
+    assert ("--sanitize-completion" in seen[0]) is sanitize_completion

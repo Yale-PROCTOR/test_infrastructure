@@ -82,6 +82,15 @@ def is_draft(data: Mapping[str, Any]) -> bool:
     return has_lib_inputs and data.get("lib_state_out") is None
 
 
+def is_unmarked_draft(vector_path: Path) -> bool:
+    """Whether the vector file is a draft without a `has_ub` (False if unreadable)."""
+    try:
+        data = json.loads(vector_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and "has_ub" not in data and is_draft(data)
+
+
 def mark_has_ub(vector_path: Path, reason: str) -> bool:
     """Add a `has_ub` marker to a draft vector; True if the file was changed.
 

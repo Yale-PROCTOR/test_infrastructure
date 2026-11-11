@@ -152,3 +152,41 @@ def test_asan_reports_a_silent_overflow_in_a_bin(
         },
     )
     _check(project, capsys, "boom", "main.rs")
+
+
+@pytest.mark.parametrize("kind", ["lib", "bin"])
+def test_sanitized_completion_marks_the_overflowing_draft(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    project = tmp_path / ("overflow_lib" if kind == "lib" else "overflow")
+    if kind == "lib":
+        drafts = {
+            "fine": {
+                "_auto_complete": True,
+                "lib_state_in": {"a": 2, "b": 3, "ret": 0},
+            },
+            "overflow": {
+                "_auto_complete": True,
+                "lib_state_in": {"a": -1, "b": 3, "ret": 0},
+            },
+        }
+        bad, source = "overflow", "lib.rs"
+    else:
+        drafts = {"fine": {"argv": ["fine"]}, "boom": {"argv": ["boom"]}}
+        bad, source = "boom", "main.rs"
+    _project(project, kind, drafts)
+
+    rc, result = _run(project, capsys, "--auto-complete", "--sanitize-completion")
+
+    # Natively the overflow changes nothing, so without ASan both would be sealed.
+    assert rc == 0, result
+    assert (result["successes_count"], result["skipped_count"]) == (1, 1)
+    vectors = project / "test_vectors"
+    marked = json.loads((vectors / f"{bad}.json").read_text(encoding="utf-8"))
+    assert marked["has_ub"].startswith(
+        "testinfra: AddressSanitizer: heap-buffer-overflow (WRITE of size 1) in "
+    ), marked
+    assert f"(src/{source}:" in marked["has_ub"]
+    sealed = json.loads((vectors / "fine.json").read_text(encoding="utf-8"))
+    assert "has_ub" not in sealed
+    assert "_auto_complete" not in sealed

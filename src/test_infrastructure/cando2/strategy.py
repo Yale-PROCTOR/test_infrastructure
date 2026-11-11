@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import shutil
@@ -92,6 +93,7 @@ class Cando2Strategy(TestGenStrategy):
 
     _last_project_dir: Path | None = None
     _sanitize: Literal["address"] | None = None
+    _sanitize_completion: bool = False
 
     def __init__(
         self,
@@ -103,6 +105,7 @@ class Cando2Strategy(TestGenStrategy):
         vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
         target_dir: Path | None = None,
         sanitize: Literal["address"] | None = None,
+        sanitize_completion: bool = False,
     ) -> None:
         self._runner = Cando2Runner(
             cando2_path=cando2_path,
@@ -118,6 +121,7 @@ class Cando2Strategy(TestGenStrategy):
         self._lib_override = lib_override
         self._vector_timeout_s = vector_timeout_s
         self._sanitize = sanitize
+        self._sanitize_completion = sanitize_completion
         self._last_project_dir = None
         self._vendored_guard: VendoredCrateGuard | None = None
 
@@ -175,6 +179,16 @@ class Cando2Strategy(TestGenStrategy):
             help=(
                 "Also run the vectors under AddressSanitizer; a vector it reports on "
                 "fails the 'asan' verification (needs a nightly toolchain)"
+            ),
+        )
+        parser.add_argument(
+            "--sanitize-completion",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help=(
+                "Before completing draft vectors, run them under AddressSanitizer "
+                "and mark the ones it reports on has_ub (default: on for generate; "
+                "needs a nightly toolchain, skipped without one)"
             ),
         )
 
@@ -291,6 +305,7 @@ class Cando2Strategy(TestGenStrategy):
             vector_timeout_s=self._vector_timeout_s,
             bin_override=self._bin_override,
             lib_override=self._lib_override,
+            sanitize=self._sanitize_completion,
         )
         if run_res.ok:
             return True, ""

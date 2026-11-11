@@ -8,8 +8,14 @@ import pytest
 
 from test_infrastructure.cando2.models import Cando2RunResult, Cando2VectorFinding
 from test_infrastructure.cando2.prompts import build_cando2_prompt
+from test_infrastructure.cando2.runner import Cando2Runner
 from test_infrastructure.cando2.strategy import Cando2Strategy
-from test_infrastructure.cando2.ub import crash_reason, is_draft, mark_has_ub
+from test_infrastructure.cando2.ub import (
+    crash_reason,
+    is_draft,
+    is_unmarked_draft,
+    mark_has_ub,
+)
 from test_infrastructure.core.models import EvaluationResult
 
 _ABORT_STDERR = {"stdout": "", "stderr": "free(): invalid pointer\n"}
@@ -158,6 +164,127 @@ def test_completion_marks_the_crashed_drafts(tmp_path: Path, monkeypatch) -> Non
 
     assert _read(draft)["has_ub"] == "testinfra: crashed with SIGABRT"
     assert "has_ub" not in _read(sealed)
+
+
+def test_is_unmarked_draft(tmp_path: Path) -> None:
+    assert is_unmarked_draft(_write(tmp_path / "d.json", {"argv": ["x"]})) is True
+    marked = _write(tmp_path / "m.json", {"argv": ["x"], "has_ub": "known"})
+    assert is_unmarked_draft(marked) is False
+    sealed = _write(tmp_path / "s.json", {"argv": ["x"], "rc": 0})
+    assert is_unmarked_draft(sealed) is False
+    assert is_unmarked_draft(tmp_path / "missing.json") is False
+
+
+def _asan_finding(path: Path) -> Cando2VectorFinding:
+    return Cando2VectorFinding(
+        name=path.stem,
+        test_vector_path=path,
+        reason="AddressSanitizer: heap-buffer-overflow (WRITE of size 1) in touch",
+    )
+
+
+def test_sanitized_completion_marks_drafts_asan_reports_on_before_completing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    draft = _write(tmp_path / "test_vectors" / "draft.json", {"argv": ["boom"]})
+    runner = Cando2Runner()
+    calls: list[dict[str, Any]] = []
+
+    def run_tests(project_dir: Path, **kwargs: Any) -> Cando2RunResult:
+        calls.append(kwargs)
+        if kwargs.get("sanitize"):
+            return Cando2RunResult(
+                successes=1, sanitizer_findings=[_asan_finding(draft)]
+            )
+        # The completion run comes after the marking.
+        assert "has_ub" in _read(draft)
+        return Cando2RunResult(skipped=1)
+
+    monkeypatch.setattr(runner, "run_tests", run_tests)
+
+    runner.complete_vectors(tmp_path, timeout_s=30.0, sanitize=True)
+
+    assert [c.get("sanitize", False) for c in calls] == [True, False]
+    assert calls[0]["only_unmarked_drafts"] is True
+    assert "complete_vectors" not in calls[0]
+    assert calls[1]["complete_vectors"] is True
+    assert _read(draft)["has_ub"] == (
+        "testinfra: AddressSanitizer: heap-buffer-overflow (WRITE of size 1) in touch"
+    )
+
+
+def test_sanitized_completion_goes_on_without_asan(tmp_path: Path, monkeypatch) -> None:
+    draft = _write(tmp_path / "test_vectors" / "draft.json", {"argv": ["x"]})
+    runner = Cando2Runner()
+    calls: list[dict[str, Any]] = []
+
+    def run_tests(project_dir: Path, **kwargs: Any) -> Cando2RunResult:
+        calls.append(kwargs)
+        if kwargs.get("sanitize"):
+            return Cando2RunResult(execution_error="no nightly")
+        return Cando2RunResult(successes=1)
+
+    monkeypatch.setattr(runner, "run_tests", run_tests)
+
+    assert runner.complete_vectors(tmp_path, timeout_s=30.0, sanitize=True).ok
+    assert len(calls) == 2
+    assert "has_ub" not in _read(draft)
+
+
+def test_sanitized_completion_skips_asan_for_an_override(
+    tmp_path: Path, monkeypatch
+) -> None:
+    runner = Cando2Runner()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        runner,
+        "run_tests",
+        lambda project_dir, **kwargs: calls.append(kwargs) or Cando2RunResult(),
+    )
+    runner.complete_vectors(
+        tmp_path, timeout_s=30.0, sanitize=True, bin_override=tmp_path / "driver"
+    )
+    assert [c.get("sanitize", False) for c in calls] == [False]
+
+
+def test_only_unmarked_drafts_builds_nothing_without_drafts(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _write(tmp_path / "test_vectors" / "sealed.json", {"argv": ["x"], "rc": 0})
+    _write(tmp_path / "test_vectors" / "marked.json", {"argv": ["y"], "has_ub": "z"})
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "p"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    runner = Cando2Runner()
+
+    def no_build(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("nothing to build")
+
+    monkeypatch.setattr(runner, "toolchain_available", no_build)
+    monkeypatch.setattr(runner, "build_project", no_build)
+
+    res = runner.run_tests(
+        tmp_path, timeout_s=30.0, sanitize=True, only_unmarked_drafts=True
+    )
+    assert (res.tests, res.execution_error, res.sanitizer_findings) == (0, "", [])
+
+
+def test_the_strategy_completes_under_asan_when_asked(
+    tmp_path: Path, monkeypatch
+) -> None:
+    for sanitize_completion in (True, False):
+        strategy = Cando2Strategy(sanitize_completion=sanitize_completion)
+        seen: list[bool] = []
+
+        def complete_vectors(*a: Any, seen: list[bool] = seen, **k: Any) -> Any:
+            seen.append(k["sanitize"])
+            return Cando2RunResult()
+
+        monkeypatch.setattr(strategy._runner, "complete_vectors", complete_vectors)
+        strategy.complete_test_vectors(tmp_path, timeout_s=30.0)
+        assert seen == [sanitize_completion]
 
 
 @pytest.mark.parametrize("kind", ["lib", "bin"])

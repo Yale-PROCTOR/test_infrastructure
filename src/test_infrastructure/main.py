@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from test_infrastructure.core.agents import get_agent
 from test_infrastructure.core.executor import execute_command
@@ -429,6 +429,13 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
 
     target_kind = resolve_target_kind(project_dir, getattr(args, "target_kind", None))
     runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
+    # Unset, it takes the config's default (on for cando2's `generate`).
+    sanitize_completion = getattr(args, "sanitize_completion", None)
+    optional: dict[str, Any] = (
+        {}
+        if sanitize_completion is None
+        else {"sanitize_completion": sanitize_completion}
+    )
 
     try:
         config = TestGenConfig(
@@ -452,6 +459,7 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
             target_dir=resolve_cli_path(getattr(args, "target_dir", None)),
             vector_timeout_s=getattr(args, "vector_timeout", DEFAULT_VECTOR_TIMEOUT_S),
             sanitize=getattr(args, "sanitize", None),
+            **optional,
         )
     except Exception as e:
         raise CliUsageError(f"Configuration error: {e}") from e

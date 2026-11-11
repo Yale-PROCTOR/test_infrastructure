@@ -8,6 +8,7 @@ import pytest
 
 from test_infrastructure.core.models import (
     EvaluationResult,
+    TestGenConfig,
     TestGenRunResult,
     VerificationRun,
 )
@@ -347,3 +348,27 @@ def test_complete_vectors_explicit_value_wins_for_every_command() -> None:
         ).complete_vectors
         is True
     )
+
+
+def test_sanitize_completion_defaults_to_on_only_for_cando2_generate() -> None:
+    assert TestGenConfig(command="generate", agent="fake").sanitize_completion is True
+    for command in ("run", "setup", "teardown"):
+        assert TestGenConfig(command=command).sanitize_completion is False
+    rstest = TestGenConfig(command="generate", agent="fake", strategy="rstest")
+    assert rstest.sanitize_completion is False
+    assert "sanitize_completion" not in rstest.get_strategy_kwargs()
+
+
+def test_sanitize_completion_explicit_value_wins() -> None:
+    off = TestGenConfig(command="generate", agent="fake", sanitize_completion=False)
+    assert off.sanitize_completion is False
+    assert "sanitize_completion" not in off.get_strategy_kwargs()
+    on = TestGenConfig(command="run", sanitize_completion=True)
+    assert on.get_strategy_kwargs()["sanitize_completion"] is True
+    # None (the CLI without the flag) means the default.
+    unset = TestGenConfig.model_validate(
+        {"command": "generate", "agent": "fake", "sanitize_completion": None}
+    )
+    assert unset.sanitize_completion is True
+    with pytest.raises(ValueError, match="sanitize_completion"):
+        TestGenConfig(command="run", strategy="rstest", sanitize_completion=True)

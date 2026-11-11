@@ -146,6 +146,9 @@ class TestGenConfig(BaseModel):
     target_dir: Path | None = None
     # Also run the vectors under a sanitizer (cando2 only).
     sanitize: Literal["address"] | None = None
+    # Run drafts under AddressSanitizer before completing them, and mark the ones it
+    # reports on `has_ub` (cando2 only). On by default for cando2's `generate`.
+    sanitize_completion: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -165,6 +168,12 @@ class TestGenConfig(BaseModel):
             if "complete_vectors" not in data:
                 data = dict(data)
                 data["complete_vectors"] = data.get("command") == "generate"
+            if data.get("sanitize_completion") is None:
+                data = dict(data)
+                data["sanitize_completion"] = (
+                    data.get("command") == "generate"
+                    and data.get("strategy", "cando2") == "cando2"
+                )
         return data
 
     @model_validator(mode="after")
@@ -181,6 +190,10 @@ class TestGenConfig(BaseModel):
             raise ValueError("`target_dir` is only supported by `run` with cando2.")
         if self.sanitize is not None and self.strategy != "cando2":
             raise ValueError("`sanitize` is only supported by the cando2 strategy.")
+        if self.sanitize_completion and self.strategy != "cando2":
+            raise ValueError(
+                "`sanitize_completion` is only supported by the cando2 strategy."
+            )
         return self
 
     def get_strategy_kwargs(self) -> dict[str, Any]:
@@ -198,6 +211,8 @@ class TestGenConfig(BaseModel):
             kwargs["target_dir"] = self.target_dir
         if self.sanitize is not None:
             kwargs["sanitize"] = self.sanitize
+        if self.sanitize_completion:
+            kwargs["sanitize_completion"] = True
         return kwargs
 
 
