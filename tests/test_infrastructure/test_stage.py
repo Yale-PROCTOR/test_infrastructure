@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from test_infrastructure.cando2.strategy import Cando2Strategy
 from test_infrastructure.core.agents import FakeAgentBinary
-from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.models import EvaluationResult, TestGenConfig
+from test_infrastructure.core.registry import build_strategy
 from test_infrastructure.envelope import (
     InputArtifacts,
     OutputDestinations,
@@ -795,6 +797,38 @@ def test_build_stage_config_run_does_not_complete_vectors_by_default(
         config={"command": "run", "strategy": "cando2", "complete_vectors": True},
     )
     assert build_stage_config(opted_in).complete_vectors is True
+
+
+def _stage_config(**config: object) -> TestGenConfig:
+    return build_stage_config(
+        StageInput(
+            run_id="r",
+            stage_id="test_generation",
+            inputs=InputArtifacts(),
+            config={"strategy": "cando2", **config},
+        )
+    )
+
+
+def test_build_stage_config_sanitizer_options(tmp_path: Path) -> None:
+    """The stage takes the same AddressSanitizer options as the CLI (issue #14)."""
+    generate = _stage_config(command="generate", agent="fake")
+    assert generate.sanitize is None
+    assert generate.sanitize_completion is True
+    assert generate.get_strategy_kwargs()["sanitize_completion"] is True
+
+    off = _stage_config(command="generate", agent="fake", sanitize_completion=False)
+    assert "sanitize_completion" not in off.get_strategy_kwargs()
+
+    run = _stage_config(command="run", sanitize="address")
+    assert run.sanitize_completion is False
+    assert run.get_strategy_kwargs()["sanitize"] == "address"
+    strategy = build_strategy(run)
+    assert isinstance(strategy, Cando2Strategy)
+    assert (strategy._sanitize, strategy._sanitize_completion) == ("address", False)
+    strategy = build_strategy(generate)
+    assert isinstance(strategy, Cando2Strategy)
+    assert (strategy._sanitize, strategy._sanitize_completion) == (None, True)
 
 
 def test_build_stage_config_runner_and_vectors_come_from_config(
