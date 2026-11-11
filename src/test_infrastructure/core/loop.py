@@ -190,16 +190,8 @@ class ConvergenceLoop:
         if self.strategy.is_converged(
             eval_result, min_coverage=self.config.min_coverage
         ):
-            reloc_ok, reloc_eval = RelocationVerifier.verify_relocation(
-                workspace_dir,
-                self.strategy,
-                timeout_s=self.config.build_timeout_s,
-            )
-            relocation_run = VerificationRun(kind="relocation", result=reloc_eval)
-            eval_result = eval_result.model_copy(
-                update={"verifications": [*eval_result.verifications, relocation_run]}
-            )
-            if reloc_ok:
+            verified, eval_result = self._verify_converged(workspace_dir, eval_result)
+            if verified:
                 logger.info("Tests already converged after initial setup.")
                 return self._finalize_run(
                     success=True,
@@ -210,9 +202,7 @@ class ConvergenceLoop:
                     art_dir=art_dir,
                     workspace_dir=workspace_dir,
                 )
-            logger.warning(
-                "Initial tests passed locally but failed relocatability verification."
-            )
+            logger.warning("Initial tests passed locally but failed verification.")
 
         last_checkpoint = checkpoint_before_attempts
         last_passing_checkpoint = checkpoint_before_attempts
@@ -484,19 +474,10 @@ class ConvergenceLoop:
             new_eval, min_coverage=self.config.min_coverage
         )
         if is_conv:
-            reloc_ok, reloc_eval = RelocationVerifier.verify_relocation(
-                workspace_dir,
-                self.strategy,
-                timeout_s=self.config.build_timeout_s,
-            )
-            relocation_run = VerificationRun(kind="relocation", result=reloc_eval)
-            new_eval = new_eval.model_copy(
-                update={"verifications": [*new_eval.verifications, relocation_run]}
-            )
-            if not reloc_ok:
+            verified, new_eval = self._verify_converged(workspace_dir, new_eval)
+            if not verified:
                 logger.warning(
-                    "Attempt %d passed locally but failed relocatability verification!",
-                    attempt,
+                    "Attempt %d passed locally but failed verification!", attempt
                 )
                 is_conv = False
 
@@ -714,6 +695,31 @@ class ConvergenceLoop:
             telemetry=telemetry,
             art_dir=art_dir,
             workspace_dir=workspace_dir,
+        )
+
+    def _verify_converged(
+        self, workspace_dir: Path, evaluation: EvaluationResult
+    ) -> tuple[bool, EvaluationResult]:
+        """Checks a converged suite: relocation, then the strategy's own checks.
+
+        Returns whether every check passed, and `evaluation` with their runs added
+        to `verifications`. The strategy's checks only run once relocation passed.
+        """
+        reloc_ok, reloc_eval = RelocationVerifier.verify_relocation(
+            workspace_dir,
+            self.strategy,
+            timeout_s=self.config.build_timeout_s,
+        )
+        runs = [VerificationRun(kind="relocation", result=reloc_eval)]
+        verified = reloc_ok
+        if reloc_ok:
+            extra = self.strategy.extra_verifications(
+                workspace_dir, timeout_s=self.config.build_timeout_s
+            )
+            runs.extend(extra)
+            verified = all(run.result.passed for run in extra)
+        return verified, evaluation.model_copy(
+            update={"verifications": [*evaluation.verifications, *runs]}
         )
 
     def _finalize_run(

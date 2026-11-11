@@ -4,7 +4,7 @@ import abc
 from pathlib import Path
 from typing import Any, Literal
 
-from test_infrastructure.core.models import EvaluationResult
+from test_infrastructure.core.models import EvaluationResult, VerificationRun
 
 
 class TestGenStrategy(abc.ABC):
@@ -86,6 +86,18 @@ class TestGenStrategy(abc.ABC):
     ) -> tuple[bool, str]:
         """Optionally complete expected outputs for qualifying test vectors."""
         return True, ""
+
+    def extra_verifications(
+        self,
+        project_dir: Path,
+        timeout_s: float,
+    ) -> list[VerificationRun]:
+        """Strategy-specific checks of a suite that already ran (e.g. sanitizers).
+
+        Called by `run` after the evaluation and by `generate` once an attempt
+        converged, next to the relocation check. None by default.
+        """
+        return []
 
     def finalize_workspace(self, project_dir: Path) -> None:
         """Clean up ephemeral guidance templates before deliverable."""

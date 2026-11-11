@@ -12,6 +12,7 @@ from test_infrastructure.core.process import (
     describe_timeout,
     get_deterministic_env,
     run_process_isolated,
+    sanitized_vector_timeout,
     vector_run_timeout,
 )
 
@@ -181,3 +182,8 @@ def test_vector_run_timeout_is_derived_from_the_vectors_alone() -> None:
     assert vector_run_timeout(1, 1800.0) == 1800 + 15 + 60
     assert vector_run_timeout(50, 30.0) == 50 * (30 + 15) + 60
     assert vector_run_timeout(0, 30.0) == vector_run_timeout(1, 30.0)
+
+
+def test_a_sanitized_vector_gets_twice_its_limit() -> None:
+    assert sanitized_vector_timeout(60.0) == 120.0
+    assert sanitized_vector_timeout(1.5) == 3.0

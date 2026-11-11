@@ -23,8 +23,12 @@ class Cando2TestCaseFailure(BaseModel):
     test_vector_path: Path | None = None
 
 
-class Cando2CrashedVector(BaseModel):
-    """A vector whose process died of a signal (`ub.crash_reason`)."""
+class Cando2VectorFinding(BaseModel):
+    """A vector on which the candidate showed undefined behaviour, and why.
+
+    In `Cando2RunResult.crashed` its process died of a signal (`ub.crash_reason`); in
+    `sanitizer_findings` AddressSanitizer reported on it (`asan.parse_asan_report`).
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -42,7 +46,8 @@ class Cando2RunResult(BaseModel):
     errors: int = 0
     skipped: int = 0
     incorrect_testcases: list[Cando2TestCaseFailure] = Field(default_factory=list)
-    crashed: list[Cando2CrashedVector] = Field(default_factory=list)
+    crashed: list[Cando2VectorFinding] = Field(default_factory=list)
+    sanitizer_findings: list[Cando2VectorFinding] = Field(default_factory=list)
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
     coverage: CoverageSummary | None = None

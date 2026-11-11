@@ -144,6 +144,8 @@ class TestGenConfig(BaseModel):
     # Cargo target directory for the candidate's build (cando2 `run` only); None
     # means `<project>/target`.
     target_dir: Path | None = None
+    # Also run the vectors under a sanitizer (cando2 only).
+    sanitize: Literal["address"] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -177,6 +179,8 @@ class TestGenConfig(BaseModel):
             self.command != "run" or self.strategy != "cando2"
         ):
             raise ValueError("`target_dir` is only supported by `run` with cando2.")
+        if self.sanitize is not None and self.strategy != "cando2":
+            raise ValueError("`sanitize` is only supported by the cando2 strategy.")
         return self
 
     def get_strategy_kwargs(self) -> dict[str, Any]:
@@ -192,6 +196,8 @@ class TestGenConfig(BaseModel):
             kwargs["cando2_path"] = self.cando2_path
         if self.target_dir is not None:
             kwargs["target_dir"] = self.target_dir
+        if self.sanitize is not None:
+            kwargs["sanitize"] = self.sanitize
         return kwargs
 
 

@@ -17,6 +17,7 @@ from test_infrastructure.core.models import (
     EvaluationResult,
     TestGenConfig,
     TestGenRunResult,
+    VerificationRun,
 )
 
 
@@ -26,6 +27,7 @@ def _make_mock_strategy(name: str = "cando2") -> MagicMock:
     strat.evaluate.return_value = EvaluationResult(successes_count=3)
     strat.is_converged.return_value = True
     strat.complete_test_vectors.return_value = (True, "all completed")
+    strat.extra_verifications.return_value = []
     return strat
 
 
@@ -285,3 +287,34 @@ def test_execute_run_leaves_a_delivered_project_unchanged(
 
     assert _snapshot(project) == before
     assert not (project / ".scripts" / "TESTING_PATTERNS.md").exists()
+
+
+def test_execute_run_attaches_the_strategy_checks(tmp_path: Path) -> None:
+    mock_strat = _make_mock_strategy()
+    mock_strat.is_converged.side_effect = lambda e, min_coverage=None: e.passed
+    check = VerificationRun(
+        kind="asan", result=EvaluationResult(successes_count=2, failures_count=1)
+    )
+    mock_strat.extra_verifications.return_value = [check]
+    cfg = TestGenConfig(command="run", strategy="cando2")
+
+    eval_res, converged = execute_run(cfg, tmp_path, strategy=mock_strat)
+
+    mock_strat.extra_verifications.assert_called_once_with(
+        tmp_path, timeout_s=cfg.build_timeout_s
+    )
+    assert eval_res.verifications == [check]
+    assert eval_res.status == "failed"
+    assert converged is False
+
+
+def test_execute_run_skips_the_strategy_checks_when_nothing_ran(
+    tmp_path: Path,
+) -> None:
+    mock_strat = _make_mock_strategy()
+    mock_strat.evaluate.return_value = EvaluationResult(compiler_errors=["E0425"])
+    cfg = TestGenConfig(command="run", strategy="cando2")
+
+    execute_run(cfg, tmp_path, strategy=mock_strat)
+
+    mock_strat.extra_verifications.assert_not_called()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from test_infrastructure.cando2.asan import VERIFICATION_KIND
 from test_infrastructure.cando2.preparer import detect_project_kind
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.render import render_evaluation
@@ -146,6 +147,15 @@ QUALITY_GATE_ADVICE: dict[str, str] = {
     "test_vector_quality_gate": (
         "Convergence requires at least one parameterized test vector with "
         "non-empty input/output state; empty placeholder vectors do not count."
+    ),
+    VERIFICATION_KIND: (
+        "AddressSanitizer found undefined behaviour (an out-of-bounds access, use "
+        "after free or double free) while running the vectors below; their "
+        "expected outputs would differ between machines. For each one: if the "
+        "runner passes a wrong buffer size or pointer, fix `runner/src/main.rs`; "
+        "otherwise the bug is in the candidate, so do not fix it: add "
+        '`"has_ub": "<the reason below>"` to the vector (it is then skipped) or '
+        "change its inputs."
     ),
 }
 

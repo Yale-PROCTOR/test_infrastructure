@@ -451,6 +451,7 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
             cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
             target_dir=resolve_cli_path(getattr(args, "target_dir", None)),
             vector_timeout_s=getattr(args, "vector_timeout", DEFAULT_VECTOR_TIMEOUT_S),
+            sanitize=getattr(args, "sanitize", None),
         )
     except Exception as e:
         raise CliUsageError(f"Configuration error: {e}") from e

@@ -87,14 +87,22 @@ def _render_coverage(summary: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def render_verification(run: VerificationRun) -> str:
-    """Human text for one verification run, with kind-specific guidance."""
+def render_verification(
+    run: VerificationRun, advice: Mapping[str, str] | None = None
+) -> str:
+    """Human text for one verification run, with kind-specific guidance.
+
+    `advice` may map the run's kind to guidance from the strategy.
+    """
     if run.result.passed:
         return f"Verification '{run.kind}': passed"
     detail = render_evaluation(run.result)
     if run.kind == "relocation":
         head = ["### Relocation Verification FAILED", *_RELOCATION_GUIDANCE]
         return "\n".join([*head, "", "Failing Details in Relocated Workspace:", detail])
+    guidance = (advice or {}).get(run.kind)
+    if guidance:
+        return f"### Verification '{run.kind}' FAILED\n{guidance}\n\n{detail}"
     return f"### Verification '{run.kind}' FAILED\n{detail}"
 
 
@@ -105,9 +113,10 @@ def render_evaluation(
 ) -> str:
     """Human text for an evaluation, built from its fields only.
 
-    `advice` maps a warning code to guidance text and extends the built-in
-    guidance, so strategy-specific advice stays outside `core`. `max_failures`
-    bounds the failing-testcase list (the rest is counted, not listed).
+    `advice` maps a warning code, or a verification kind, to guidance text and
+    extends the built-in guidance, so strategy-specific advice stays outside
+    `core`. `max_failures` bounds the failing-testcase list (the rest is counted,
+    not listed).
     """
     guidance = {**_WARNING_GUIDANCE, **(advice or {})}
     lines = [
@@ -151,5 +160,5 @@ def render_evaluation(
                 lines.append(f"    {guidance[code]}")
     for run in result.verifications:
         lines.append("")
-        lines.append(render_verification(run))
+        lines.append(render_verification(run, advice))
     return "\n".join(lines)

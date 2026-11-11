@@ -85,6 +85,14 @@ def execute_run(
         timeout_s=config.build_timeout_s,
         collect_coverage=collect_cov,
     )
+    if eval_res.status not in ("build_failed", "harness_error"):
+        extra = strat.extra_verifications(
+            workspace_dir, timeout_s=config.build_timeout_s
+        )
+        if extra:
+            eval_res = eval_res.model_copy(
+                update={"verifications": [*eval_res.verifications, *extra]}
+            )
     converged = strat.is_converged(eval_res, min_coverage=config.min_coverage)
     return eval_res, converged
 

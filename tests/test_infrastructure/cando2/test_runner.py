@@ -1776,3 +1776,84 @@ def test_build_custom_runner_builds_the_generated_manifest(
     assert exe.parent == (tmp_path / "cando2").resolve() / "target" / "release"
     assert exe.name.startswith("demo_runner_hash_")
     assert _runner_snapshot(runner_dir) == before
+
+
+def test_runner_run_tests_sanitized(tmp_path: Path, monkeypatch) -> None:
+    """Each vector runs alone, with twice its limit and its own ASan report dir."""
+    from test_infrastructure.cando2.asan import asan_evaluation
+
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    for name in ("1", "2", "3"):
+        (vectors_dir / f"{name}.json").write_text(
+            '{"lib_state_in": {"a": 1}, "lib_state_out": {"a": 1}}', encoding="utf-8"
+        )
+    (tmp_path / "runner").mkdir()
+    (tmp_path / "runner" / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+
+    runner = Cando2Runner(vector_timeout_s=25.0)
+    monkeypatch.setattr(runner, "toolchain_available", lambda toolchain: True)
+    builds: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        runner,
+        "build_project",
+        lambda *args, **kwargs: builds.append(kwargs) or (True, [], ""),
+    )
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *a, **k: fake_exe)
+
+    calls: list[dict[str, Any]] = []
+    results = {"1.json": "UnknownFailure", "2.json": "Timeout", "3.json": "Pass"}
+
+    def mock_run(cmd, *args, **kwargs):
+        calls.append({"cmd": cmd, "kwargs": kwargs})
+        vector = cmd[cmd.index("-v") + 1]
+        options = dict(
+            o.split("=", 1) for o in kwargs["env"]["ASAN_OPTIONS"].split(":")
+        )
+        if vector == "1.json":
+            Path(f"{options['log_path']}.42").write_text(
+                "==42==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
+                f"    #0 0x1 in demo_get {tmp_path}/src/lib.rs:7:3\n",
+                encoding="utf-8",
+            )
+        report = Path(cmd[cmd.index("--output") + 1])
+        report.write_text(
+            json.dumps({vector: {"result": results[vector]}}), encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    run = runner.run_tests(tmp_path, timeout_s=900.0, sanitize=True)
+
+    assert builds[0]["target_triple"] == "x86_64-unknown-linux-gnu"
+    assert builds[0]["build_env"]["RUSTFLAGS"] == "-Zsanitizer=address"
+    assert len(calls) == 3
+    build_dir = str(
+        tmp_path / "target" / "asan" / "x86_64-unknown-linux-gnu" / "release"
+    )
+    log_paths = set()
+    for call in calls:
+        cmd = call["cmd"]
+        assert cmd[cmd.index("--timeout") + 1] == "50"
+        assert call["kwargs"]["timeout"] == 50 + 15
+        assert cmd.count("--rust-build-dir") == 1
+        assert cmd[cmd.index("--rust-build-dir") + 1] == build_dir
+        log_paths.add(call["kwargs"]["env"]["ASAN_OPTIONS"])
+    assert len(log_paths) == 3
+    assert [(f.name, f.reason) for f in run.sanitizer_findings] == [
+        ("1", "AddressSanitizer: heap-use-after-free in demo_get (src/lib.rs:7)")
+    ]
+
+    result = asan_evaluation(run)
+    # 2 timed out: not checked, so neither clean nor a finding.
+    assert (result.successes_count, result.failures_count) == (1, 1)
+    assert result.skipped_count == 1

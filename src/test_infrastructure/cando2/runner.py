@@ -14,11 +14,21 @@ from typing import Any
 
 import tomlkit
 
+from test_infrastructure.cando2.asan import (
+    ASAN_TARGET,
+    CANDIDATE_PROFILE_ENV,
+    CANDIDATE_RUSTFLAGS,
+    DEFAULT_ASAN_TOOLCHAIN,
+    RUNNER_RUSTFLAGS,
+    asan_options,
+    asan_toolchain,
+    read_asan_reports,
+)
 from test_infrastructure.cando2.models import (
     DEFAULT_RUNNER_TOOLCHAIN,
-    Cando2CrashedVector,
     Cando2RunResult,
     Cando2TestCaseFailure,
+    Cando2VectorFinding,
 )
 from test_infrastructure.cando2.preparer import (
     Cando2Layout,
@@ -33,6 +43,7 @@ from test_infrastructure.core.process import (
     describe_timeout,
     get_deterministic_env,
     run_process_isolated,
+    sanitized_vector_timeout,
     vector_run_timeout,
 )
 from test_infrastructure.core.sanitizer import VectorSanitizer
@@ -162,6 +173,7 @@ class Cando2Runner:
         lib_override: Path | None = None,
         vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
         target_dir: Path | None = None,
+        asan_toolchain: str = DEFAULT_ASAN_TOOLCHAIN,
     ) -> None:
         self.cando2_path = (
             cando2_path.resolve() if cando2_path else get_local_cando2_path()
@@ -171,7 +183,9 @@ class Cando2Runner:
         self.lib_override = lib_override
         self.vector_timeout_s = vector_timeout_s
         self.target_dir = target_dir
+        self.asan_toolchain = asan_toolchain
         self._binrunner_exe: Path | None = None
+        self._available_toolchains: dict[str, bool] = {}
 
     def _get_runner_env(self) -> dict[str, str]:
         """Constructs an isolated build environment for internal harness tools."""
@@ -183,6 +197,39 @@ class Cando2Runner:
         shared_target = self.cando2_path.resolve() / "target"
         env["CARGO_TARGET_DIR"] = str(shared_target)
         return env
+
+    def toolchain_available(self, toolchain: str) -> bool:
+        """Whether rustup can run `toolchain` (checked once per toolchain)."""
+        if toolchain not in self._available_toolchains:
+            try:
+                proc = run_process_isolated(
+                    ["rustup", "run", toolchain, "rustc", "--version"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout_s=60.0,
+                )
+                available = proc.returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                available = False
+            self._available_toolchains[toolchain] = available
+        return self._available_toolchains[toolchain]
+
+    @staticmethod
+    def _asan_build_env(toolchain: str) -> dict[str, str]:
+        """Environment for the sanitized candidate build: the ambient compiler
+        overrides are dropped, so the sanitizer flags are the only ones."""
+        base = {
+            k: v for k, v in os.environ.items() if not is_cargo_compiler_override(k, v)
+        }
+        return get_deterministic_env(
+            base_env=base,
+            extra_env={
+                "RUSTUP_TOOLCHAIN": toolchain,
+                "RUSTFLAGS": CANDIDATE_RUSTFLAGS,
+                **CANDIDATE_PROFILE_ENV,
+            },
+        )
 
     @staticmethod
     def _llvm_cov_process_env(target_root: Path) -> dict[str, str]:
@@ -274,8 +321,15 @@ class Cando2Runner:
         target_dir: Path,
         timeout_s: float,
         extra_env: dict[str, str] | None = None,
+        *,
+        build_env: dict[str, str] | None = None,
+        target_triple: str | None = None,
     ) -> tuple[bool, list[str], str]:
-        """Compiles the candidate project directly into `target_dir`."""
+        """Compiles the candidate project directly into `target_dir`.
+
+        `build_env` replaces the default environment (the sanitized build); with
+        `target_triple` the outputs are in `<target_dir>/<triple>/release`.
+        """
         cmd = [
             "cargo",
             "build",
@@ -284,10 +338,13 @@ class Cando2Runner:
             str(target_dir),
             "--message-format=json",
         ]
+        if target_triple is not None:
+            cmd.extend(["--target", target_triple])
         logger.debug(
             "Building project in %s (--target-dir %s)", project_dir, target_dir
         )
-        build_env = get_deterministic_env(extra_env=extra_env)
+        if build_env is None:
+            build_env = get_deterministic_env(extra_env=extra_env)
 
         try:
             proc = run_process_isolated(
@@ -310,7 +367,9 @@ class Cando2Runner:
                 )
                 return False, compiler_errors, err_msg
 
-            self._copy_so_deps(target_dir)
+            self._copy_so_deps(
+                target_dir / target_triple if target_triple else target_dir
+            )
             return True, [], ""
         except subprocess.TimeoutExpired as e:
             return False, [], describe_timeout(e, "Project compilation")
@@ -409,9 +468,17 @@ class Cando2Runner:
         return manifest_dir, exe_name
 
     def build_custom_runner(
-        self, project_dir: Path, runner_dir: Path, timeout_s: float
+        self,
+        project_dir: Path,
+        runner_dir: Path,
+        timeout_s: float,
+        sanitize_toolchain: str | None = None,
     ) -> Path:
-        """Builds the custom library runner of `project_dir` without writing to it."""
+        """Builds the custom library runner of `project_dir` without writing to it.
+
+        With `sanitize_toolchain`, builds it with AddressSanitizer into
+        `<cando2>/target/asan`, so it can load the candidate's sanitized `cdylib`.
+        """
         manifest_dir, exe_name = self._generate_runner_manifest(project_dir, runner_dir)
         cmd = [
             "cargo",
@@ -420,11 +487,21 @@ class Cando2Runner:
             "--manifest-path",
             str(manifest_dir / "Cargo.toml"),
         ]
+        env = self._get_runner_env()
+        release_dir = self.cando2_path.resolve() / "target" / "release"
+        if sanitize_toolchain is not None:
+            asan_target_dir = self.cando2_path.resolve() / "target" / "asan"
+            env["RUSTUP_TOOLCHAIN"] = sanitize_toolchain
+            env["RUSTFLAGS"] = RUNNER_RUSTFLAGS
+            env["CARGO_TARGET_DIR"] = str(asan_target_dir)
+            # The candidate's nightly may predate cando2's `rust-version`.
+            cmd.extend(["--target", ASAN_TARGET, "--ignore-rust-version"])
+            release_dir = asan_target_dir / ASAN_TARGET / "release"
         logger.debug("Building custom runner %s via %s", runner_dir, manifest_dir)
         proc = run_process_isolated(
             cmd,
             cwd=manifest_dir,
-            env=self._get_runner_env(),
+            env=env,
             check=False,
             capture_output=True,
             text=True,
@@ -433,7 +510,7 @@ class Cando2Runner:
         if proc.returncode != 0:
             raise RuntimeError(f"Custom runner build failed:\n{proc.stderr}")
 
-        exe = self.cando2_path.resolve() / "target" / "release" / exe_name
+        exe = release_dir / exe_name
         if not exe.exists():
             raise FileNotFoundError(f"Custom runner executable not found at {exe}")
         return exe
@@ -508,7 +585,14 @@ class Cando2Runner:
         lib_override: Path | None = None,
         complete_vectors: bool = False,
         target_dir: Path | None = None,
+        sanitize: bool = False,
     ) -> Cando2RunResult:
+        """Runs the vectors; with `sanitize`, against an AddressSanitizer build.
+
+        The sanitized build lives in `<target>/asan` (the normal build is untouched),
+        each vector runs on its own with its own report directory, and the vectors
+        ASan reported on are in `sanitizer_findings`. Coverage is not collected then.
+        """
         cwd = project_dir.resolve()
         layout = Cando2Layout(cwd)
 
@@ -524,6 +608,22 @@ class Cando2Runner:
         bin_over = bin_override or self.bin_override
         lib_over = lib_override or self.lib_override
 
+        toolchain: str | None = None
+        if sanitize:
+            if bin_over is not None or lib_over is not None:
+                return Cando2RunResult(
+                    execution_error="Cannot sanitize a prebuilt override binary"
+                )
+            toolchain = asan_toolchain(cwd, self.asan_toolchain)
+            if not self.toolchain_available(toolchain):
+                return Cando2RunResult(
+                    execution_error=(
+                        f"AddressSanitizer needs the {toolchain} toolchain, which "
+                        "is not installed"
+                    )
+                )
+            collect_coverage = False
+
         # The candidate is built into, and loaded from, `target_root` (default
         # `<project>/target`): runs whose builds differ (e.g. an instrumented one) must
         # use different directories, or one would load the other's library.
@@ -531,10 +631,15 @@ class Cando2Runner:
         cov_env = self._get_llvm_cov_env(cwd, target_root) if collect_coverage else None
         # The directory given to `cargo build --target-dir`, and the one the cando2
         # runner loads the candidate from.
-        build_target = (
-            target_root / "llvm-cov-target" if collect_coverage else target_root
-        )
-        build_release = build_target / "release"
+        if toolchain is not None:
+            # The sanitized build is kept apart from the normal one.
+            build_target = target_root / "asan"
+            build_release = build_target / ASAN_TARGET / "release"
+        else:
+            build_target = (
+                target_root / "llvm-cov-target" if collect_coverage else target_root
+            )
+            build_release = build_target / "release"
 
         if bin_over is not None:
             resolved_bin = bin_over.resolve()
@@ -554,7 +659,12 @@ class Cando2Runner:
             safe_copy_file(resolved_lib, build_release / resolved_lib.name)
         else:
             ok, comp_errs, exec_err = self.build_project(
-                cwd, build_target, timeout_s, extra_env=cov_env
+                cwd,
+                build_target,
+                timeout_s,
+                extra_env=cov_env,
+                build_env=self._asan_build_env(toolchain) if toolchain else None,
+                target_triple=ASAN_TARGET if toolchain else None,
             )
             if not ok:
                 # rustc diagnostics live in `compiler_errors`; only fall back to the
@@ -612,7 +722,9 @@ class Cando2Runner:
                             "No runner directory found for library project"
                         ),
                     )
-                runner_exe = self.build_custom_runner(cwd, runner_dir, timeout_s)
+                runner_exe = self.build_custom_runner(
+                    cwd, runner_dir, timeout_s, sanitize_toolchain=toolchain
+                )
                 subcommand = "lib"
             else:
                 runner_exe = self.build_binrunner(timeout_s)
@@ -625,6 +737,8 @@ class Cando2Runner:
         actual_vector_timeout = (
             vector_timeout_s if vector_timeout_s is not None else self.vector_timeout_s
         )
+        if sanitize:
+            actual_vector_timeout = sanitized_vector_timeout(actual_vector_timeout)
         per_vector_timeout = max(1, int(actual_vector_timeout))
         # Each vector stops at its own limit; `timeout_s` (the build limit) does not
         # cap the run (issue #11).
@@ -645,12 +759,14 @@ class Cando2Runner:
         report_dir = Path(tempfile.mkdtemp(prefix="report_", dir=report_root))
         report_path = report_dir / "report.json"
 
+        sanitizer_findings: list[Cando2VectorFinding] = []
         try:
             report: dict[str, Any] = {}
             # Vectors that did not run because the run was stopped, and why.
             not_run: list[Path] = []
             stop_reason = ""
-            if has_hierarchical_or_setup:
+            # Sanitized vectors run one at a time, so each ASan report is theirs.
+            if has_hierarchical_or_setup or sanitize:
                 for v in test_vectors:
                     rel_v = v.relative_to(test_vectors_dir)
                     setup_script = v.parent / "setup"
@@ -728,6 +844,14 @@ class Cando2Runner:
                         "--rust-root-dir",
                         str(cwd.resolve()),
                     ]
+                    v_env = run_env
+                    asan_dir: Path | None = None
+                    if sanitize:
+                        asan_dir = Path(tempfile.mkdtemp(prefix="cando_asan_"))
+                        v_env = {
+                            **run_env,
+                            "ASAN_OPTIONS": asan_options(asan_dir / "asan"),
+                        }
                     if kind == "lib" and runner_dir is not None:
                         v_cmd.extend(["--runner-root-dir", str(runner_dir.resolve())])
                     v_cmd.extend(["--rust-build-dir", str(build_release)])
@@ -754,7 +878,7 @@ class Cando2Runner:
                             run_process_isolated(
                                 v_cmd,
                                 cwd=working_dir,
-                                env=run_env,
+                                env=v_env,
                                 check=False,
                                 capture_output=True,
                                 text=True,
@@ -798,6 +922,17 @@ class Cando2Runner:
                     finally:
                         if temp_dir and temp_dir.exists():
                             shutil.rmtree(temp_dir, ignore_errors=True)
+                        if asan_dir is not None:
+                            reason = read_asan_reports(asan_dir, cwd)
+                            if reason is not None:
+                                sanitizer_findings.append(
+                                    Cando2VectorFinding(
+                                        name=str(rel_v)[: -len(".json")],
+                                        test_vector_path=v,
+                                        reason=reason,
+                                    )
+                                )
+                            shutil.rmtree(asan_dir, ignore_errors=True)
             else:
                 cmd = [
                     str(runner_exe.resolve()),
@@ -871,7 +1006,7 @@ class Cando2Runner:
 
             stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
             incorrect_testcases: list[Cando2TestCaseFailure] = []
-            crashed: list[Cando2CrashedVector] = []
+            crashed: list[Cando2VectorFinding] = []
 
             for key, result in report.items():
                 name = key[:-5] if key.endswith(".json") else key
@@ -889,7 +1024,7 @@ class Cando2Runner:
                     reason = crash_reason(result)
                     if reason is not None and vec_path is not None:
                         crashed.append(
-                            Cando2CrashedVector(
+                            Cando2VectorFinding(
                                 name=name, test_vector_path=vec_path, reason=reason
                             )
                         )
@@ -933,6 +1068,7 @@ class Cando2Runner:
                 skipped=stats["skipped"],
                 incorrect_testcases=incorrect_testcases,
                 crashed=crashed,
+                sanitizer_findings=sanitizer_findings,
                 coverage=coverage,
                 coverage_percent=coverage.lines.percent if coverage else None,
                 coverage_summary=coverage.model_dump() if coverage else None,

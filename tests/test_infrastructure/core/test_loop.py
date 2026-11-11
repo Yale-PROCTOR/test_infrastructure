@@ -7,7 +7,11 @@ from typing import Any, Literal, override
 from test_infrastructure.core.agents import FakeAgentBinary
 from test_infrastructure.core.agents.base import AgentExecutionResult
 from test_infrastructure.core.loop import ConvergenceLoop
-from test_infrastructure.core.models import EvaluationResult, TestGenConfig
+from test_infrastructure.core.models import (
+    EvaluationResult,
+    TestGenConfig,
+    VerificationRun,
+)
 from test_infrastructure.core.protocols import TestGenStrategy
 from test_infrastructure.core.render import render_evaluation
 from test_infrastructure.core.telemetry import (
@@ -1723,3 +1727,72 @@ def test_finalize_run_calls_agent_teardown_and_preserves_generator_scripts(
     assert not (tmp_path / "agent_config.json").exists()
     # Generator scripts are preserved for downstream pipeline reproducibility
     assert (tmp_path / "gen_vectors.py").exists()
+
+
+class _StrategyWithCheck(MockStrategy):
+    """A strategy whose own check (e.g. a sanitizer) reports `check`."""
+
+    def __init__(self, evals: list[EvaluationResult], check: EvaluationResult):
+        super().__init__(evals)
+        self.check = check
+        self.checked = 0
+
+    @override
+    def extra_verifications(
+        self, project_dir: Path, timeout_s: float
+    ) -> list[VerificationRun]:
+        self.checked += 1
+        return [VerificationRun(kind="asan", result=self.check)]
+
+
+def test_a_failed_strategy_check_blocks_convergence(
+    tmp_path: Path, monkeypatch
+) -> None:
+    strategy = _StrategyWithCheck(
+        [EvaluationResult(successes_count=2)],
+        EvaluationResult(successes_count=1, failures_count=1),
+    )
+    _relocation_patch(monkeypatch, [(True, EvaluationResult(successes_count=2))])
+    loop = ConvergenceLoop(
+        strategy, FakeAgentBinary(), TestGenConfig(attempts=0, build_timeout_s=300.0)
+    )
+    res = loop.run(tmp_path)
+
+    assert res.success is False
+    assert res.converged is False
+    assert [v.kind for v in res.final_evaluation.verifications] == [
+        "relocation",
+        "asan",
+    ]
+    assert res.final_evaluation.status == "failed"
+
+
+def test_strategy_checks_run_only_after_relocation_passed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    strategy = _StrategyWithCheck(
+        [EvaluationResult(successes_count=2)], EvaluationResult(successes_count=2)
+    )
+    _relocation_patch(monkeypatch, [(False, _failed_relocation_clone())])
+    loop = ConvergenceLoop(
+        strategy, FakeAgentBinary(), TestGenConfig(attempts=0, build_timeout_s=300.0)
+    )
+    res = loop.run(tmp_path)
+
+    assert strategy.checked == 0
+    assert [v.kind for v in res.final_evaluation.verifications] == ["relocation"]
+
+
+def test_a_passed_strategy_check_converges(tmp_path: Path, monkeypatch) -> None:
+    strategy = _StrategyWithCheck(
+        [EvaluationResult(successes_count=2)], EvaluationResult(successes_count=2)
+    )
+    _relocation_patch(monkeypatch, [(True, EvaluationResult(successes_count=2))])
+    loop = ConvergenceLoop(
+        strategy, FakeAgentBinary(), TestGenConfig(attempts=0, build_timeout_s=300.0)
+    )
+    res = loop.run(tmp_path)
+
+    assert res.converged is True
+    assert strategy.checked == 1
+    assert res.final_evaluation.passed

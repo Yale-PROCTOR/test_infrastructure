@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from test_infrastructure.cando2.models import Cando2CrashedVector, Cando2RunResult
+from test_infrastructure.cando2.models import Cando2RunResult, Cando2VectorFinding
 from test_infrastructure.cando2.prompts import build_cando2_prompt
 from test_infrastructure.cando2.strategy import Cando2Strategy
 from test_infrastructure.cando2.ub import crash_reason, is_draft, mark_has_ub
@@ -146,7 +146,7 @@ def test_completion_marks_the_crashed_drafts(tmp_path: Path, monkeypatch) -> Non
         successes=1,
         failures=2,
         crashed=[
-            Cando2CrashedVector(
+            Cando2VectorFinding(
                 name=p.stem, test_vector_path=p, reason="crashed with SIGABRT"
             )
             for p in (draft, sealed)

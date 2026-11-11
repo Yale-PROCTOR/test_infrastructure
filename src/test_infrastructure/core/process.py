@@ -57,6 +57,19 @@ VECTOR_OVERHEAD_S = 15.0
 RUN_OVERHEAD_S = 60.0
 
 
+# How much slower a vector runs under a sanitizer (AddressSanitizer: ~1.5-3x).
+SANITIZER_SLOWDOWN = 2.0
+
+
+def sanitized_vector_timeout(vector_timeout_s: float) -> float:
+    """Limit for one vector run against a sanitized build.
+
+    Derived from the vector's own limit, which keeps meaning "how long a vector may
+    take": the instrumented build is slower, not the vector (issue #14).
+    """
+    return vector_timeout_s * SANITIZER_SLOWDOWN
+
+
 def vector_run_timeout(n_vectors: int, vector_timeout_s: float) -> float:
     """Limit for one run of `n_vectors` vectors, each limited to `vector_timeout_s`.
 
