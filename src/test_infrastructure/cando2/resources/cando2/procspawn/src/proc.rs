@@ -312,6 +312,7 @@ impl Builder {
             recv: return_rx,
             state: Arc::new(ProcessHandleState::new(Some(process.id()))),
             process,
+            exit_status: None,
         })
     }
 }
@@ -363,6 +364,8 @@ pub struct ProcessHandle<T> {
     pub(crate) recv: IpcReceiver<Result<T, PanicInfo>>,
     pub(crate) process: process::Child,
     pub(crate) state: Arc<ProcessHandleState>,
+    /// How the process ended, once it has been waited for.
+    pub(crate) exit_status: Option<ExitStatus>,
 }
 
 fn is_ipc_timeout(err: &ipc_channel::ipc::TryRecvError) -> bool {
@@ -399,6 +402,7 @@ impl<T> ProcessHandle<T> {
     fn wait(&mut self) -> Result<ExitStatus, SpawnError> {
         let res = self.process.wait()?;
         self.state.exited.store(true, Ordering::SeqCst);
+        self.exit_status = Some(res);
         Ok(res)
     }
 }
@@ -548,6 +552,22 @@ impl<T: Serialize + DeserializeOwned> JoinHandle<T> {
         }
     }
 
+    /// Like `join`, but also returns how the process ended (`None` for pooled calls).
+    ///
+    /// Diverges from upstream: a child can send its result and still die afterwards
+    /// (e.g. glibc aborting on heap corruption in a later `free`), which `join` hides
+    /// (test_infrastructure issue #14).
+    pub fn join_with_status(self) -> (Result<T, SpawnError>, Option<ExitStatus>) {
+        match self.inner {
+            Ok(JoinHandleInner::Process(mut handle)) => {
+                let result = handle.join();
+                (result, handle.exit_status)
+            }
+            Ok(JoinHandleInner::Pooled(mut handle)) => (handle.join(), None),
+            Err(err) => (Err(err), None),
+        }
+    }
+
     /// Like `join` but with a timeout.
     ///
     /// On a timeout the child process is killed (pooled calls are cancelled), so the
@@ -555,23 +575,35 @@ impl<T: Serialize + DeserializeOwned> JoinHandle<T> {
     /// returned, the handle becomes unusable as well, and subsequent calls to either
     /// `join` or `join_timeout` will return an error.
     pub fn join_timeout(&mut self, timeout: Duration) -> Result<T, SpawnError> {
+        self.join_timeout_with_status(timeout).0
+    }
+
+    /// Like `join_timeout`, but also returns how the process ended (`None` for pooled
+    /// calls or when it was not waited for). See `join_with_status`.
+    pub fn join_timeout_with_status(
+        &mut self,
+        timeout: Duration,
+    ) -> (Result<T, SpawnError>, Option<ExitStatus>) {
         match self.inner {
             Ok(ref mut handle_inner) => {
-                let result = match handle_inner {
-                    JoinHandleInner::Process(ref mut handle) => handle.join_timeout(timeout),
-                    JoinHandleInner::Pooled(ref mut handle) => handle.join_timeout(timeout),
+                let (result, status) = match handle_inner {
+                    JoinHandleInner::Process(ref mut handle) => {
+                        let result = handle.join_timeout(timeout);
+                        (result, handle.exit_status)
+                    }
+                    JoinHandleInner::Pooled(ref mut handle) => (handle.join_timeout(timeout), None),
                 };
 
                 if result.is_ok() {
                     self.inner = Err(SpawnError::new_consumed());
                 }
 
-                result
+                (result, status)
             }
             Err(ref mut err) => {
                 let mut rv_err = SpawnError::new_consumed();
                 mem::swap(&mut rv_err, err);
-                Err(rv_err)
+                (Err(rv_err), None)
             }
         }
     }

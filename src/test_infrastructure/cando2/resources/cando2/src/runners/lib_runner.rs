@@ -190,12 +190,21 @@ impl<S: RunnableState<E>, E> LibRunOutput<S, E> {
 
 /// Convert the result we got from procspawn into a `LibRunOutput` trying
 /// to recover as much information about a failure as we can
+///
+/// `exit_status` is how the child ended, if known. A child that sent its state and
+/// then did not exit cleanly (e.g. glibc aborting on heap corruption in a later
+/// `free`) is treated as having produced no state, so the crash is reported rather
+/// than compared or completed (test_infrastructure issue #14).
 fn handle_spawn_res<S: RunnableState<E> + DeserializeOwned, E>(
     spawn_res: Result<S, SpawnError>,
+    exit_status: Option<ExitStatus>,
     common_out: CommonOutput,
     bench_info: &BenchInfo,
 ) -> Result<LibRunOutput<S, E>, BenchError> {
     match spawn_res {
+        Ok(_) if exit_status.is_some_and(|status| !status.success()) => {
+            Ok(LibRunOutput::new(None, false, exit_status, common_out))
+        }
         Ok(s) => Ok(LibRunOutput::new(Some(s), false, None, common_out)),
         Err(e) if e.is_timeout() => Ok(LibRunOutput::new(None, true, e.exit_status(), common_out)),
         Err(e) => {
@@ -293,14 +302,14 @@ fn fork_and_run<S: RunnableState<E> + DeserializeOwned, E>(
         }
     }
 
-    let spawn_res = match timeout {
+    let (spawn_res, exit_status) = match timeout {
         Some(t) => {
             log!(LogLevel::VERBOSE, "Running with timeout: {:?}", t);
-            handle.join_timeout(Duration::from_secs(t))
+            handle.join_timeout_with_status(Duration::from_secs(t))
         }
         None => {
             log!(LogLevel::VERBOSE, "Running with no timeout");
-            handle.join()
+            handle.join_with_status()
         }
     };
 
@@ -318,7 +327,7 @@ fn fork_and_run<S: RunnableState<E> + DeserializeOwned, E>(
         .map_err(BenchError::internal)?;
 
     let common_out = CommonOutput { stdout, stderr };
-    handle_spawn_res(spawn_res, common_out, bench_info)
+    handle_spawn_res(spawn_res, exit_status, common_out, bench_info)
 }
 
 pub struct LibRunner {
@@ -602,6 +611,44 @@ impl<
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    fn abort_output() -> CommonOutput {
+        CommonOutput {
+            stdout: String::new(),
+            stderr: "free(): invalid pointer\n".into(),
+        }
+    }
+
+    #[test]
+    fn a_state_followed_by_a_clean_exit_is_kept() {
+        let bench_info = BenchInfo::new(None).unwrap();
+        let out = handle_spawn_res::<(), ()>(
+            Ok(()),
+            Some(ExitStatus::from_raw(0)),
+            abort_output(),
+            &bench_info,
+        )
+        .unwrap();
+        assert!(out.state.is_some());
+        assert!(out.exit_status.is_none());
+    }
+
+    #[test]
+    fn a_state_followed_by_a_crash_is_dropped() {
+        // The child sent its state, then glibc aborted it (SIGABRT, core dumped);
+        // test_infrastructure issue #14.
+        let bench_info = BenchInfo::new(None).unwrap();
+        let out = handle_spawn_res::<(), ()>(
+            Ok(()),
+            Some(ExitStatus::from_raw(134)),
+            abort_output(),
+            &bench_info,
+        )
+        .unwrap();
+        assert!(out.state.is_none());
+        assert_eq!(out.exit_status.and_then(|s| s.signal()), Some(SIGABRT as i32));
+        assert!(!out.timed_out);
+    }
 
     #[test]
     fn test_find_library_path_primary_exists() {
