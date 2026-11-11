@@ -1404,3 +1404,26 @@ def test_generate_output_distinguishes_converged_from_passing_only(
     assert rc == 0
     assert "converged in" not in caplog.text
     assert "no attempt met the convergence criteria" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["run", "cando2"], (None, False)),
+        (["run", "cando2", "--sanitize", "address"], ("address", False)),
+        (["generate", "cando2"], ("address", True)),
+        (["generate", "cando2", "--sanitize", "none"], (None, True)),
+        (["generate", "cando2", "--no-sanitize-completion"], ("address", False)),
+    ],
+)
+def test_cli_sanitizer_defaults(
+    tmp_path: Path, argv: list[str], expected: tuple[str | None, bool]
+) -> None:
+    """cando2's generate gates on ASan and completes under it unless told not to."""
+    from test_infrastructure.main import build_cli_config
+
+    if argv[0] == "generate":
+        argv = [*argv, "--target-kind", "lib", "--in-place", "--agent", "fake"]
+    args = build_parser().parse_args([*argv, "--project-dir", str(tmp_path)])
+    config = build_cli_config(args)[1]
+    assert (config.sanitize, config.sanitize_completion) == expected

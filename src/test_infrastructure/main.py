@@ -429,13 +429,14 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
 
     target_kind = resolve_target_kind(project_dir, getattr(args, "target_kind", None))
     runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
-    # Unset, it takes the config's default (on for cando2's `generate`).
+    # Unset, these take the config's defaults (on for cando2's `generate`).
+    optional: dict[str, Any] = {}
     sanitize_completion = getattr(args, "sanitize_completion", None)
-    optional: dict[str, Any] = (
-        {}
-        if sanitize_completion is None
-        else {"sanitize_completion": sanitize_completion}
-    )
+    if sanitize_completion is not None:
+        optional["sanitize_completion"] = sanitize_completion
+    sanitize = getattr(args, "sanitize", None)
+    if sanitize is not None:
+        optional["sanitize"] = None if sanitize == "none" else sanitize
 
     try:
         config = TestGenConfig(
@@ -458,7 +459,6 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
             cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
             target_dir=resolve_cli_path(getattr(args, "target_dir", None)),
             vector_timeout_s=getattr(args, "vector_timeout", DEFAULT_VECTOR_TIMEOUT_S),
-            sanitize=getattr(args, "sanitize", None),
             **optional,
         )
     except Exception as e:

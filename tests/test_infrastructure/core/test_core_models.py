@@ -372,3 +372,16 @@ def test_sanitize_completion_explicit_value_wins() -> None:
     assert unset.sanitize_completion is True
     with pytest.raises(ValueError, match="sanitize_completion"):
         TestGenConfig(command="run", strategy="rstest", sanitize_completion=True)
+
+
+def test_sanitize_defaults_to_address_only_for_cando2_generate() -> None:
+    assert TestGenConfig(command="generate", agent="fake").sanitize == "address"
+    for command in ("run", "setup", "teardown"):
+        assert TestGenConfig(command=command).sanitize is None
+    rstest = TestGenConfig(command="generate", agent="fake", strategy="rstest")
+    assert rstest.sanitize is None
+    assert "sanitize" not in rstest.get_strategy_kwargs()
+    # An explicit None turns it off; `run` can still ask for it.
+    off = TestGenConfig(command="generate", agent="fake", sanitize=None)
+    assert off.sanitize is None
+    assert TestGenConfig(command="run", sanitize="address").sanitize == "address"

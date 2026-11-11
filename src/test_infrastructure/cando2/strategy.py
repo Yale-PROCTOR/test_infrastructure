@@ -174,11 +174,12 @@ class Cando2Strategy(TestGenStrategy):
         )
         parser.add_argument(
             "--sanitize",
-            choices=["address"],
+            choices=["address", "none"],
             default=None,
             help=(
                 "Also run the vectors under AddressSanitizer; a vector it reports on "
-                "fails the 'asan' verification (needs a nightly toolchain)"
+                "fails the 'asan' verification (needs a nightly toolchain, skipped "
+                "without one). Default: address for generate, none otherwise"
             ),
         )
         parser.add_argument(

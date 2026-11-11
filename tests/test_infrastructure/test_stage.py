@@ -813,11 +813,14 @@ def _stage_config(**config: object) -> TestGenConfig:
 def test_build_stage_config_sanitizer_options(tmp_path: Path) -> None:
     """The stage takes the same AddressSanitizer options as the CLI (issue #14)."""
     generate = _stage_config(command="generate", agent="fake")
-    assert generate.sanitize is None
-    assert generate.sanitize_completion is True
+    assert (generate.sanitize, generate.sanitize_completion) == ("address", True)
     assert generate.get_strategy_kwargs()["sanitize_completion"] is True
 
-    off = _stage_config(command="generate", agent="fake", sanitize_completion=False)
+    off = _stage_config(
+        command="generate", agent="fake", sanitize=None, sanitize_completion=False
+    )
+    assert (off.sanitize, off.sanitize_completion) == (None, False)
+    assert "sanitize" not in off.get_strategy_kwargs()
     assert "sanitize_completion" not in off.get_strategy_kwargs()
 
     run = _stage_config(command="run", sanitize="address")
@@ -828,7 +831,7 @@ def test_build_stage_config_sanitizer_options(tmp_path: Path) -> None:
     assert (strategy._sanitize, strategy._sanitize_completion) == ("address", False)
     strategy = build_strategy(generate)
     assert isinstance(strategy, Cando2Strategy)
-    assert (strategy._sanitize, strategy._sanitize_completion) == (None, True)
+    assert (strategy._sanitize, strategy._sanitize_completion) == ("address", True)
 
 
 def test_build_stage_config_runner_and_vectors_come_from_config(

@@ -144,7 +144,9 @@ class TestGenConfig(BaseModel):
     # Cargo target directory for the candidate's build (cando2 `run` only); None
     # means `<project>/target`.
     target_dir: Path | None = None
-    # Also run the vectors under a sanitizer (cando2 only).
+    # Also run the vectors under a sanitizer, a verification the run must pass
+    # (cando2 only). On by default for cando2's `generate`; an explicit `None` turns
+    # it off.
     sanitize: Literal["address"] | None = None
     # Run drafts under AddressSanitizer before completing them, and mark the ones it
     # reports on `has_ub` (cando2 only). On by default for cando2's `generate`.
@@ -168,12 +170,18 @@ class TestGenConfig(BaseModel):
             if "complete_vectors" not in data:
                 data = dict(data)
                 data["complete_vectors"] = data.get("command") == "generate"
+            # High-quality generation keeps UB out of the suite: cando2's `generate`
+            # completes drafts under ASan and gates convergence on the `asan` check.
+            cando2_generate = (
+                data.get("command") == "generate"
+                and data.get("strategy", "cando2") == "cando2"
+            )
             if data.get("sanitize_completion") is None:
                 data = dict(data)
-                data["sanitize_completion"] = (
-                    data.get("command") == "generate"
-                    and data.get("strategy", "cando2") == "cando2"
-                )
+                data["sanitize_completion"] = cando2_generate
+            if "sanitize" not in data:
+                data = dict(data)
+                data["sanitize"] = "address" if cando2_generate else None
         return data
 
     @model_validator(mode="after")
