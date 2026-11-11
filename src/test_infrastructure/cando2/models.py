@@ -23,6 +23,16 @@ class Cando2TestCaseFailure(BaseModel):
     test_vector_path: Path | None = None
 
 
+class Cando2CrashedVector(BaseModel):
+    """A vector whose process died of a signal (`ub.crash_reason`)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    test_vector_path: Path
+    reason: str
+
+
 class Cando2RunResult(BaseModel):
     model_config = ConfigDict(frozen=True)
     __test__ = False
@@ -32,6 +42,7 @@ class Cando2RunResult(BaseModel):
     errors: int = 0
     skipped: int = 0
     incorrect_testcases: list[Cando2TestCaseFailure] = Field(default_factory=list)
+    crashed: list[Cando2CrashedVector] = Field(default_factory=list)
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
     coverage: CoverageSummary | None = None

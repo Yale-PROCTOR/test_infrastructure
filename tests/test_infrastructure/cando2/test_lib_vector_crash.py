@@ -20,7 +20,7 @@ _RUNNER_MAIN = (
 
 # A negative `a` registers an `atexit` handler that aborts: the call returns, the
 # vector's process sends its state back and only then dies, like glibc aborting in
-# a later `free` after a heap overflow (issue #14).
+# a later `free` after a heap overflow.
 _LIB_RS = (
     'unsafe extern "C" {\n'
     '    fn atexit(cb: extern "C" fn()) -> i32;\n'
@@ -84,7 +84,7 @@ def needs_cargo() -> None:
 def test_a_lib_vector_that_dies_after_returning_its_state_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The state matched, so the crash after it went unnoticed (issue #14)."""
+    """The state matched, so the crash after it went unnoticed."""
     project = tmp_path / "crashy"
     _crashy_lib_project(
         project,
@@ -107,10 +107,13 @@ def test_a_lib_vector_that_dies_after_returning_its_state_fails(
 
 
 @pytest.mark.usefixtures("needs_cargo")
-def test_completion_does_not_seal_a_draft_that_crashes(
+def test_completion_marks_a_draft_that_crashes_has_ub(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Completion recorded such a crash's stderr as the expected output (issue #14)."""
+    """Completion recorded such a crash's stderr as the expected output.
+
+    Now the draft is not completed but kept, marked `has_ub`, so it is skipped.
+    """
     project = tmp_path / "crashy"
     _crashy_lib_project(
         project,
@@ -119,12 +122,12 @@ def test_completion_does_not_seal_a_draft_that_crashes(
 
     rc, result = _run(project, capsys, "--auto-complete")
 
-    assert rc == 1
-    assert [(f["name"], f["outcome"]) for f in result["failing_testcases"]] == [
-        ("crash", "UnknownFailure")
-    ]
+    assert rc == 0, result
+    assert (result["successes_count"], result["skipped_count"]) == (1, 1)
     draft = json.loads((project / "test_vectors" / "crash.json").read_text())
     assert draft == {
         "_auto_complete": True,
         "lib_state_in": {"a": -1, "b": 3, "ret": 0},
+        "has_ub": "testinfra: crashed with SIGABRT",
     }
+    assert result["warnings"] == []

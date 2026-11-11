@@ -94,6 +94,7 @@ def _build_instructions(kind: str) -> str:
    - Draft test vectors by specifying `lib_state_in` inputs and either omitting `lib_state_out` or setting `"_auto_complete": true`.
    - Running `.scripts/run_tests.sh` executes the function, automatically captures ground truth outputs into `lib_state_out`, and seals the vector on disk.
    - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate draft vectors in bulk into `test_vectors/` in one call, then run `.scripts/run_tests.sh` to seal them. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
+   - **Skipped vectors (`has_ub`)**: a draft the candidate crashes on (undefined behaviour) gets `"has_ub": "testinfra: <reason>"` and is skipped; keep the marker and avoid such inputs.
    - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...) covering edge cases, different input ranges, and error handling.
 5. **Relocatable Oracles (CRITICAL)**:
    - Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
@@ -120,6 +121,7 @@ def _build_instructions(kind: str) -> str:
    - Running `.scripts/run_tests.sh` automatically executes the candidate binary, records the ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
    - The harness automatically sanitizes workspace directory paths in captured outputs into portable forms.
    - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate draft vectors in bulk with `"_auto_complete": true` into `test_vectors/` in one call, then run `.scripts/run_tests.sh` to seal them. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
+   - **Skipped vectors (`has_ub`)**: a draft the candidate crashes on (undefined behaviour) gets `"has_ub": "testinfra: <reason>"` and is skipped; keep the marker and avoid such inputs.
 
 3. **Vector Structure & Assertions**:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).

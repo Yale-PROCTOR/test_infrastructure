@@ -16,6 +16,7 @@ import tomlkit
 
 from test_infrastructure.cando2.models import (
     DEFAULT_RUNNER_TOOLCHAIN,
+    Cando2CrashedVector,
     Cando2RunResult,
     Cando2TestCaseFailure,
 )
@@ -24,6 +25,7 @@ from test_infrastructure.cando2.preparer import (
     detect_project_kind,
     get_local_cando2_path,
 )
+from test_infrastructure.cando2.ub import crash_reason, mark_has_ub
 from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
 from test_infrastructure.core.models import DEFAULT_VECTOR_TIMEOUT_S
 from test_infrastructure.core.process import (
@@ -488,6 +490,10 @@ class Cando2Runner:
             bin_override=bin_override,
             lib_override=lib_override,
         )
+        # A draft the candidate crashed on was not completed: keep it, marked, rather
+        # than leave it failing or let a later run seal the crash (issue #14).
+        for crashed in res.crashed:
+            mark_has_ub(crashed.test_vector_path, crashed.reason)
         VectorSanitizer.sanitize_workspace(project_dir)
         return res
 
@@ -865,6 +871,7 @@ class Cando2Runner:
 
             stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
             incorrect_testcases: list[Cando2TestCaseFailure] = []
+            crashed: list[Cando2CrashedVector] = []
 
             for key, result in report.items():
                 name = key[:-5] if key.endswith(".json") else key
@@ -879,6 +886,13 @@ class Cando2Runner:
                         else test_vectors_dir / name
                     )
                     vec_path = vector_file if vector_file.exists() else None
+                    reason = crash_reason(result)
+                    if reason is not None and vec_path is not None:
+                        crashed.append(
+                            Cando2CrashedVector(
+                                name=name, test_vector_path=vec_path, reason=reason
+                            )
+                        )
                     # `_classify_outcome` already carries the diff as the message
                     # for comparison failures; do not emit the same text twice.
                     diff_str = truncate_middle(str(diff_val)) if diff_val else None
@@ -918,6 +932,7 @@ class Cando2Runner:
                 errors=stats["error"],
                 skipped=stats["skipped"],
                 incorrect_testcases=incorrect_testcases,
+                crashed=crashed,
                 coverage=coverage,
                 coverage_percent=coverage.lines.percent if coverage else None,
                 coverage_summary=coverage.model_dump() if coverage else None,
