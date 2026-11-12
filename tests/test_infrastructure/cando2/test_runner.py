@@ -153,6 +153,54 @@ def test_runner_run_tests_success(tmp_path: Path, monkeypatch) -> None:
     assert not (tmp_path / ".cando2_lib_report.json").exists()
 
 
+@pytest.mark.parametrize(
+    ("collect_coverage", "build_target"),
+    [(False, "target"), (True, "target/llvm-cov-target")],
+)
+def test_run_tests_reports_into_its_own_dir_next_to_the_build(
+    tmp_path: Path, monkeypatch, collect_coverage: bool, build_target: str
+) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[[bin]]\nname = "driver"\n'
+        'path = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    (vectors_dir / "1.json").write_text('{"argv": [], "rc": 0}', encoding="utf-8")
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "build_project", lambda *args, **kwargs: (True, [], ""))
+    monkeypatch.setattr(runner, "build_binrunner", lambda *args, **kwargs: tmp_path)
+    monkeypatch.setattr(runner, "_get_llvm_cov_env", lambda *args, **kwargs: None)
+    monkeypatch.setattr(runner, "_collect_coverage", lambda *args, **kwargs: None)
+
+    outputs: list[Path] = []
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        report = Path(cmd[cmd.index("--output") + 1])
+        outputs.append(report)
+        report.write_text(json.dumps({"1.json": {"result": "Pass"}}), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    for _ in range(2):
+        res = runner.run_tests(
+            tmp_path, timeout_s=10.0, collect_coverage=collect_coverage
+        )
+        assert res.successes == 1
+
+    first, second = outputs
+    assert first != second
+    for report in outputs:
+        assert report.parent.parent == tmp_path / build_target / "cando2"
+        assert not report.parent.exists()
+    assert not list(tmp_path.glob(".cando2_*_report.json"))
+
+
 def test_runner_run_tests_with_coverage(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',

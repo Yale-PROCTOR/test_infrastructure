@@ -585,10 +585,6 @@ class Cando2Runner:
                 execution_error=f"Failed to build cando2 runner: {e}",
             )
 
-        report_path = layout.report_path(subcommand)
-        if report_path.exists():
-            report_path.unlink()
-
         actual_vector_timeout = (
             vector_timeout_s if vector_timeout_s is not None else self.vector_timeout_s
         )
@@ -604,6 +600,13 @@ class Cando2Runner:
             or any(test_vectors_dir.rglob("setup"))
             or any(test_vectors_dir.rglob("resources"))
         )
+
+        # Each run reports into its own directory next to the build it tests, so
+        # concurrent runs of one project never read or delete each other's report.
+        report_root = target_dir / "cando2"
+        report_root.mkdir(parents=True, exist_ok=True)
+        report_dir = Path(tempfile.mkdtemp(prefix="report_", dir=report_root))
+        report_path = report_dir / "report.json"
 
         try:
             report: dict[str, Any] = {}
@@ -887,6 +890,7 @@ class Cando2Runner:
                 coverage_summary=coverage.model_dump() if coverage else None,
             )
         finally:
+            shutil.rmtree(report_dir, ignore_errors=True)
             if collect_coverage:
                 for p in cwd.glob("*.profraw"):
                     with contextlib.suppress(OSError):
