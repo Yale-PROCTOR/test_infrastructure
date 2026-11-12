@@ -39,6 +39,14 @@ pub struct TopLevelOptions {
     #[arg(long, value_name = "PATH")]
     pub rust_root_dir: Option<PathBuf>,
 
+    /// Directory holding the Rust candidate's build outputs (the binary or shared
+    /// library), e.g. `<cargo target-dir>/release`. Defaults to
+    /// `<rust-root-dir>/target/release`. Diverges from upstream: only test_infrastructure
+    /// passes it, pointing at the build it just made, so runs with different builds of
+    /// one project never load each other's library.
+    #[arg(long, value_name = "PATH")]
+    pub rust_build_dir: Option<PathBuf>,
+
     /// Direct path to the reference C project root.
     #[arg(long, value_name = "PATH")]
     pub c_root_dir: Option<PathBuf>,

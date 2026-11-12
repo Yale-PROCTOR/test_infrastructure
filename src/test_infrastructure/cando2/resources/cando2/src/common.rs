@@ -14,6 +14,10 @@ pub struct HarnessContext {
     pub test_vector_dir: PathBuf,
     /// Direct root directory of the Rust project (if running Rust)
     pub rust_root_dir: Option<PathBuf>,
+    /// Overrides `<rust_root_dir>/target/release` as the Rust build directory.
+    /// Diverges from upstream; set only by test_infrastructure.
+    #[serde(default)]
+    pub rust_build_dir: Option<PathBuf>,
     /// Direct root directory of the C project (if running C)
     pub c_root_dir: Option<PathBuf>,
     /// Direct root directory of the runner harness crate (for library tests)
@@ -32,6 +36,7 @@ impl HarnessContext {
         Ok(Self {
             test_vector_dir,
             rust_root_dir: opts.rust_root_dir.clone(),
+            rust_build_dir: opts.rust_build_dir.clone(),
             c_root_dir: opts.c_root_dir.clone(),
             runner_root_dir: opts.runner_root_dir.clone(),
         })
@@ -41,11 +46,14 @@ impl HarnessContext {
     ///
     /// # Args
     /// `run_rust`: if we're looking for the Rust build directory or C.
-    /// When `run_rust == true`, resolves `<rust_root_dir>/target/release`.
+    /// When `run_rust == true`, resolves `rust_build_dir` if set, else
+    /// `<rust_root_dir>/target/release`.
     /// When `run_rust == false`, resolves `<c_root_dir>/build-ninja` if present, else `<c_root_dir>`.
     pub fn get_build_dir(&self, run_rust: bool) -> PathBuf {
         if run_rust {
-            if let Some(r) = &self.rust_root_dir {
+            if let Some(b) = &self.rust_build_dir {
+                b.clone()
+            } else if let Some(r) = &self.rust_root_dir {
                 r.join("target").join("release")
             } else {
                 PathBuf::from("target").join("release")
@@ -98,6 +106,31 @@ mod tests {
 
         assert_eq!(ctx.get_build_dir(true), rust_dir.join("target").join("release"));
         assert_eq!(ctx.get_build_dir(false), c_dir);
+    }
+
+    #[test]
+    fn test_rust_build_dir_overrides_target_release() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let rust_dir = root.join("my_rust");
+        let build_dir = rust_dir.join("target").join("asan").join("release");
+        let vectors = root.join("v");
+
+        let args = [
+            "--",
+            "--test-vectors-dir",
+            vectors.to_str().unwrap(),
+            "--rust-root-dir",
+            rust_dir.to_str().unwrap(),
+            "--rust-build-dir",
+            build_dir.to_str().unwrap(),
+            "bin",
+        ];
+        let opts = crate::cli::parse_args(&args).unwrap();
+        let ctx = HarnessContext::from_opts(&opts).unwrap();
+
+        assert!(opts.rust);
+        assert_eq!(ctx.get_build_dir(true), build_dir);
     }
 
     #[test]

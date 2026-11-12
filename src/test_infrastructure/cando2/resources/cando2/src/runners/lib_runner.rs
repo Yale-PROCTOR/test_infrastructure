@@ -616,6 +616,7 @@ mod tests {
         let ctx = HarnessContext {
             test_vector_dir: root.join("test_vectors"),
             rust_root_dir: Some(root.to_path_buf()),
+            rust_build_dir: None,
             c_root_dir: None,
             runner_root_dir: None,
         };
@@ -637,6 +638,7 @@ mod tests {
         let ctx = HarnessContext {
             test_vector_dir: root.join("test_vectors"),
             rust_root_dir: Some(root.to_path_buf()),
+            rust_build_dir: None,
             c_root_dir: None,
             runner_root_dir: None,
         };
@@ -672,6 +674,7 @@ mod tests {
         let ctx = HarnessContext {
             test_vector_dir: root.join("test_vectors"),
             rust_root_dir: Some(root.to_path_buf()),
+            rust_build_dir: None,
             c_root_dir: None,
             runner_root_dir: None,
         };
@@ -694,6 +697,7 @@ mod tests {
         let ctx = HarnessContext {
             test_vector_dir: root.join("test_vectors"),
             rust_root_dir: Some(root.to_path_buf()),
+            rust_build_dir: None,
             c_root_dir: None,
             runner_root_dir: None,
         };
@@ -712,6 +716,7 @@ mod tests {
         let ctx = HarnessContext {
             test_vector_dir: root.join("test_vectors"),
             rust_root_dir: Some(root.to_path_buf()),
+            rust_build_dir: None,
             c_root_dir: None,
             runner_root_dir: None,
         };
