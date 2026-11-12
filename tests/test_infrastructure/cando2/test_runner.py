@@ -947,6 +947,19 @@ def test_is_cargo_compiler_override() -> None:
         is True
     )
 
+    # Cargo settings that change what is built
+    for key, value in [
+        ("CARGO_PROFILE_RELEASE_DEBUG", "true"),
+        ("CARGO_PROFILE_RELEASE_OPT_LEVEL", "0"),
+        ("CARGO_BUILD_TARGET", "x86_64-unknown-linux-musl"),
+        ("CARGO_BUILD_TARGET_DIR", "/elsewhere"),
+        ("CARGO_INCREMENTAL", "1"),
+        ("CARGO_UNSTABLE_BUILD_STD", "std"),
+    ]:
+        assert is_cargo_compiler_override(key, value) is True, key
+    # ... but not how fast it is built
+    assert is_cargo_compiler_override("CARGO_BUILD_JOBS", "4") is False
+
     # CARGO_TARGET_* compiler overrides
     assert (
         is_cargo_compiler_override(
@@ -970,6 +983,12 @@ def test_is_cargo_compiler_override() -> None:
         is_cargo_compiler_override("CARGO_REGISTRIES_CRATES_IO_TOKEN", "token") is False
     )
     assert is_cargo_compiler_override("HTTP_PROXY", "http://proxy:8080") is False
+    assert is_cargo_compiler_override("CARGO_HOME", "/home/u/.cargo") is False
+    assert is_cargo_compiler_override("CARGO_NET_OFFLINE", "true") is False
+    assert (
+        is_cargo_compiler_override("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", "cc")
+        is False
+    )
     assert is_cargo_compiler_override("NIX_LD_LIBRARY_PATH", "/nix/lib") is False
 
 
@@ -989,6 +1008,8 @@ def test_get_runner_env_isolation(monkeypatch) -> None:
         "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", "/usr/bin/valgrind"
     )
     monkeypatch.setenv("LLVM_PROFILE_FILE", "default.profraw")
+    # The caller's profile for the candidate (an instrumented build with debug info)
+    monkeypatch.setenv("CARGO_PROFILE_RELEASE_DEBUG", "true")
 
     # Set system, linker, toolchain, and auth variables that MUST be preserved
     monkeypatch.setenv("PATH", "/custom/bin:/usr/bin")
@@ -1033,6 +1054,7 @@ def test_get_runner_env_isolation(monkeypatch) -> None:
     assert "CARGO_BUILD_RUSTFLAGS" not in env
     assert "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS" not in env
     assert "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER" not in env
+    assert "CARGO_PROFILE_RELEASE_DEBUG" not in env
     assert "LLVM_PROFILE_FILE" not in env
 
 

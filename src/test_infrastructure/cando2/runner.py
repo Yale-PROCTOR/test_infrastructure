@@ -108,17 +108,28 @@ _COMPILER_OVERRIDE_EXACT: frozenset[str] = frozenset(
         "RUSTC",
         "RUSTC_WORKSPACE_WRAPPER",
         "LLVM_PROFILE_FILE",
+        "CARGO_INCREMENTAL",
     }
 )
 
-_COMPILER_OVERRIDE_PREFIXES: tuple[str, ...] = ("CARGO_BUILD_RUST",)
+# Cargo settings that change what is built (profile, target, flags, unstable
+# features), as opposed to how fast or from where.
+_COMPILER_OVERRIDE_PREFIXES: tuple[str, ...] = (
+    "CARGO_BUILD_",
+    "CARGO_PROFILE_",
+    "CARGO_UNSTABLE_",
+)
 
 
 def is_cargo_compiler_override(key: str, value: str = "") -> bool:
-    """Detects if an env var overrides rustc, compiler flags, or wrappers.
+    """Detects if an env var changes how Cargo builds: rustc, its flags or wrappers,
+    the profile, the target or unstable features.
 
-    Strips variables intended for candidate crate instrumentation while preserving
-    ambient system, host linker, proxy, and auth environment variables.
+    These are the caller's settings for the candidate (e.g. an instrumented build
+    with debug info); the harness's own tools must not follow them, or runs with
+    different settings would rebuild and replace the one shared runner executable.
+    Ambient system, parallelism (`CARGO_BUILD_JOBS`), host linker, proxy, registry
+    and auth variables are kept.
     """
     if key in _COMPILER_OVERRIDE_EXACT:
         return True
@@ -126,6 +137,8 @@ def is_cargo_compiler_override(key: str, value: str = "") -> bool:
         # Preserve benign caching wrappers (sccache); strip instrumenters
         return Path(value).name != "sccache"
     if key.startswith(_COMPILER_OVERRIDE_PREFIXES):
+        if key == "CARGO_BUILD_JOBS":
+            return False
         return not (
             key == "CARGO_BUILD_RUSTC_WRAPPER" and Path(value).name == "sccache"
         )
