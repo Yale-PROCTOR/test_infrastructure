@@ -141,6 +141,9 @@ class TestGenConfig(BaseModel):
     vector_timeout_s: float = Field(default=DEFAULT_VECTOR_TIMEOUT_S, gt=0.0)
     runner: Path | None = None
     cando2_path: Path | None = None
+    # Cargo target directory for the candidate's build (cando2 `run` only); None
+    # means `<project>/target`.
+    target_dir: Path | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -170,6 +173,10 @@ class TestGenConfig(BaseModel):
             and (not self.model or not self.model.strip())
         ):
             raise ValueError("`model` is required when `command` is 'generate'.")
+        if self.target_dir is not None and (
+            self.command != "run" or self.strategy != "cando2"
+        ):
+            raise ValueError("`target_dir` is only supported by `run` with cando2.")
         return self
 
     def get_strategy_kwargs(self) -> dict[str, Any]:
@@ -183,6 +190,8 @@ class TestGenConfig(BaseModel):
             kwargs["runner"] = self.runner
         if self.cando2_path is not None:
             kwargs["cando2_path"] = self.cando2_path
+        if self.target_dir is not None:
+            kwargs["target_dir"] = self.target_dir
         return kwargs
 
 

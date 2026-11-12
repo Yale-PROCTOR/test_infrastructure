@@ -212,6 +212,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     run_p.add_argument(
+        "--target-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Cargo target directory for the candidate's build (cando2); default "
+            "<project>/target. Concurrent runs of one project whose builds differ "
+            "(e.g. an instrumented one) need different directories."
+        ),
+    )
+    run_p.add_argument(
         "--auto-complete",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -439,6 +449,7 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
             vectors=vectors_path,
             runner=runner_path,
             cando2_path=resolve_cli_path(getattr(args, "cando_path", None)),
+            target_dir=resolve_cli_path(getattr(args, "target_dir", None)),
             vector_timeout_s=getattr(args, "vector_timeout", DEFAULT_VECTOR_TIMEOUT_S),
         )
     except Exception as e:

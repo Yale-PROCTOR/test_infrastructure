@@ -94,6 +94,7 @@ class Cando2Strategy(TestGenStrategy):
         runner: Path | None = None,
         runner_toolchain: str = DEFAULT_RUNNER_TOOLCHAIN,
         vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
+        target_dir: Path | None = None,
     ) -> None:
         self._runner = Cando2Runner(
             cando2_path=cando2_path,
@@ -101,6 +102,7 @@ class Cando2Strategy(TestGenStrategy):
             bin_override=bin_override,
             lib_override=lib_override,
             vector_timeout_s=vector_timeout_s,
+            target_dir=target_dir,
         )
         self._cando2_path = cando2_path
         self._initial_runner = runner

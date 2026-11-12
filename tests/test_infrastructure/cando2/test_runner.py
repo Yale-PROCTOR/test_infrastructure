@@ -201,6 +201,133 @@ def test_run_tests_reports_into_its_own_dir_next_to_the_build(
     assert not list(tmp_path.glob(".cando2_*_report.json"))
 
 
+@pytest.mark.parametrize(
+    ("given_target", "collect_coverage", "build_target"),
+    [
+        (None, False, "target"),
+        (None, True, "target/llvm-cov-target"),
+        ("elsewhere", False, "elsewhere"),
+        ("elsewhere", True, "elsewhere/llvm-cov-target"),
+    ],
+)
+def test_run_tests_builds_and_loads_the_candidate_in_the_target_dir(
+    tmp_path: Path,
+    monkeypatch,
+    given_target: str | None,
+    collect_coverage: bool,
+    build_target: str,
+) -> None:
+    project = tmp_path / "project"
+    (project / "test_vectors").mkdir(parents=True)
+    (project / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
+        encoding="utf-8",
+    )
+    (project / "test_vectors" / "1.json").write_text(
+        '{"lib_state_in": {}, "lib_state_out": {}}', encoding="utf-8"
+    )
+    (project / "runner").mkdir()
+    (project / "runner" / "Cargo.toml").write_text(
+        '[package]\nname = "demo_runner"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+
+    built_into: list[Path] = []
+
+    def fake_build(project_dir, target_dir, *args, **kwargs):
+        built_into.append(target_dir)
+        (target_dir / "release").mkdir(parents=True, exist_ok=True)
+        (target_dir / "release" / "libdemo.so").write_text("so", encoding="utf-8")
+        return True, [], ""
+
+    runner = Cando2Runner(target_dir=tmp_path / given_target if given_target else None)
+    monkeypatch.setattr(runner, "build_project", fake_build)
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *a, **k: tmp_path)
+    monkeypatch.setattr(runner, "_get_llvm_cov_env", lambda *a, **k: None)
+    monkeypatch.setattr(runner, "_collect_coverage", lambda *a, **k: None)
+
+    commands: list[list[str]] = []
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        commands.append(cmd)
+        report = Path(cmd[cmd.index("--output") + 1])
+        report.write_text(json.dumps({"1.json": {"result": "Pass"}}), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    res = runner.run_tests(project, timeout_s=10.0, collect_coverage=collect_coverage)
+    assert res.successes == 1
+
+    base = project if given_target is None else tmp_path
+    expected_build = base / build_target
+    assert built_into == [expected_build]
+    (cmd,) = commands
+    assert cmd[cmd.index("--rust-build-dir") + 1] == str(expected_build / "release")
+    # The library aliases sit next to the build the runner loads.
+    assert (expected_build / "release" / "librust.so").exists()
+    if given_target is not None:
+        assert not (project / "target").exists()
+    elif collect_coverage:
+        # Nothing is copied back into the default build any more.
+        assert not (project / "target" / "release").exists()
+
+
+def test_run_tests_puts_an_override_in_the_target_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    project = tmp_path / "project"
+    (project / "test_vectors").mkdir(parents=True)
+    (project / "Cargo.toml").write_text(
+        '[package]\nname = "demo_bin"\nversion = "0.1.0"\n\n'
+        '[[bin]]\nname = "driver"\npath = "src/main.rs"\n',
+        encoding="utf-8",
+    )
+    (project / "test_vectors" / "1.json").write_text(
+        '{"argv": [], "rc": 0}', encoding="utf-8"
+    )
+    fake_bin = tmp_path / "custom_driver"
+    fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+
+    target = tmp_path / "other_target"
+    runner = Cando2Runner(bin_override=fake_bin, target_dir=target)
+    monkeypatch.setattr(runner, "build_binrunner", lambda *a, **k: tmp_path)
+
+    commands: list[list[str]] = []
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        commands.append(cmd)
+        report = Path(cmd[cmd.index("--output") + 1])
+        report.write_text(json.dumps({"1.json": {"result": "Pass"}}), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+
+    res = runner.run_tests(project, timeout_s=10.0)
+    assert res.successes == 1
+    assert (target / "release" / "driver").exists()
+    assert not (project / "target").exists()
+    (cmd,) = commands
+    assert cmd[cmd.index("--rust-build-dir") + 1] == str(target / "release")
+
+
+def test_llvm_cov_runs_in_the_target_dir(tmp_path: Path, monkeypatch) -> None:
+    seen_envs: list[dict[str, str]] = []
+
+    def mock_run(cmd, *args, **kwargs):
+        seen_envs.append(kwargs.get("env") or {})
+        return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="")
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(subprocess, "run", mock_run)
+    target = tmp_path / "other_target"
+
+    Cando2Runner._get_llvm_cov_env(tmp_path, target)
+    Cando2Runner._collect_coverage(tmp_path, target, timeout_s=10.0)
+
+    assert [env.get("CARGO_TARGET_DIR") for env in seen_envs] == [str(target)] * 2
+
+
 def test_runner_run_tests_with_coverage(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',

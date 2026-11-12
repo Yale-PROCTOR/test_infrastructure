@@ -595,6 +595,46 @@ def test_cli_target_kind_is_optional(
     assert build_cli_config(args)[1].target_kind == expected
 
 
+def test_run_target_dir_is_resolved_from_the_caller(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from test_infrastructure.main import build_cli_config
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    caller_dir = tmp_path / "caller"
+    caller_dir.mkdir()
+    monkeypatch.setenv("PWD", str(caller_dir))
+
+    args = build_parser().parse_args(
+        ["run", "cando2", "--project-dir", str(project_dir), "--target-dir", "t/x"]
+    )
+    assert build_cli_config(args)[1].target_dir == caller_dir / "t" / "x"
+
+    unset = build_parser().parse_args(
+        ["run", "cando2", "--project-dir", str(project_dir)]
+    )
+    assert build_cli_config(unset)[1].target_dir is None
+
+
+def test_run_target_dir_with_rstest_is_a_usage_error(tmp_path: Path) -> None:
+    from test_infrastructure.main import CliUsageError, build_cli_config
+
+    project_dir = tmp_path / "my_project"
+    project_dir.mkdir()
+    (project_dir / "Cargo.toml").write_text(
+        '[package]\nname = "my_project"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    args = build_parser().parse_args(
+        ["run", "rstest", "--project-dir", str(project_dir), "--target-dir", "/tmp/t"]
+    )
+    with pytest.raises(CliUsageError, match="target_dir"):
+        build_cli_config(args)
+
+
 def test_main_cli_teardown_cando2(monkeypatch, tmp_path: Path) -> None:
     from test_infrastructure.cando2.strategy import Cando2Strategy
 

@@ -129,6 +129,7 @@ class Cando2Runner:
         bin_override: Path | None = None,
         lib_override: Path | None = None,
         vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
+        target_dir: Path | None = None,
     ) -> None:
         self.cando2_path = (
             cando2_path.resolve() if cando2_path else get_local_cando2_path()
@@ -137,6 +138,7 @@ class Cando2Runner:
         self.bin_override = bin_override
         self.lib_override = lib_override
         self.vector_timeout_s = vector_timeout_s
+        self.target_dir = target_dir
         self._binrunner_exe: Path | None = None
 
     def _get_runner_env(self) -> dict[str, str]:
@@ -151,7 +153,12 @@ class Cando2Runner:
         return env
 
     @staticmethod
-    def _get_llvm_cov_env(cwd: Path) -> dict[str, str] | None:
+    def _llvm_cov_process_env(target_root: Path) -> dict[str, str]:
+        """`cargo llvm-cov` keeps its build in `<CARGO_TARGET_DIR>/llvm-cov-target`."""
+        return {**os.environ, "CARGO_TARGET_DIR": str(target_root)}
+
+    @staticmethod
+    def _get_llvm_cov_env(cwd: Path, target_root: Path) -> dict[str, str] | None:
         if shutil.which("cargo-llvm-cov") is None:
             logger.debug("cargo-llvm-cov not found in PATH")
             return None
@@ -159,6 +166,7 @@ class Cando2Runner:
             proc = run_process_isolated(
                 ["cargo", "llvm-cov", "show-env", "--release", "--sh"],
                 cwd=cwd,
+                env=Cando2Runner._llvm_cov_process_env(target_root),
                 capture_output=True,
                 text=True,
                 check=False,
@@ -185,7 +193,7 @@ class Cando2Runner:
                         v = v[1:-1]
                     env_vars[k.strip()] = v.strip()
 
-            cov_prof_dir = cwd / "target" / "llvm-cov-target"
+            cov_prof_dir = target_root / "llvm-cov-target"
             cov_prof_dir.mkdir(parents=True, exist_ok=True)
             env_vars["LLVM_PROFILE_FILE"] = str(cov_prof_dir / "%p-%16m.profraw")
             return env_vars
@@ -194,7 +202,9 @@ class Cando2Runner:
             return None
 
     @staticmethod
-    def _collect_coverage(cwd: Path, timeout_s: float) -> CoverageSummary | None:
+    def _collect_coverage(
+        cwd: Path, target_root: Path, timeout_s: float
+    ) -> CoverageSummary | None:
         if shutil.which("cargo-llvm-cov") is None:
             return None
         try:
@@ -208,6 +218,7 @@ class Cando2Runner:
                     "--release",
                 ],
                 cwd=cwd,
+                env=Cando2Runner._llvm_cov_process_env(target_root),
                 capture_output=True,
                 text=True,
                 check=False,
@@ -442,6 +453,7 @@ class Cando2Runner:
         bin_override: Path | None = None,
         lib_override: Path | None = None,
         complete_vectors: bool = False,
+        target_dir: Path | None = None,
     ) -> Cando2RunResult:
         cwd = project_dir.resolve()
         layout = Cando2Layout(cwd)
@@ -458,10 +470,17 @@ class Cando2Runner:
         bin_over = bin_override or self.bin_override
         lib_over = lib_override or self.lib_override
 
-        cov_env = self._get_llvm_cov_env(cwd) if collect_coverage else None
-        target_dir = (
-            cwd / "target" / "llvm-cov-target" if collect_coverage else cwd / "target"
+        # The candidate is built into, and loaded from, `target_root` (default
+        # `<project>/target`): runs whose builds differ (e.g. an instrumented one) must
+        # use different directories, or one would load the other's library.
+        target_root = (target_dir or self.target_dir or cwd / "target").resolve()
+        cov_env = self._get_llvm_cov_env(cwd, target_root) if collect_coverage else None
+        # The directory given to `cargo build --target-dir`, and the one the cando2
+        # runner loads the candidate from.
+        build_target = (
+            target_root / "llvm-cov-target" if collect_coverage else target_root
         )
+        build_release = build_target / "release"
 
         if bin_over is not None:
             resolved_bin = bin_over.resolve()
@@ -469,29 +488,19 @@ class Cando2Runner:
                 return Cando2RunResult(
                     execution_error=f"Override binary not found at {resolved_bin}",
                 )
-            target_release = cwd / "target" / "release"
-            target_release.mkdir(parents=True, exist_ok=True)
-            safe_copy_file(resolved_bin, target_release / "driver")
-            if collect_coverage:
-                cov_release = target_dir / "release"
-                cov_release.mkdir(parents=True, exist_ok=True)
-                safe_copy_file(resolved_bin, cov_release / "driver")
+            build_release.mkdir(parents=True, exist_ok=True)
+            safe_copy_file(resolved_bin, build_release / "driver")
         elif lib_over is not None:
             resolved_lib = lib_over.resolve()
             if not resolved_lib.exists():
                 return Cando2RunResult(
                     execution_error=f"Override library not found at {resolved_lib}",
                 )
-            target_release = cwd / "target" / "release"
-            target_release.mkdir(parents=True, exist_ok=True)
-            safe_copy_file(resolved_lib, target_release / resolved_lib.name)
-            if collect_coverage:
-                cov_release = target_dir / "release"
-                cov_release.mkdir(parents=True, exist_ok=True)
-                safe_copy_file(resolved_lib, cov_release / resolved_lib.name)
+            build_release.mkdir(parents=True, exist_ok=True)
+            safe_copy_file(resolved_lib, build_release / resolved_lib.name)
         else:
             ok, comp_errs, exec_err = self.build_project(
-                cwd, target_dir, timeout_s, extra_env=cov_env
+                cwd, build_target, timeout_s, extra_env=cov_env
             )
             if not ok:
                 # rustc diagnostics live in `compiler_errors`; only fall back to the
@@ -500,15 +509,6 @@ class Cando2Runner:
                     compiler_errors=comp_errs,
                     execution_error="cargo build failed" if comp_errs else exec_err,
                 )
-
-            if collect_coverage:
-                std_release = cwd / "target" / "release"
-                std_release.mkdir(parents=True, exist_ok=True)
-                src_release = target_dir / "release"
-                if src_release.exists():
-                    for item in src_release.iterdir():
-                        if item.is_file():
-                            safe_copy_file(item, std_release / item.name)
 
         runner_dir = layout.find_runner_dir() if kind == "lib" else None
         if kind == "lib":
@@ -523,49 +523,31 @@ class Cando2Runner:
                     if match:
                         requested_lib = f"lib{match.group(1)}.so"
 
-            std_release = cwd / "target" / "release"
-            if std_release.exists():
-                for so_file in list(std_release.glob("*.so")):
+            if build_release.exists():
+                for so_file in list(build_release.glob("*.so")):
                     if so_file.name != "librust.so":
-                        librust = std_release / "librust.so"
+                        librust = build_release / "librust.so"
                         if not librust.exists():
                             safe_copy_file(so_file, librust)
                     if requested_lib and so_file.name != requested_lib:
-                        req_target = std_release / requested_lib
+                        req_target = build_release / requested_lib
                         if not req_target.exists():
                             safe_copy_file(so_file, req_target)
-            if collect_coverage:
-                cov_release = target_dir / "release"
-                if cov_release.exists():
-                    for so_file in list(cov_release.glob("*.so")):
-                        if so_file.name != "librust.so":
-                            cov_librust = cov_release / "librust.so"
-                            if not cov_librust.exists():
-                                safe_copy_file(so_file, cov_librust)
-                        if requested_lib and so_file.name != requested_lib:
-                            cov_req_target = cov_release / requested_lib
-                            if not cov_req_target.exists():
-                                safe_copy_file(so_file, cov_req_target)
 
         candidate_bin: Path | None = None
         if kind == "bin":
-            if bin_over is not None:
-                candidate_bin = (cwd / "target" / "release" / "driver").resolve()
-            else:
-                std_driver = cwd / "target" / "release" / "driver"
-                if std_driver.exists():
-                    candidate_bin = std_driver.resolve()
-                else:
-                    target_release = cwd / "target" / "release"
-                    if target_release.exists():
-                        for f in target_release.iterdir():
-                            if (
-                                f.is_file()
-                                and os.access(f, os.X_OK)
-                                and not f.name.endswith(".so")
-                            ):
-                                candidate_bin = f.resolve()
-                                break
+            std_driver = build_release / "driver"
+            if std_driver.exists():
+                candidate_bin = std_driver.resolve()
+            elif build_release.exists():
+                for f in build_release.iterdir():
+                    if (
+                        f.is_file()
+                        and os.access(f, os.X_OK)
+                        and not f.name.endswith(".so")
+                    ):
+                        candidate_bin = f.resolve()
+                        break
 
         try:
             if kind == "lib":
@@ -603,7 +585,7 @@ class Cando2Runner:
 
         # Each run reports into its own directory next to the build it tests, so
         # concurrent runs of one project never read or delete each other's report.
-        report_root = target_dir / "cando2"
+        report_root = build_target / "cando2"
         report_root.mkdir(parents=True, exist_ok=True)
         report_dir = Path(tempfile.mkdtemp(prefix="report_", dir=report_root))
         report_path = report_dir / "report.json"
@@ -693,6 +675,7 @@ class Cando2Runner:
                     ]
                     if kind == "lib" and runner_dir is not None:
                         v_cmd.extend(["--runner-root-dir", str(runner_dir.resolve())])
+                    v_cmd.extend(["--rust-build-dir", str(build_release)])
                     v_cmd.extend(
                         [
                             "--log-level",
@@ -770,6 +753,7 @@ class Cando2Runner:
                 ]
                 if kind == "lib" and runner_dir is not None:
                     cmd.extend(["--runner-root-dir", str(runner_dir.resolve())])
+                cmd.extend(["--rust-build-dir", str(build_release)])
                 cmd.extend(
                     [
                         "--log-level",
@@ -877,7 +861,7 @@ class Cando2Runner:
                 and stats["failure"] == 0
                 and stats["error"] == 0
             ):
-                coverage = self._collect_coverage(cwd, timeout_s)
+                coverage = self._collect_coverage(cwd, target_root, timeout_s)
 
             return Cando2RunResult(
                 successes=stats["success"],
@@ -895,9 +879,8 @@ class Cando2Runner:
                 for p in cwd.glob("*.profraw"):
                     with contextlib.suppress(OSError):
                         p.unlink()
-                target_llvm = cwd / "target"
-                if target_llvm.exists():
-                    for p in target_llvm.rglob("*.profraw"):
+                if target_root.exists():
+                    for p in target_root.rglob("*.profraw"):
                         with contextlib.suppress(OSError):
                             p.unlink()
 

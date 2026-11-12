@@ -112,6 +112,36 @@ def test_test_gen_config_aliases_and_strategy_kwargs() -> None:
     assert strategy.name == "cando2"
 
 
+def test_test_gen_config_target_dir_reaches_the_cando2_runner() -> None:
+    from test_infrastructure.cando2.strategy import Cando2Strategy
+    from test_infrastructure.core.models import TestGenConfig
+    from test_infrastructure.core.registry import build_strategy
+
+    cfg = TestGenConfig(command="run", strategy="cando2", target_dir=Path("/tmp/t"))
+    strategy = build_strategy(cfg)
+    assert isinstance(strategy, Cando2Strategy)
+    assert strategy._runner.target_dir == Path("/tmp/t")
+
+    # Unset, the strategies do not receive it at all.
+    assert "target_dir" not in TestGenConfig().get_strategy_kwargs()
+
+
+@pytest.mark.parametrize(
+    ("command", "strategy"), [("run", "rstest"), ("setup", "cando2")]
+)
+def test_test_gen_config_target_dir_is_only_for_cando2_run(
+    command: str, strategy: str
+) -> None:
+    from pydantic import ValidationError
+
+    from test_infrastructure.core.models import TestGenConfig
+
+    with pytest.raises(ValidationError, match="target_dir"):
+        TestGenConfig.model_validate(
+            {"command": command, "strategy": strategy, "target_dir": "/tmp/t"}
+        )
+
+
 def test_test_gen_run_result() -> None:
     eval_res = EvaluationResult(successes_count=3)
     run_res = TestGenRunResult(
