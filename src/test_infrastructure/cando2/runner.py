@@ -35,6 +35,7 @@ from test_infrastructure.core.process import (
 )
 from test_infrastructure.core.sanitizer import VectorSanitizer
 from test_infrastructure.core.text import cap_messages, truncate_middle
+from test_infrastructure.rstest.preparer import get_crate_name
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,22 @@ def safe_copy_file(src: Path, dest: Path) -> None:
     """Copies src to dest, unlinking dest first to prevent ETXTBSY on binaries."""
     dest.unlink(missing_ok=True)
     shutil.copy2(src, dest)
+
+
+def copy_if_changed(src: Path, dest: Path) -> None:
+    """Copies src to dest unless dest is already a copy of it.
+
+    `safe_copy_file` keeps the size and mtime, so a dest that differs in either is
+    not a copy of the current src (e.g. src was rebuilt, or is an older override).
+    """
+    if dest.exists():
+        src_stat, dest_stat = src.stat(), dest.stat()
+        if (
+            src_stat.st_size == dest_stat.st_size
+            and src_stat.st_mtime_ns == dest_stat.st_mtime_ns
+        ):
+            return
+    safe_copy_file(src, dest)
 
 
 def extract_compiler_errors(output: str) -> list[str]:
@@ -286,15 +303,33 @@ class Cando2Runner:
             return False, [], str(e)
 
     @staticmethod
+    def _candidate_library(
+        project_dir: Path, build_release: Path, override_name: str | None
+    ) -> Path | None:
+        """The candidate's shared library in `build_release`, if there is one.
+
+        The override when one was given, else the crate's own `lib<name>.so`, else
+        (an unexpected layout) the newest library that is not the `librust.so` alias.
+        """
+        if not build_release.is_dir():
+            return None
+        crate = get_crate_name(project_dir / "Cargo.toml").replace("-", "_")
+        for name in (override_name, f"lib{crate}.so"):
+            if name and (build_release / name).is_file():
+                return build_release / name
+        libraries = [so for so in build_release.glob("*.so") if so.name != "librust.so"]
+        if not libraries:
+            return None
+        return max(libraries, key=lambda so: so.stat().st_mtime_ns)
+
+    @staticmethod
     def _copy_so_deps(target_dir: Path) -> None:
         """Copies any .so libraries from deps/ to release/ if present."""
         release_dir = target_dir / "release"
         deps_dir = release_dir / "deps"
         if deps_dir.exists():
             for so_file in deps_dir.glob("*.so"):
-                dest = release_dir / so_file.name
-                if not dest.exists() or so_file.stat().st_mtime > dest.stat().st_mtime:
-                    safe_copy_file(so_file, dest)
+                copy_if_changed(so_file, release_dir / so_file.name)
 
     def _generate_runner_manifest(
         self, project_dir: Path, runner_dir: Path
@@ -523,16 +558,17 @@ class Cando2Runner:
                     if match:
                         requested_lib = f"lib{match.group(1)}.so"
 
-            if build_release.exists():
-                for so_file in list(build_release.glob("*.so")):
-                    if so_file.name != "librust.so":
-                        librust = build_release / "librust.so"
-                        if not librust.exists():
-                            safe_copy_file(so_file, librust)
-                    if requested_lib and so_file.name != requested_lib:
-                        req_target = build_release / requested_lib
-                        if not req_target.exists():
-                            safe_copy_file(so_file, req_target)
+            library = self._candidate_library(
+                cwd,
+                build_release,
+                lib_over.resolve().name if lib_over is not None else None,
+            )
+            if library is not None:
+                # The runner may ask for the library under another name; the aliases
+                # are refreshed from the current build, never left from an older one.
+                for alias in ("librust.so", requested_lib):
+                    if alias and alias != library.name:
+                        copy_if_changed(library, build_release / alias)
 
         candidate_bin: Path | None = None
         if kind == "bin":

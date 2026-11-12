@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import pytest
 from test_infrastructure.cando2.models import Cando2RunResult
 from test_infrastructure.cando2.runner import (
     Cando2Runner,
+    copy_if_changed,
     extract_compiler_errors,
     is_cargo_compiler_override,
     safe_copy_file,
@@ -819,6 +821,104 @@ def test_runner_run_tests_requested_lib_alias(tmp_path: Path, monkeypatch) -> No
     assert res.successes == 1
     assert (target_rel / "libcustom_crypto.so").exists()
     assert (target_rel / "librust.so").exists()
+
+
+def _lib_project_requesting(root: Path, requested: str) -> Path:
+    """A lib project whose crate builds `libdriver.so` and whose runner asks for
+    `lib<requested>.so`; returns its `target/release`."""
+    (root / "Cargo.toml").write_text(
+        '[package]\nname = "demo_lib"\nversion = "0.1.0"\n\n'
+        '[lib]\nname = "driver"\ncrate-type = ["cdylib"]\n',
+        encoding="utf-8",
+    )
+    (root / "test_vectors").mkdir()
+    (root / "test_vectors" / "1.json").write_text(
+        '{"lib_state_in": {}}', encoding="utf-8"
+    )
+    (root / "runner" / "src").mkdir(parents=True)
+    (root / "runner" / "Cargo.toml").write_text(
+        '[package]\nname = "runner"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (root / "runner" / "src" / "main.rs").write_text(
+        f'harness! {{ library: "{requested}", symbol: "init" }}\n', encoding="utf-8"
+    )
+    release = root / "target" / "release"
+    release.mkdir(parents=True)
+    return release
+
+
+def _write_old(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+    os.utime(path, (1_000_000, 1_000_000))
+
+
+def _run_lib_project(runner: Cando2Runner, project: Path, monkeypatch) -> None:
+    monkeypatch.setattr(runner, "build_custom_runner", lambda *a, **k: project)
+
+    def mock_run_cando(cmd, *args, **kwargs):
+        report = Path(cmd[cmd.index("--output") + 1])
+        report.write_text(json.dumps({"1.json": {"result": "Pass"}}), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run_cando)
+    assert runner.run_tests(project, timeout_s=10.0).successes == 1
+
+
+@pytest.mark.parametrize("requested", ["custom_crypto", "driver"])
+def test_run_tests_refreshes_aliases_left_by_an_older_build(
+    tmp_path: Path, monkeypatch, requested: str
+) -> None:
+    release = _lib_project_requesting(tmp_path, requested)
+    _write_old(release / "librust.so", "old build")
+    _write_old(release / "libcustom_crypto.so", "old build")
+
+    runner = Cando2Runner()
+
+    def rebuild(project_dir, target_dir, *args, **kwargs):
+        (target_dir / "release" / "libdriver.so").write_text("new", encoding="utf-8")
+        return True, [], ""
+
+    monkeypatch.setattr(runner, "build_project", rebuild)
+    _run_lib_project(runner, tmp_path, monkeypatch)
+
+    assert (release / "libdriver.so").read_text(encoding="utf-8") == "new"
+    assert (release / "librust.so").read_text(encoding="utf-8") == "new"
+    expected = "new" if requested == "custom_crypto" else "old build"
+    assert (release / "libcustom_crypto.so").read_text(encoding="utf-8") == expected
+
+
+def test_run_tests_refreshes_aliases_from_an_older_override(
+    tmp_path: Path, monkeypatch
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    release = _lib_project_requesting(project, "custom_crypto")
+    (release / "libdriver.so").write_text("newer build", encoding="utf-8")
+    (release / "librust.so").write_text("newer build", encoding="utf-8")
+    (release / "libcustom_crypto.so").write_text("newer build", encoding="utf-8")
+    override = tmp_path / "libinstrumented.so"
+    _write_old(override, "override")
+
+    runner = Cando2Runner(lib_override=override)
+    _run_lib_project(runner, project, monkeypatch)
+
+    for alias in ("librust.so", "libcustom_crypto.so"):
+        assert (release / alias).read_text(encoding="utf-8") == "override"
+    assert (release / "libdriver.so").read_text(encoding="utf-8") == "newer build"
+
+
+def test_copy_if_changed_skips_an_existing_copy(tmp_path: Path) -> None:
+    src, dest = tmp_path / "src.so", tmp_path / "dest.so"
+    src.write_text("a", encoding="utf-8")
+    copy_if_changed(src, dest)
+    inode = dest.stat().st_ino
+    copy_if_changed(src, dest)
+    assert dest.stat().st_ino == inode
+
+    src.write_text("b", encoding="utf-8")
+    os.utime(src, (2_000_000_000, 2_000_000_000))
+    copy_if_changed(src, dest)
+    assert dest.read_text(encoding="utf-8") == "b"
 
 
 def test_is_cargo_compiler_override() -> None:
