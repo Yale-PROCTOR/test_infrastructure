@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -67,14 +68,25 @@ def build_stage_config(stage_input: StageInput) -> TestGenConfig:
     # which this stage does not consume. A cando2 runner or external vectors are
     # selected explicitly via the `runner` / `vectors` config keys.
 
-    # Project manifest fallbacks for runner and target_kind
+    # Project metadata for runner and target_kind
     src_rust = stage_input.inputs.rust_project
     if src_rust and src_rust.exists():
         if "runner" not in raw_config:
             runner_from_manifest = read_project_runner(src_rust)
             if runner_from_manifest:
                 raw_config["runner"] = runner_from_manifest
-        if "target_kind" not in raw_config:
+        proctor_manifest = src_rust / "proctor.toml"
+        if proctor_manifest.exists():
+            project_kind = tomllib.loads(
+                proctor_manifest.read_text(encoding="utf-8")
+            ).get("target_kind")
+            if project_kind not in ("library", "executable"):
+                raise ValueError(
+                    "proctor.toml target_kind must be 'library' or 'executable', "
+                    f"got {project_kind!r}"
+                )
+            raw_config["target_kind"] = "lib" if project_kind == "library" else "bin"
+        elif "target_kind" not in raw_config:
             declared_kind = resolve_declared_target_kind(src_rust)
             if declared_kind:
                 raw_config["target_kind"] = declared_kind
@@ -140,6 +152,10 @@ def build_stage_output(
                 ),
             )
 
+    config_used = dict(stage_input.config)
+    if config.target_kind is not None:
+        config_used["target_kind"] = config.target_kind
+
     return StageOutput(
         status=status,
         stage_id=stage_input.stage_id,
@@ -147,7 +163,7 @@ def build_stage_output(
             rust_project=delivered_rust if success else None,
             artifacts_dir=stage_input.outputs.artifacts_dir,
         ),
-        config_used=stage_input.config,
+        config_used=config_used,
         models=models,
         usage=usage,
         metrics=metrics,

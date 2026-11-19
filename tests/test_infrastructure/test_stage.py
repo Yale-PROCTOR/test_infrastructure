@@ -19,6 +19,112 @@ from test_infrastructure.rstest.strategy import RstestStrategy
 from test_infrastructure.stage import build_stage_config, run_stage
 
 
+@pytest.mark.parametrize(
+    ("project_kind", "target_kind"), [("library", "lib"), ("executable", "bin")]
+)
+@pytest.mark.parametrize("command", ["generate", "run"])
+@pytest.mark.parametrize("configured_kind", [None, "lib", "bin"])
+def test_stage_config_uses_proctor_target_kind(
+    tmp_path: Path,
+    project_kind: str,
+    target_kind: str,
+    command: str,
+    configured_kind,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (tmp_path / "proctor.toml").write_text(f'target_kind = "{project_kind}"\n')
+    stale_kind = "bin" if target_kind == "lib" else "lib"
+    (tmp_path / "testinfra.toml").write_text(
+        f'strategy = "cando2"\ntarget_kind = "{stale_kind}"\n'
+    )
+    config = {"command": command, "agent": "fake"}
+    if configured_kind is not None:
+        config["target_kind"] = configured_kind
+    stage_in = StageInput(
+        run_id="run-target-kind",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=tmp_path),
+        config=config,
+    )
+
+    assert build_stage_config(stage_in).target_kind == target_kind
+    assert f"using '{stale_kind}'" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "manifest", ['target_kind = "lib"\n', 'target_name = "demo"\n', "target_kind ="]
+)
+def test_stage_config_rejects_invalid_proctor_target_kind(
+    tmp_path: Path, manifest: str
+) -> None:
+    (tmp_path / "proctor.toml").write_text(manifest)
+    stage_in = StageInput(
+        run_id="run-invalid-target-kind",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=tmp_path),
+        config={"target_kind": "bin"},
+    )
+
+    with pytest.raises(ValueError):
+        build_stage_config(stage_in)
+
+
+@pytest.mark.parametrize("configured_kind", [None, "bin"])
+def test_stage_config_without_proctor_retains_target_kind_resolution(
+    tmp_path: Path, configured_kind
+) -> None:
+    (tmp_path / "testinfra.toml").write_text(
+        'strategy = "cando2"\ntarget_kind = "lib"\n'
+    )
+    config = {} if configured_kind is None else {"target_kind": configured_kind}
+    stage_in = StageInput(
+        run_id="run-standalone-target-kind",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=tmp_path),
+        config=config,
+    )
+
+    assert build_stage_config(stage_in).target_kind == (configured_kind or "lib")
+
+
+@pytest.mark.parametrize(
+    ("project_kind", "target_kind"), [("library", "lib"), ("executable", "bin")]
+)
+def test_stage_setup_persists_proctor_target_kind(
+    tmp_path: Path, project_kind: str, target_kind: str
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n'
+        '[lib]\npath = "lib.rs"\n'
+        '[[bin]]\nname = "driver"\npath = "main.rs"\n'
+    )
+    (source / "lib.rs").write_text('pub extern "C" fn api() -> i32 { 1 }\n')
+    (source / "main.rs").write_text("fn main() {}\n")
+    (source / "proctor.toml").write_text(f'target_kind = "{project_kind}"\n')
+    input_file = tmp_path / "stage_input.json"
+    output_file = tmp_path / "stage_output.json"
+    output_project = tmp_path / "output"
+    StageInput(
+        run_id="run-proctor-setup",
+        stage_id="test_generation",
+        inputs=InputArtifacts(rust_project=source),
+        outputs=OutputDestinations(rust_project=output_project),
+        config={
+            "command": "setup",
+            "target_kind": "bin" if target_kind == "lib" else "lib",
+        },
+    ).write(input_file)
+
+    assert run_stage(input_file, output_file) == 0
+    manifest = tomllib.loads((output_project / "testinfra.toml").read_text())
+    assert manifest["target_kind"] == target_kind
+    assert (output_project / "runner/src/main.rs").is_file() == (target_kind == "lib")
+    assert StageOutput.read(output_file).config_used["target_kind"] == target_kind
+    assert not (source / "testinfra.toml").exists()
+
+
 def test_run_stage_missing_rust_project(tmp_path: Path) -> None:
     input_file = tmp_path / "stage_input.json"
     output_file = tmp_path / "stage_output.json"
