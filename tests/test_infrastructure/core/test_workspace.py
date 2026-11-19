@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -175,6 +176,38 @@ def test_clean_directory_with_preserve(tmp_path: Path) -> None:
     assert (artifacts / "log.txt").exists()
     assert not (work / "file.txt").exists()
     assert not scratch.exists()
+
+
+def test_checkpoint_delivery_without_automatic_maintenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "Cargo.toml").write_text('[package]\nname = "demo"\n')
+    WorkspaceManager._run_git_cmd(project, ["init", "-b", "main"])
+    WorkspaceManager._run_git_cmd(
+        project, ["config", "--local", "maintenance.auto", "true"]
+    )
+    trace = tmp_path / "git-trace.jsonl"
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+
+    checkpoint = WorkspaceManager.create_checkpoint(project, "finalized workspace")
+    delivered = WorkspaceManager.deliver_project(
+        project, tmp_path / "delivered", clean_workspace=True
+    )
+
+    assert (delivered / "Cargo.toml").read_text() == '[package]\nname = "demo"\n'
+    assert not project.exists()
+    assert (
+        WorkspaceManager._run_git_cmd(delivered, ["rev-parse", "HEAD"]).stdout.strip()
+        == checkpoint
+    )
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    assert not any(
+        event.get("event") == "child_start"
+        and event.get("argv", [])[1:3] == ["maintenance", "run"]
+        for event in events
+    )
 
 
 def test_git_checkpoint_and_revert(tmp_path: Path) -> None:

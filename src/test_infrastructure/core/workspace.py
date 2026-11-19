@@ -297,6 +297,11 @@ class WorkspaceManager:
         if not git_dir.exists():
             cls._run_git_cmd(project_dir, ["init", "-b", "main"])
 
+        # Prevent background repacking from racing with project delivery.
+        cls._run_git_cmd(
+            project_dir, ["config", "--local", "maintenance.auto", "false"]
+        )
+
         # Configure local git user/email if not set
         cls._run_git_cmd(project_dir, ["config", "user.name", "TestGen Agent"])
         cls._run_git_cmd(project_dir, ["config", "user.email", "testgen@proctor.local"])
