@@ -78,7 +78,7 @@ def _processes_with_marker(marker: str) -> list[int]:
 def test_timed_out_lib_vector_is_killed_by_the_runner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A timed-out lib vector's process outlived `run` for hours (issue #10).
+    """A timed-out lib vector's process outlived `run` for hours.
 
     testinfra's own group kill is turned off, so only the runner (procspawn's
     `join_timeout`) can stop the vector.
@@ -124,7 +124,7 @@ def test_timed_out_lib_vector_is_killed_by_the_runner(
 def test_a_stopped_run_keeps_the_vectors_that_finished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A run stopped part-way dropped every result (issue #11).
+    """A run stopped part-way dropped every result.
 
     The run's own limit is shortened so it stops while `slow` runs (its vector
     limit is long); cando2's per-vector report keeps `fast`, which ran first.

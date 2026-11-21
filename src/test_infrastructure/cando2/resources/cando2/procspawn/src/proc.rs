@@ -437,7 +437,7 @@ impl<T: Serialize + DeserializeOwned> ProcessHandle<T> {
                     } else {
                         // Diverges from upstream, which leaves the process running: a
                         // timed-out lib vector then outlived the runner and was only
-                        // stopped by the OOM killer (test_infrastructure issue #10).
+                        // stopped by the OOM killer.
                         // Kill and reap it, as `PooledHandle::join_timeout` does.
                         self.kill().ok();
                         return Err(SpawnError::new_timeout());
@@ -555,8 +555,7 @@ impl<T: Serialize + DeserializeOwned> JoinHandle<T> {
     /// Like `join`, but also returns how the process ended (`None` for pooled calls).
     ///
     /// Diverges from upstream: a child can send its result and still die afterwards
-    /// (e.g. glibc aborting on heap corruption in a later `free`), which `join` hides
-    /// (test_infrastructure issue #14).
+    /// (e.g. glibc aborting on heap corruption in a later `free`), which `join` hides.
     pub fn join_with_status(self) -> (Result<T, SpawnError>, Option<ExitStatus>) {
         match self.inner {
             Ok(JoinHandleInner::Process(mut handle)) => {

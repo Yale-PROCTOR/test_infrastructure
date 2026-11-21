@@ -65,7 +65,7 @@ def sanitized_vector_timeout(vector_timeout_s: float) -> float:
     """Limit for one vector run against a sanitized build.
 
     Derived from the vector's own limit, which keeps meaning "how long a vector may
-    take": the instrumented build is slower, not the vector (issue #14).
+    take": the instrumented build is slower, not the vector.
     """
     return vector_timeout_s * SANITIZER_SLOWDOWN
 
@@ -162,7 +162,7 @@ def run_process_isolated(
         raise
 
     # Whatever the command left running (e.g. a timed-out cando2 lib vector, or a
-    # forking candidate's children) would outlive this call; see issue #10.
+    # forking candidate's children) would outlive this call.
     _kill_process_tree(proc)
 
     retcode = proc.poll()

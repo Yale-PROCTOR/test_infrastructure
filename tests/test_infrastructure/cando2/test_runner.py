@@ -1121,7 +1121,7 @@ def test_runner_run_tests_vector_timeout_decoupling(
     # vector_run_timeout: 2 * (10 + 15) + 60
     assert call2["kwargs"]["timeout"] == 110
 
-    # 3. The build limit does not cap the vector run (issue #11)
+    # 3. The build limit does not cap the vector run
     captured_calls.clear()
     runner.run_tests(tmp_path, timeout_s=900.0, vector_timeout_s=1800.0)
     assert captured_calls[0]["cmd"][timeout_flag_idx] == "1800"
@@ -1158,7 +1158,7 @@ def _stub_builds(runner: Cando2Runner, tmp_path: Path, monkeypatch) -> None:
 def test_run_tests_keeps_the_vectors_that_finished_when_the_run_is_stopped(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """A stopped run dropped every result as "not run" (issue #11).
+    """A stopped run dropped every result as "not run".
 
     cando2 rewrites its report after each vector; the vectors in it are kept,
     and only the rest are failures, not run, with the reason.

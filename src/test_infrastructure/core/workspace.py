@@ -547,7 +547,7 @@ class WorkspaceManager:
         """Generate an executable .scripts/run_tests.sh script for the workspace.
 
         `sanitize_completion` makes the agent's own completions mark the drafts
-        AddressSanitizer reports on, as the loop's do (cando2; issue #14).
+        AddressSanitizer reports on, as the loop's do (cando2).
         """
         scripts_dir = project_dir / ".scripts"
         scripts_dir.mkdir(parents=True, exist_ok=True)

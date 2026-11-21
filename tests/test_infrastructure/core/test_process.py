@@ -116,7 +116,7 @@ def _assert_gone(pid: int) -> None:
 
 
 def test_run_process_isolated_kills_what_is_left_after_a_normal_return() -> None:
-    """A timed-out lib vector's process outlived the runner (issue #10)."""
+    """A timed-out lib vector's process outlived the runner."""
     res = run_process_isolated(
         [sys.executable, "-c", _left_behind_child_script()], text=True
     )

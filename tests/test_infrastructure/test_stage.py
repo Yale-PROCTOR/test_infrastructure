@@ -811,7 +811,7 @@ def _stage_config(**config: object) -> TestGenConfig:
 
 
 def test_build_stage_config_sanitizer_options(tmp_path: Path) -> None:
-    """The stage takes the same AddressSanitizer options as the CLI (issue #14)."""
+    """The stage takes the same AddressSanitizer options as the CLI."""
     generate = _stage_config(command="generate", agent="fake")
     assert (generate.sanitize, generate.sanitize_completion) == ("address", True)
     assert generate.get_strategy_kwargs()["sanitize_completion"] is True

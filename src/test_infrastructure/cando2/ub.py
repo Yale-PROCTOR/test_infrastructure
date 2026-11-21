@@ -1,4 +1,4 @@
-"""Marking test vectors on which the candidate shows undefined behaviour (issue #14).
+"""Marking test vectors on which the candidate shows undefined behaviour.
 
 A draft vector's expected outputs are recorded from the candidate. If the candidate
 crashes on it, there is nothing trustworthy to record, so the vector is kept with a

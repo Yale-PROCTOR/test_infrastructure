@@ -1,4 +1,4 @@
-"""Running test vectors under AddressSanitizer (issue #14).
+"""Running test vectors under AddressSanitizer.
 
 A crash only shows the undefined behaviour that happens to corrupt something glibc
 checks. AddressSanitizer reports an out-of-bounds access, a use after free or a double

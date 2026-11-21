@@ -14,7 +14,7 @@ from test_infrastructure.main import main
 pytestmark = pytest.mark.slow
 
 # One byte written past a 4-byte block: glibc never notices, so the vector passes
-# natively; only AddressSanitizer reports it (issue #14).
+# natively; only AddressSanitizer reports it.
 _OVERFLOW = (
     'unsafe extern "C" {\n'
     "    fn malloc(n: usize) -> *mut u8;\n"

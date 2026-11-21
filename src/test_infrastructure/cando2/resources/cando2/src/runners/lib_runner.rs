@@ -194,7 +194,7 @@ impl<S: RunnableState<E>, E> LibRunOutput<S, E> {
 /// `exit_status` is how the child ended, if known. A child that sent its state and
 /// then did not exit cleanly (e.g. glibc aborting on heap corruption in a later
 /// `free`) is treated as having produced no state, so the crash is reported rather
-/// than compared or completed (test_infrastructure issue #14).
+/// than compared or completed.
 fn handle_spawn_res<S: RunnableState<E> + DeserializeOwned, E>(
     spawn_res: Result<S, SpawnError>,
     exit_status: Option<ExitStatus>,
@@ -635,8 +635,7 @@ mod tests {
 
     #[test]
     fn a_state_followed_by_a_crash_is_dropped() {
-        // The child sent its state, then glibc aborted it (SIGABRT, core dumped);
-        // test_infrastructure issue #14.
+        // The child sent its state, then glibc aborted it (SIGABRT, core dumped).
         let bench_info = BenchInfo::new(None).unwrap();
         let out = handle_spawn_res::<(), ()>(
             Ok(()),

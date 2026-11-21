@@ -66,8 +66,8 @@ def test_lib_runner_template_builds_against_vendored_crate(
 def test_vendored_cando2_unit_tests_pass(tmp_path: Path) -> None:
     """The vendored cando2 crate must pass its full library unit test suite.
 
-    Exercises test vector deserialization (including descriptive `has_ub` skipping,
-    issue #09), output completion, runner harnesses, and reporting.
+    Exercises test vector deserialization (including descriptive `has_ub` skipping),
+    output completion, runner harnesses, and reporting.
     """
     if shutil.which("cargo") is None:
         pytest.skip("cargo is not installed")

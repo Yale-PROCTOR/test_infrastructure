@@ -563,7 +563,7 @@ class Cando2Runner:
 
         With `sanitize`, the drafts first run under AddressSanitizer, and those it
         reports on are marked `has_ub` (so they are skipped, not sealed) before the
-        completion run (issue #14). A sanitized build that cannot be made is logged
+        completion run. A sanitized build that cannot be made is logged
         and the completion goes on without it.
         """
         if (
@@ -583,7 +583,7 @@ class Cando2Runner:
             lib_override=lib_override,
         )
         # A draft the candidate crashed on was not completed: keep it, marked, rather
-        # than leave it failing or let a later run seal the crash (issue #14).
+        # than leave it failing or let a later run seal the crash.
         for crashed in res.crashed:
             mark_has_ub(crashed.test_vector_path, crashed.reason)
         VectorSanitizer.sanitize_workspace(project_dir)
@@ -787,7 +787,7 @@ class Cando2Runner:
             actual_vector_timeout = sanitized_vector_timeout(actual_vector_timeout)
         per_vector_timeout = max(1, int(actual_vector_timeout))
         # Each vector stops at its own limit; `timeout_s` (the build limit) does not
-        # cap the run (issue #11).
+        # cap the run.
         overall_timeout = vector_run_timeout(len(test_vectors), per_vector_timeout)
 
         run_env = get_deterministic_env(extra_env=cov_env)

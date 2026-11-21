@@ -29,7 +29,7 @@ from test_infrastructure.core.render import render_verification
 
 PROJECT = Path("/work/proj")
 
-# Trimmed from a real report on B03_organic/cc_dequeue_lib (issue #14).
+# Trimmed from a real report on B03_organic/cc_dequeue_lib.
 OVERFLOW_REPORT = f"""\
 =================================================================
 ==1338886==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b9290de0158 at pc 0x55a3b62c9a3e bp 0x7ffd05041a20 sp 0x7ffd050411e0

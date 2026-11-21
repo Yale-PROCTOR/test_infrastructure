@@ -24,7 +24,7 @@ _ABORT_STDERR = {"stdout": "", "stderr": "free(): invalid pointer\n"}
 @pytest.mark.parametrize(
     ("result", "expected"),
     [
-        # glibc's abort after heap corruption, core dumped (issue #14).
+        # glibc's abort after heap corruption, core dumped.
         (
             {"result": "UnknownFailure", "wait_status": 134, "output": _ABORT_STDERR},
             "crashed with SIGABRT: free(): invalid pointer",

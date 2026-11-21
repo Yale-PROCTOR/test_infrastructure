@@ -487,7 +487,7 @@ fn write_atomically(path: &Path, contents: &str) -> Result<(), CandoError> {
 /// Rewrites the report file with the vectors run so far.
 ///
 /// Diverges from upstream, which writes the report only once every vector has run: a caller
-/// that stops a long run (test_infrastructure's run time limit, issue #11) then lost every result.
+/// that stops a long run (test_infrastructure's run time limit) then lost every result.
 /// A failed write only costs that progress, so it is logged and the run goes on.
 fn write_progress_report<S, E>(
     report: &HashMap<Option<String>, TestOutcome<S, E>>,
@@ -561,7 +561,7 @@ pub fn run_all_tests<
 
     // Otherwise we need to load the test vectors
     // Diverges from upstream, which runs them in `HashMap` order: run them in name order, so a
-    // run stopped part-way keeps a predictable prefix (test_infrastructure issue #11).
+    // run stopped part-way keeps a predictable prefix.
     let mut test_vectors: Vec<_> = TestVector::load_vectors(test_vector_dir, vector_names)?
         .into_iter()
         .collect();
