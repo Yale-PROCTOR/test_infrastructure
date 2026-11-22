@@ -293,7 +293,7 @@ def test_execute_run_attaches_the_strategy_checks(tmp_path: Path) -> None:
     mock_strat = _make_mock_strategy()
     mock_strat.is_converged.side_effect = lambda e, min_coverage=None: e.passed
     check = VerificationRun(
-        kind="asan", result=EvaluationResult(successes_count=2, failures_count=1)
+        kind="ub", result=EvaluationResult(successes_count=2, failures_count=1)
     )
     mock_strat.extra_verifications.return_value = [check]
     cfg = TestGenConfig(command="run", strategy="cando2")

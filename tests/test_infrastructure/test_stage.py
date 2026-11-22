@@ -810,28 +810,22 @@ def _stage_config(**config: object) -> TestGenConfig:
     )
 
 
-def test_build_stage_config_sanitizer_options(tmp_path: Path) -> None:
-    """The stage takes the same AddressSanitizer options as the CLI."""
+def test_build_stage_config_check_ub(tmp_path: Path) -> None:
+    """The stage takes the same UB-check option as the CLI."""
     generate = _stage_config(command="generate", agent="fake")
-    assert (generate.sanitize, generate.sanitize_completion) == ("address", True)
-    assert generate.get_strategy_kwargs()["sanitize_completion"] is True
+    assert generate.check_ub is True
+    assert generate.get_strategy_kwargs()["check_ub"] is True
 
-    off = _stage_config(
-        command="generate", agent="fake", sanitize=None, sanitize_completion=False
-    )
-    assert (off.sanitize, off.sanitize_completion) == (None, False)
-    assert "sanitize" not in off.get_strategy_kwargs()
-    assert "sanitize_completion" not in off.get_strategy_kwargs()
+    off = _stage_config(command="generate", agent="fake", check_ub=False)
+    assert off.check_ub is False
+    assert "check_ub" not in off.get_strategy_kwargs()
 
-    run = _stage_config(command="run", sanitize="address")
-    assert run.sanitize_completion is False
-    assert run.get_strategy_kwargs()["sanitize"] == "address"
+    run = _stage_config(command="run")
+    assert run.check_ub is False
+    run = _stage_config(command="run", check_ub=True)
     strategy = build_strategy(run)
     assert isinstance(strategy, Cando2Strategy)
-    assert (strategy._sanitize, strategy._sanitize_completion) == ("address", False)
-    strategy = build_strategy(generate)
-    assert isinstance(strategy, Cando2Strategy)
-    assert (strategy._sanitize, strategy._sanitize_completion) == ("address", True)
+    assert strategy._check_ub is True
 
 
 def test_build_stage_config_runner_and_vectors_come_from_config(

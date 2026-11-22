@@ -7,7 +7,6 @@ import shutil
 from pathlib import Path
 from typing import Any, Literal, override
 
-from test_infrastructure.cando2.asan import VERIFICATION_KIND, asan_evaluation
 from test_infrastructure.cando2.models import DEFAULT_RUNNER_TOOLCHAIN
 from test_infrastructure.cando2.preparer import (
     Cando2Layout,
@@ -17,6 +16,7 @@ from test_infrastructure.cando2.preparer import (
 )
 from test_infrastructure.cando2.prompts import build_cando2_prompt
 from test_infrastructure.cando2.runner import Cando2Runner
+from test_infrastructure.cando2.ub import VERIFICATION_KIND, ub_evaluation
 from test_infrastructure.cando2.vendored import VendoredCrateGuard
 from test_infrastructure.core.manifest import remove_manifest, write_manifest
 from test_infrastructure.core.models import (
@@ -92,8 +92,7 @@ class Cando2Strategy(TestGenStrategy):
     """Strategy implementing test execution and synthesis via cando2 harnesses."""
 
     _last_project_dir: Path | None = None
-    _sanitize: Literal["address"] | None = None
-    _sanitize_completion: bool = False
+    _check_ub: bool = False
 
     def __init__(
         self,
@@ -104,8 +103,7 @@ class Cando2Strategy(TestGenStrategy):
         runner_toolchain: str = DEFAULT_RUNNER_TOOLCHAIN,
         vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
         target_dir: Path | None = None,
-        sanitize: Literal["address"] | None = None,
-        sanitize_completion: bool = False,
+        check_ub: bool = False,
     ) -> None:
         self._runner = Cando2Runner(
             cando2_path=cando2_path,
@@ -120,8 +118,7 @@ class Cando2Strategy(TestGenStrategy):
         self._bin_override = bin_override
         self._lib_override = lib_override
         self._vector_timeout_s = vector_timeout_s
-        self._sanitize = sanitize
-        self._sanitize_completion = sanitize_completion
+        self._check_ub = check_ub
         self._last_project_dir = None
         self._vendored_guard: VendoredCrateGuard | None = None
 
@@ -173,23 +170,15 @@ class Cando2Strategy(TestGenStrategy):
             help="Path to pre-compiled or instrumented library override (.so)",
         )
         parser.add_argument(
-            "--sanitize",
-            choices=["address", "none"],
-            default=None,
-            help=(
-                "Also run the vectors under AddressSanitizer; a vector it reports on "
-                "fails the 'asan' verification (needs a nightly toolchain, skipped "
-                "without one). Default: address for generate, none otherwise"
-            ),
-        )
-        parser.add_argument(
-            "--sanitize-completion",
+            "--check-ub",
             action=argparse.BooleanOptionalAction,
             default=None,
             help=(
-                "Before completing draft vectors, run them under AddressSanitizer "
-                "and mark the ones it reports on has_ub (default: on for generate; "
-                "needs a nightly toolchain, skipped without one)"
+                "Also run the vectors against a build with AddressSanitizer and "
+                "rustc's UB checks: a vector they find UB on fails the 'ub' "
+                "verification, and drafts they find UB on are marked has_ub before "
+                "completion (needs a nightly toolchain, skipped without one; "
+                "default: on for generate, off otherwise)"
             ),
         )
 
@@ -265,26 +254,26 @@ class Cando2Strategy(TestGenStrategy):
         project_dir: Path,
         timeout_s: float,
     ) -> list[VerificationRun]:
-        """With `sanitize="address"`, the vectors run under AddressSanitizer.
+        """With `check_ub`, the vectors run against the checked build.
 
-        A sanitized build that cannot be made (no nightly, a build failure) is
-        logged and skipped rather than failing the run.
+        A checked build that cannot be made (no nightly, a build failure) is logged
+        and skipped rather than failing the run.
         """
-        if self._sanitize != "address":
+        if not self._check_ub:
             return []
         run = self._runner.run_tests(
             project_dir,
             timeout_s=timeout_s,
             vector_timeout_s=self._vector_timeout_s,
-            sanitize=True,
+            check_ub=True,
         )
         if run.execution_error or run.compiler_errors:
             logger.warning(
-                "Skipped the AddressSanitizer check: %s",
+                "Skipped the UB check: %s",
                 run.execution_error or "; ".join(run.compiler_errors),
             )
             return []
-        result = asan_evaluation(
+        result = ub_evaluation(
             run, vector_limit_s=sanitized_vector_timeout(self._vector_timeout_s)
         )
         for warning in result.warnings:
@@ -306,7 +295,7 @@ class Cando2Strategy(TestGenStrategy):
             vector_timeout_s=self._vector_timeout_s,
             bin_override=self._bin_override,
             lib_override=self._lib_override,
-            sanitize=self._sanitize_completion,
+            check_ub=self._check_ub,
         )
         if run_res.ok:
             return True, ""

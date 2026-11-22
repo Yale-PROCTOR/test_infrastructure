@@ -1409,21 +1409,18 @@ def test_generate_output_distinguishes_converged_from_passing_only(
 @pytest.mark.parametrize(
     ("argv", "expected"),
     [
-        (["run", "cando2"], (None, False)),
-        (["run", "cando2", "--sanitize", "address"], ("address", False)),
-        (["generate", "cando2"], ("address", True)),
-        (["generate", "cando2", "--sanitize", "none"], (None, True)),
-        (["generate", "cando2", "--no-sanitize-completion"], ("address", False)),
+        (["run", "cando2"], False),
+        (["run", "cando2", "--check-ub"], True),
+        (["generate", "cando2"], True),
+        (["generate", "cando2", "--no-check-ub"], False),
     ],
 )
-def test_cli_sanitizer_defaults(
-    tmp_path: Path, argv: list[str], expected: tuple[str | None, bool]
-) -> None:
-    """cando2's generate gates on ASan and completes under it unless told not to."""
+def test_cli_check_ub_defaults(tmp_path: Path, argv: list[str], expected: bool) -> None:
+    """cando2's generate checks for UB unless told not to; run only when asked."""
     from test_infrastructure.main import build_cli_config
 
     if argv[0] == "generate":
         argv = [*argv, "--target-kind", "lib", "--in-place", "--agent", "fake"]
     args = build_parser().parse_args([*argv, "--project-dir", str(tmp_path)])
     config = build_cli_config(args)[1]
-    assert (config.sanitize, config.sanitize_completion) == expected
+    assert config.check_ub is expected

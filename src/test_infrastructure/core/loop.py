@@ -168,7 +168,7 @@ class ConvergenceLoop:
             WorkspaceManager.write_runner_script(
                 workspace_dir,
                 auto_complete=True,
-                sanitize_completion=self.config.sanitize_completion,
+                check_ub=self.config.check_ub,
             )
         checkpoint_before_attempts = WorkspaceManager.create_checkpoint(
             workspace_dir, "testgen: harness setup"

@@ -144,13 +144,10 @@ class TestGenConfig(BaseModel):
     # Cargo target directory for the candidate's build (cando2 `run` only); None
     # means `<project>/target`.
     target_dir: Path | None = None
-    # Also run the vectors under a sanitizer, a verification the run must pass
-    # (cando2 only). On by default for cando2's `generate`; an explicit `None` turns
-    # it off.
-    sanitize: Literal["address"] | None = None
-    # Run drafts under AddressSanitizer before completing them, and mark the ones it
-    # reports on `has_ub` (cando2 only). On by default for cando2's `generate`.
-    sanitize_completion: bool = False
+    # Check for UB with AddressSanitizer and rustc's UB checks (cando2 only): the
+    # run must pass the `ub` verification, and completion first marks the drafts
+    # with UB `has_ub`. On by default for cando2's `generate`.
+    check_ub: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -171,17 +168,13 @@ class TestGenConfig(BaseModel):
                 data = dict(data)
                 data["complete_vectors"] = data.get("command") == "generate"
             # High-quality generation keeps UB out of the suite: cando2's `generate`
-            # completes drafts under ASan and gates convergence on the `asan` check.
-            cando2_generate = (
-                data.get("command") == "generate"
-                and data.get("strategy", "cando2") == "cando2"
-            )
-            if data.get("sanitize_completion") is None:
+            # marks drafts with UB and gates convergence on the `ub` check.
+            if data.get("check_ub") is None:
                 data = dict(data)
-                data["sanitize_completion"] = cando2_generate
-            if "sanitize" not in data:
-                data = dict(data)
-                data["sanitize"] = "address" if cando2_generate else None
+                data["check_ub"] = (
+                    data.get("command") == "generate"
+                    and data.get("strategy", "cando2") == "cando2"
+                )
         return data
 
     @model_validator(mode="after")
@@ -196,12 +189,8 @@ class TestGenConfig(BaseModel):
             self.command != "run" or self.strategy != "cando2"
         ):
             raise ValueError("`target_dir` is only supported by `run` with cando2.")
-        if self.sanitize is not None and self.strategy != "cando2":
-            raise ValueError("`sanitize` is only supported by the cando2 strategy.")
-        if self.sanitize_completion and self.strategy != "cando2":
-            raise ValueError(
-                "`sanitize_completion` is only supported by the cando2 strategy."
-            )
+        if self.check_ub and self.strategy != "cando2":
+            raise ValueError("`check_ub` is only supported by the cando2 strategy.")
         return self
 
     def get_strategy_kwargs(self) -> dict[str, Any]:
@@ -217,10 +206,8 @@ class TestGenConfig(BaseModel):
             kwargs["cando2_path"] = self.cando2_path
         if self.target_dir is not None:
             kwargs["target_dir"] = self.target_dir
-        if self.sanitize is not None:
-            kwargs["sanitize"] = self.sanitize
-        if self.sanitize_completion:
-            kwargs["sanitize_completion"] = True
+        if self.check_ub:
+            kwargs["check_ub"] = True
         return kwargs
 
 

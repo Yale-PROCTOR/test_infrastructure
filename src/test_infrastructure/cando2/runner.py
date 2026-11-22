@@ -14,17 +14,6 @@ from typing import Any
 
 import tomlkit
 
-from test_infrastructure.cando2.asan import (
-    ASAN_TARGET,
-    CANDIDATE_PROFILE_ENV,
-    CANDIDATE_RUSTFLAGS,
-    DEFAULT_ASAN_TOOLCHAIN,
-    RUNNER_RUSTFLAGS,
-    asan_options,
-    asan_toolchain,
-    parse_ub_check,
-    read_asan_reports,
-)
 from test_infrastructure.cando2.models import (
     DEFAULT_RUNNER_TOOLCHAIN,
     Cando2RunResult,
@@ -36,7 +25,20 @@ from test_infrastructure.cando2.preparer import (
     detect_project_kind,
     get_local_cando2_path,
 )
-from test_infrastructure.cando2.ub import crash_reason, is_unmarked_draft, mark_has_ub
+from test_infrastructure.cando2.ub import (
+    CANDIDATE_PROFILE_ENV,
+    CANDIDATE_RUSTFLAGS,
+    DEFAULT_UB_CHECK_TOOLCHAIN,
+    RUNNER_RUSTFLAGS,
+    UB_CHECK_TARGET,
+    asan_options,
+    crash_reason,
+    is_unmarked_draft,
+    mark_has_ub,
+    parse_ub_check,
+    read_asan_reports,
+    ub_check_toolchain,
+)
 from test_infrastructure.core.coverage import CoverageSummary, parse_llvm_cov_json
 from test_infrastructure.core.models import DEFAULT_VECTOR_TIMEOUT_S
 from test_infrastructure.core.process import (
@@ -174,7 +176,7 @@ class Cando2Runner:
         lib_override: Path | None = None,
         vector_timeout_s: float = DEFAULT_VECTOR_TIMEOUT_S,
         target_dir: Path | None = None,
-        asan_toolchain: str = DEFAULT_ASAN_TOOLCHAIN,
+        ub_check_toolchain: str = DEFAULT_UB_CHECK_TOOLCHAIN,
     ) -> None:
         self.cando2_path = (
             cando2_path.resolve() if cando2_path else get_local_cando2_path()
@@ -184,7 +186,7 @@ class Cando2Runner:
         self.lib_override = lib_override
         self.vector_timeout_s = vector_timeout_s
         self.target_dir = target_dir
-        self.asan_toolchain = asan_toolchain
+        self.ub_check_toolchain = ub_check_toolchain
         self._binrunner_exe: Path | None = None
         self._available_toolchains: dict[str, bool] = {}
 
@@ -217,9 +219,9 @@ class Cando2Runner:
         return self._available_toolchains[toolchain]
 
     @staticmethod
-    def _asan_build_env(toolchain: str) -> dict[str, str]:
-        """Environment for the sanitized candidate build: the ambient compiler
-        overrides are dropped, so the sanitizer flags are the only ones."""
+    def _ub_check_build_env(toolchain: str) -> dict[str, str]:
+        """Environment for the checked candidate build: the ambient compiler
+        overrides are dropped, so the checks' flags are the only ones."""
         base = {
             k: v for k, v in os.environ.items() if not is_cargo_compiler_override(k, v)
         }
@@ -328,7 +330,7 @@ class Cando2Runner:
     ) -> tuple[bool, list[str], str]:
         """Compiles the candidate project directly into `target_dir`.
 
-        `build_env` replaces the default environment (the sanitized build); with
+        `build_env` replaces the default environment (the checked build); with
         `target_triple` the outputs are in `<target_dir>/<triple>/release`.
         """
         cmd = [
@@ -473,12 +475,12 @@ class Cando2Runner:
         project_dir: Path,
         runner_dir: Path,
         timeout_s: float,
-        sanitize_toolchain: str | None = None,
+        ub_check_toolchain: str | None = None,
     ) -> Path:
         """Builds the custom library runner of `project_dir` without writing to it.
 
-        With `sanitize_toolchain`, builds it with AddressSanitizer into
-        `<cando2>/target/asan`, so it can load the candidate's sanitized `cdylib`.
+        With `ub_check_toolchain`, builds it with AddressSanitizer into
+        `<cando2>/target/ub`, so it can load the candidate's checked `cdylib`.
         """
         manifest_dir, exe_name = self._generate_runner_manifest(project_dir, runner_dir)
         cmd = [
@@ -490,14 +492,14 @@ class Cando2Runner:
         ]
         env = self._get_runner_env()
         release_dir = self.cando2_path.resolve() / "target" / "release"
-        if sanitize_toolchain is not None:
-            asan_target_dir = self.cando2_path.resolve() / "target" / "asan"
-            env["RUSTUP_TOOLCHAIN"] = sanitize_toolchain
+        if ub_check_toolchain is not None:
+            ub_target_dir = self.cando2_path.resolve() / "target" / "ub"
+            env["RUSTUP_TOOLCHAIN"] = ub_check_toolchain
             env["RUSTFLAGS"] = RUNNER_RUSTFLAGS
-            env["CARGO_TARGET_DIR"] = str(asan_target_dir)
+            env["CARGO_TARGET_DIR"] = str(ub_target_dir)
             # The candidate's nightly may predate cando2's `rust-version`.
-            cmd.extend(["--target", ASAN_TARGET, "--ignore-rust-version"])
-            release_dir = asan_target_dir / ASAN_TARGET / "release"
+            cmd.extend(["--target", UB_CHECK_TARGET, "--ignore-rust-version"])
+            release_dir = ub_target_dir / UB_CHECK_TARGET / "release"
         logger.debug("Building custom runner %s via %s", runner_dir, manifest_dir)
         proc = run_process_isolated(
             cmd,
@@ -558,21 +560,21 @@ class Cando2Runner:
         vector_timeout_s: float | None = None,
         bin_override: Path | None = None,
         lib_override: Path | None = None,
-        sanitize: bool = False,
+        check_ub: bool = False,
     ) -> Cando2RunResult:
         """Executes candidate in completion mode on qualified vectors.
 
-        With `sanitize`, the drafts first run under AddressSanitizer, and those it
-        reports on are marked `has_ub` (so they are skipped, not sealed) before the
-        completion run. A sanitized build that cannot be made is logged
-        and the completion goes on without it.
+        With `check_ub`, the drafts first run against the checked build, and those
+        it finds UB on are marked `has_ub` (so they are skipped, not sealed) before
+        the completion run. A checked build that cannot be made is logged and the
+        completion goes on without it.
         """
         if (
-            sanitize
+            check_ub
             and (bin_override or self.bin_override) is None
             and (lib_override or self.lib_override) is None
         ):
-            self._mark_sanitizer_findings(
+            self._mark_ub_findings(
                 project_dir, timeout_s=timeout_s, vector_timeout_s=vector_timeout_s
             )
         res = self.run_tests(
@@ -590,28 +592,29 @@ class Cando2Runner:
         VectorSanitizer.sanitize_workspace(project_dir)
         return res
 
-    def _mark_sanitizer_findings(
+    def _mark_ub_findings(
         self,
         project_dir: Path,
         *,
         timeout_s: float,
         vector_timeout_s: float | None,
     ) -> None:
-        """Runs the unmarked drafts under ASan and marks those it reports on."""
+        """Runs the unmarked drafts against the checked build and marks those it
+        finds UB on."""
         res = self.run_tests(
             project_dir,
             timeout_s=timeout_s,
             vector_timeout_s=vector_timeout_s,
-            sanitize=True,
+            check_ub=True,
             only_unmarked_drafts=True,
         )
         if res.execution_error or res.compiler_errors:
             logger.warning(
-                "Completing without AddressSanitizer: %s",
+                "Completing without the UB check: %s",
                 res.execution_error or "; ".join(res.compiler_errors),
             )
             return
-        for finding in res.sanitizer_findings:
+        for finding in res.ub_findings:
             mark_has_ub(finding.test_vector_path, finding.reason)
 
     def run_tests(
@@ -625,17 +628,17 @@ class Cando2Runner:
         lib_override: Path | None = None,
         complete_vectors: bool = False,
         target_dir: Path | None = None,
-        sanitize: bool = False,
+        check_ub: bool = False,
         only_unmarked_drafts: bool = False,
     ) -> Cando2RunResult:
-        """Runs the vectors; with `sanitize`, against an AddressSanitizer build.
+        """Runs the vectors; with `check_ub`, against the checked build.
 
-        The sanitized build lives in `<target>/asan` (the normal build is untouched),
-        each vector runs on its own with its own report directory, and the vectors
-        ASan reported on, or on which a UB check failed (`asan.parse_ub_check`), are
-        in `sanitizer_findings`. Coverage is not collected then.
-        `only_unmarked_drafts` runs only the drafts without a `has_ub`, and builds
-        nothing if there are none.
+        The checked build (AddressSanitizer and rustc's UB checks) lives in
+        `<target>/ub` (the normal build is untouched), each vector runs on its own
+        with its own ASan report directory, and the vectors ASan reported on, or on
+        which a UB check failed (`ub.parse_ub_check`), are in `ub_findings`.
+        Coverage is not collected then. `only_unmarked_drafts` runs only the drafts
+        without a `has_ub`, and builds nothing if there are none.
         """
         cwd = project_dir.resolve()
         layout = Cando2Layout(cwd)
@@ -657,16 +660,16 @@ class Cando2Runner:
         lib_over = lib_override or self.lib_override
 
         toolchain: str | None = None
-        if sanitize:
+        if check_ub:
             if bin_over is not None or lib_over is not None:
                 return Cando2RunResult(
-                    execution_error="Cannot sanitize a prebuilt override binary"
+                    execution_error="Cannot check a prebuilt override binary for UB"
                 )
-            toolchain = asan_toolchain(cwd, self.asan_toolchain)
+            toolchain = ub_check_toolchain(cwd, self.ub_check_toolchain)
             if not self.toolchain_available(toolchain):
                 return Cando2RunResult(
                     execution_error=(
-                        f"AddressSanitizer needs the {toolchain} toolchain, which "
+                        f"The UB check needs the {toolchain} toolchain, which "
                         "is not installed"
                     )
                 )
@@ -680,9 +683,9 @@ class Cando2Runner:
         # The directory given to `cargo build --target-dir`, and the one the cando2
         # runner loads the candidate from.
         if toolchain is not None:
-            # The sanitized build is kept apart from the normal one.
-            build_target = target_root / "asan"
-            build_release = build_target / ASAN_TARGET / "release"
+            # The checked build is kept apart from the normal one.
+            build_target = target_root / "ub"
+            build_release = build_target / UB_CHECK_TARGET / "release"
         else:
             build_target = (
                 target_root / "llvm-cov-target" if collect_coverage else target_root
@@ -711,8 +714,8 @@ class Cando2Runner:
                 build_target,
                 timeout_s,
                 extra_env=cov_env,
-                build_env=self._asan_build_env(toolchain) if toolchain else None,
-                target_triple=ASAN_TARGET if toolchain else None,
+                build_env=self._ub_check_build_env(toolchain) if toolchain else None,
+                target_triple=UB_CHECK_TARGET if toolchain else None,
             )
             if not ok:
                 # rustc diagnostics live in `compiler_errors`; only fall back to the
@@ -771,7 +774,7 @@ class Cando2Runner:
                         ),
                     )
                 runner_exe = self.build_custom_runner(
-                    cwd, runner_dir, timeout_s, sanitize_toolchain=toolchain
+                    cwd, runner_dir, timeout_s, ub_check_toolchain=toolchain
                 )
                 subcommand = "lib"
             else:
@@ -785,7 +788,7 @@ class Cando2Runner:
         actual_vector_timeout = (
             vector_timeout_s if vector_timeout_s is not None else self.vector_timeout_s
         )
-        if sanitize:
+        if check_ub:
             actual_vector_timeout = sanitized_vector_timeout(actual_vector_timeout)
         per_vector_timeout = max(1, int(actual_vector_timeout))
         # Each vector stops at its own limit; `timeout_s` (the build limit) does not
@@ -807,14 +810,14 @@ class Cando2Runner:
         report_dir = Path(tempfile.mkdtemp(prefix="report_", dir=report_root))
         report_path = report_dir / "report.json"
 
-        sanitizer_findings: list[Cando2VectorFinding] = []
+        ub_findings: list[Cando2VectorFinding] = []
         try:
             report: dict[str, Any] = {}
             # Vectors that did not run because the run was stopped, and why.
             not_run: list[Path] = []
             stop_reason = ""
-            # Sanitized vectors run one at a time, so each ASan report is theirs.
-            if has_hierarchical_or_setup or sanitize:
+            # Checked vectors run one at a time, so each ASan report is theirs.
+            if has_hierarchical_or_setup or check_ub:
                 for v in test_vectors:
                     rel_v = v.relative_to(test_vectors_dir)
                     setup_script = v.parent / "setup"
@@ -894,7 +897,7 @@ class Cando2Runner:
                     ]
                     v_env = run_env
                     asan_dir: Path | None = None
-                    if sanitize:
+                    if check_ub:
                         asan_dir = Path(tempfile.mkdtemp(prefix="cando_asan_"))
                         v_env = {
                             **run_env,
@@ -975,7 +978,7 @@ class Cando2Runner:
                         if asan_dir is not None:
                             reason = read_asan_reports(asan_dir, cwd)
                             if reason is not None:
-                                sanitizer_findings.append(
+                                ub_findings.append(
                                     Cando2VectorFinding(
                                         name=str(rel_v)[: -len(".json")],
                                         test_vector_path=v,
@@ -1059,7 +1062,7 @@ class Cando2Runner:
             crashed: list[Cando2VectorFinding] = []
             # ASan stops a vector at its first error, so a vector it reported on did
             # not get as far as a UB check; its report is the finding.
-            asan_reported = {f.name for f in sanitizer_findings}
+            asan_reported = {f.name for f in ub_findings}
 
             for key, result in report.items():
                 name = key[:-5] if key.endswith(".json") else key
@@ -1083,11 +1086,11 @@ class Cando2Runner:
                         )
                     ub_check = (
                         self._ub_check_reason(result, cwd)
-                        if sanitize and name not in asan_reported
+                        if check_ub and name not in asan_reported
                         else None
                     )
                     if ub_check is not None and vec_path is not None:
-                        sanitizer_findings.append(
+                        ub_findings.append(
                             Cando2VectorFinding(
                                 name=name, test_vector_path=vec_path, reason=ub_check
                             )
@@ -1132,7 +1135,7 @@ class Cando2Runner:
                 skipped=stats["skipped"],
                 incorrect_testcases=incorrect_testcases,
                 crashed=crashed,
-                sanitizer_findings=sanitizer_findings,
+                ub_findings=ub_findings,
                 coverage=coverage,
                 coverage_percent=coverage.lines.percent if coverage else None,
                 coverage_summary=coverage.model_dump() if coverage else None,
@@ -1150,7 +1153,7 @@ class Cando2Runner:
 
     @staticmethod
     def _ub_check_reason(result: dict[str, Any], project_dir: Path) -> str | None:
-        """Why a sanitized vector's run failed one of rustc's UB checks, if it did."""
+        """Why a checked vector's run failed one of rustc's UB checks, if it did."""
         if result.get("result") not in ("Panic", "UnknownFailure"):
             return None
         output = result.get("output")

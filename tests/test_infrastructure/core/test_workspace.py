@@ -328,19 +328,19 @@ def test_write_runner_script_with_auto_complete(tmp_path: Path) -> None:
     script_path = WorkspaceManager.write_runner_script(project_dir, auto_complete=True)
     content = script_path.read_text(encoding="utf-8")
     assert "--auto-complete" in content
-    assert "--sanitize-completion" not in content
+    assert "--check-ub" not in content
 
 
-def test_write_runner_script_with_sanitized_completion(tmp_path: Path) -> None:
+def test_write_runner_script_checking_ub(tmp_path: Path) -> None:
     script = WorkspaceManager.write_runner_script(
-        tmp_path, auto_complete=True, sanitize_completion=True
+        tmp_path, auto_complete=True, check_ub=True
     ).read_text(encoding="utf-8")
-    assert '"$PROJECT_DIR" --auto-complete --sanitize-completion "$@"' in script
-    # Without completion there is nothing to sanitize.
-    script = WorkspaceManager.write_runner_script(
-        tmp_path, sanitize_completion=True
-    ).read_text(encoding="utf-8")
-    assert "--sanitize-completion" not in script
+    assert '"$PROJECT_DIR" --auto-complete --check-ub "$@"' in script
+    # Without completion the check still gates the run.
+    script = WorkspaceManager.write_runner_script(tmp_path, check_ub=True).read_text(
+        encoding="utf-8"
+    )
+    assert '"$PROJECT_DIR" --check-ub "$@"' in script
 
 
 def test_write_runner_script_read_only(tmp_path: Path) -> None:

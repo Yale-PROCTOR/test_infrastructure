@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from test_infrastructure.cando2.asan import DEFAULT_ASAN_TOOLCHAIN
 from test_infrastructure.cando2.runner import Cando2Runner
+from test_infrastructure.cando2.ub import DEFAULT_UB_CHECK_TOOLCHAIN
 from test_infrastructure.main import main
 
 pytestmark = pytest.mark.slow
@@ -55,11 +55,11 @@ _RUNNER_MAIN = (
 
 
 @pytest.fixture(autouse=True)
-def needs_the_asan_toolchain() -> None:
+def needs_the_ub_check_toolchain() -> None:
     if shutil.which("cargo") is None or shutil.which("rustup") is None:
         pytest.skip("needs cargo and rustup")
-    if not Cando2Runner().toolchain_available(DEFAULT_ASAN_TOOLCHAIN):
-        pytest.skip(f"needs the {DEFAULT_ASAN_TOOLCHAIN} toolchain")
+    if not Cando2Runner().toolchain_available(DEFAULT_UB_CHECK_TOOLCHAIN):
+        pytest.skip(f"needs the {DEFAULT_UB_CHECK_TOOLCHAIN} toolchain")
 
 
 def _project(root: Path, kind: str, vectors: dict[str, dict[str, Any]]) -> None:
@@ -96,15 +96,15 @@ def _run(
 def _check(
     project: Path, capsys: pytest.CaptureFixture[str], bad: str, source: str
 ) -> None:
-    rc, result = _run(project, capsys, "--sanitize", "address")
+    rc, result = _run(project, capsys, "--check-ub")
 
     # The vectors themselves pass: the overflow changes no output.
     assert rc == 1, result
     assert (result["successes_count"], result["failures_count"]) == (2, 0)
-    [asan] = result["verifications"]
-    assert asan["kind"] == "asan"
-    assert asan["result"]["successes_count"] == 1
-    [finding] = asan["result"]["failing_testcases"]
+    [ub] = result["verifications"]
+    assert ub["kind"] == "ub"
+    assert ub["result"]["successes_count"] == 1
+    [finding] = ub["result"]["failing_testcases"]
     assert finding["name"] == bad
     message = finding["message"]
     assert message.startswith(
@@ -112,7 +112,7 @@ def _check(
     ), message
     assert f"(src/{source}:" in message, message
 
-    # The sanitized build lives apart: a normal run still uses the normal build.
+    # The checked build lives apart: a normal run still uses the normal build.
     rc, result = _run(project, capsys)
     assert rc == 0, result
     assert result["verifications"] == []
@@ -155,7 +155,7 @@ def test_asan_reports_a_silent_overflow_in_a_bin(
 
 
 @pytest.mark.parametrize("kind", ["lib", "bin"])
-def test_sanitized_completion_marks_the_overflowing_draft(
+def test_checked_completion_marks_the_overflowing_draft(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     project = tmp_path / ("overflow_lib" if kind == "lib" else "overflow")
@@ -176,7 +176,7 @@ def test_sanitized_completion_marks_the_overflowing_draft(
         bad, source = "boom", "main.rs"
     _project(project, kind, drafts)
 
-    rc, result = _run(project, capsys, "--auto-complete", "--sanitize-completion")
+    rc, result = _run(project, capsys, "--auto-complete", "--check-ub")
 
     # Natively the overflow changes nothing, so without ASan both would be sealed.
     assert rc == 0, result

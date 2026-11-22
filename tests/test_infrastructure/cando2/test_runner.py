@@ -1778,9 +1778,9 @@ def test_build_custom_runner_builds_the_generated_manifest(
     assert _runner_snapshot(runner_dir) == before
 
 
-def test_runner_run_tests_sanitized(tmp_path: Path, monkeypatch) -> None:
+def test_runner_run_tests_checking_ub(tmp_path: Path, monkeypatch) -> None:
     """Each vector runs alone, with twice its limit and its own ASan report dir."""
-    from test_infrastructure.cando2.asan import asan_evaluation
+    from test_infrastructure.cando2.ub import ub_evaluation
 
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo"\nversion = "0.1.0"\n\n[lib]\nname = "demo"\n',
@@ -1832,16 +1832,14 @@ def test_runner_run_tests_sanitized(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(subprocess, "run", mock_run)
 
-    run = runner.run_tests(tmp_path, timeout_s=900.0, sanitize=True)
+    run = runner.run_tests(tmp_path, timeout_s=900.0, check_ub=True)
 
     assert builds[0]["target_triple"] == "x86_64-unknown-linux-gnu"
     assert builds[0]["build_env"]["RUSTFLAGS"] == (
         "-Zsanitizer=address -Zub-checks=yes -Coverflow-checks=on"
     )
     assert len(calls) == 3
-    build_dir = str(
-        tmp_path / "target" / "asan" / "x86_64-unknown-linux-gnu" / "release"
-    )
+    build_dir = str(tmp_path / "target" / "ub" / "x86_64-unknown-linux-gnu" / "release")
     log_paths = set()
     for call in calls:
         cmd = call["cmd"]
@@ -1852,11 +1850,11 @@ def test_runner_run_tests_sanitized(tmp_path: Path, monkeypatch) -> None:
         assert cmd[cmd.index("--rust-build-dir") + 1] == build_dir
         log_paths.add(call["kwargs"]["env"]["ASAN_OPTIONS"])
     assert len(log_paths) == 3
-    assert [(f.name, f.reason) for f in run.sanitizer_findings] == [
+    assert [(f.name, f.reason) for f in run.ub_findings] == [
         ("1", "AddressSanitizer: heap-use-after-free in demo_get (src/lib.rs:7)")
     ]
 
-    result = asan_evaluation(run)
+    result = ub_evaluation(run)
     # 2 timed out: not checked, so neither clean nor a finding.
     assert (result.successes_count, result.failures_count) == (1, 1)
     assert result.skipped_count == 1
@@ -1873,12 +1871,12 @@ stack backtrace:
 """
 
 
-@pytest.mark.parametrize("sanitize", [True, False])
+@pytest.mark.parametrize("check_ub", [True, False])
 def test_runner_run_tests_reports_failed_ub_checks(
-    tmp_path: Path, monkeypatch, sanitize: bool
+    tmp_path: Path, monkeypatch, check_ub: bool
 ) -> None:
-    """Under `sanitize`, a vector that failed a UB check is a sanitizer finding,
-    unless ASan reported on it first; a normal run reports no such findings."""
+    """With `check_ub`, a vector that failed a UB check is a UB finding, unless ASan
+    reported on it first; a normal run reports no such findings."""
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8"
     )
@@ -1927,10 +1925,10 @@ def test_runner_run_tests_reports_failed_ub_checks(
 
     monkeypatch.setattr(subprocess, "run", mock_run)
 
-    run = runner.run_tests(tmp_path, timeout_s=900.0, sanitize=sanitize)
+    run = runner.run_tests(tmp_path, timeout_s=900.0, check_ub=check_ub)
 
-    findings = sorted((f.name, f.reason) for f in run.sanitizer_findings)
-    if not sanitize:
+    findings = sorted((f.name, f.reason) for f in run.ub_findings)
+    if not check_ub:
         assert findings == []
         return
     assert findings == [
@@ -1943,5 +1941,5 @@ def test_runner_run_tests_reports_failed_ub_checks(
             "integer overflow: attempt to add with overflow in main_0 (src/main.rs:3)",
         ),
     ]
-    finding = next(f for f in run.sanitizer_findings if f.name == "v/overflow")
+    finding = next(f for f in run.ub_findings if f.name == "v/overflow")
     assert finding.test_vector_path == vectors_dir / "v" / "overflow.json"

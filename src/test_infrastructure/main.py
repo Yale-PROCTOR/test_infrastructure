@@ -431,12 +431,9 @@ def build_cli_config(args: argparse.Namespace) -> tuple[Path, TestGenConfig]:
     runner_path = resolve_runner(project_dir, getattr(args, "runner", None))
     # Unset, these take the config's defaults (on for cando2's `generate`).
     optional: dict[str, Any] = {}
-    sanitize_completion = getattr(args, "sanitize_completion", None)
-    if sanitize_completion is not None:
-        optional["sanitize_completion"] = sanitize_completion
-    sanitize = getattr(args, "sanitize", None)
-    if sanitize is not None:
-        optional["sanitize"] = None if sanitize == "none" else sanitize
+    check_ub = getattr(args, "check_ub", None)
+    if check_ub is not None:
+        optional["check_ub"] = check_ub
 
     try:
         config = TestGenConfig(

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from test_infrastructure.cando2.asan import VERIFICATION_KIND
 from test_infrastructure.cando2.preparer import detect_project_kind
+from test_infrastructure.cando2.ub import VERIFICATION_KIND
 from test_infrastructure.core.models import EvaluationResult
 from test_infrastructure.core.render import render_evaluation
 from test_infrastructure.core.skeleton import (

@@ -350,38 +350,25 @@ def test_complete_vectors_explicit_value_wins_for_every_command() -> None:
     )
 
 
-def test_sanitize_completion_defaults_to_on_only_for_cando2_generate() -> None:
-    assert TestGenConfig(command="generate", agent="fake").sanitize_completion is True
+def test_check_ub_defaults_to_on_only_for_cando2_generate() -> None:
+    assert TestGenConfig(command="generate", agent="fake").check_ub is True
     for command in ("run", "setup", "teardown"):
-        assert TestGenConfig(command=command).sanitize_completion is False
+        assert TestGenConfig(command=command).check_ub is False
     rstest = TestGenConfig(command="generate", agent="fake", strategy="rstest")
-    assert rstest.sanitize_completion is False
-    assert "sanitize_completion" not in rstest.get_strategy_kwargs()
+    assert rstest.check_ub is False
+    assert "check_ub" not in rstest.get_strategy_kwargs()
 
 
-def test_sanitize_completion_explicit_value_wins() -> None:
-    off = TestGenConfig(command="generate", agent="fake", sanitize_completion=False)
-    assert off.sanitize_completion is False
-    assert "sanitize_completion" not in off.get_strategy_kwargs()
-    on = TestGenConfig(command="run", sanitize_completion=True)
-    assert on.get_strategy_kwargs()["sanitize_completion"] is True
+def test_check_ub_explicit_value_wins() -> None:
+    off = TestGenConfig(command="generate", agent="fake", check_ub=False)
+    assert off.check_ub is False
+    assert "check_ub" not in off.get_strategy_kwargs()
+    on = TestGenConfig(command="run", check_ub=True)
+    assert on.get_strategy_kwargs()["check_ub"] is True
     # None (the CLI without the flag) means the default.
     unset = TestGenConfig.model_validate(
-        {"command": "generate", "agent": "fake", "sanitize_completion": None}
+        {"command": "generate", "agent": "fake", "check_ub": None}
     )
-    assert unset.sanitize_completion is True
-    with pytest.raises(ValueError, match="sanitize_completion"):
-        TestGenConfig(command="run", strategy="rstest", sanitize_completion=True)
-
-
-def test_sanitize_defaults_to_address_only_for_cando2_generate() -> None:
-    assert TestGenConfig(command="generate", agent="fake").sanitize == "address"
-    for command in ("run", "setup", "teardown"):
-        assert TestGenConfig(command=command).sanitize is None
-    rstest = TestGenConfig(command="generate", agent="fake", strategy="rstest")
-    assert rstest.sanitize is None
-    assert "sanitize" not in rstest.get_strategy_kwargs()
-    # An explicit None turns it off; `run` can still ask for it.
-    off = TestGenConfig(command="generate", agent="fake", sanitize=None)
-    assert off.sanitize is None
-    assert TestGenConfig(command="run", sanitize="address").sanitize == "address"
+    assert unset.check_ub is True
+    with pytest.raises(ValueError, match="check_ub"):
+        TestGenConfig(command="run", strategy="rstest", check_ub=True)

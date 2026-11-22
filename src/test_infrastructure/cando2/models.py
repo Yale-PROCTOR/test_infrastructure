@@ -27,7 +27,7 @@ class Cando2VectorFinding(BaseModel):
     """A vector on which the candidate showed undefined behaviour, and why.
 
     In `Cando2RunResult.crashed` its process died of a signal (`ub.crash_reason`); in
-    `sanitizer_findings` AddressSanitizer reported on it (`asan.parse_asan_report`) or
+    `ub_findings` AddressSanitizer reported on it (`asan.parse_asan_report`) or
     one of rustc's UB checks failed (`asan.parse_ub_check`).
     """
 
@@ -48,7 +48,7 @@ class Cando2RunResult(BaseModel):
     skipped: int = 0
     incorrect_testcases: list[Cando2TestCaseFailure] = Field(default_factory=list)
     crashed: list[Cando2VectorFinding] = Field(default_factory=list)
-    sanitizer_findings: list[Cando2VectorFinding] = Field(default_factory=list)
+    ub_findings: list[Cando2VectorFinding] = Field(default_factory=list)
     compiler_errors: list[str] = Field(default_factory=list)
     execution_error: str = ""
     coverage: CoverageSummary | None = None

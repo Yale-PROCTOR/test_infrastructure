@@ -1744,7 +1744,7 @@ class _StrategyWithCheck(MockStrategy):
         self, project_dir: Path, timeout_s: float
     ) -> list[VerificationRun]:
         self.checked += 1
-        return [VerificationRun(kind="asan", result=self.check)]
+        return [VerificationRun(kind="ub", result=self.check)]
 
 
 def test_a_failed_strategy_check_blocks_convergence(
@@ -1764,7 +1764,7 @@ def test_a_failed_strategy_check_blocks_convergence(
     assert res.converged is False
     assert [v.kind for v in res.final_evaluation.verifications] == [
         "relocation",
-        "asan",
+        "ub",
     ]
     assert res.final_evaluation.status == "failed"
 
@@ -1800,11 +1800,12 @@ def test_a_passed_strategy_check_converges(tmp_path: Path, monkeypatch) -> None:
     assert res.final_evaluation.passed
 
 
-@pytest.mark.parametrize("sanitize_completion", [True, False])
-def test_loop_runner_script_completes_under_asan_like_the_loop(
-    tmp_path: Path, sanitize_completion: bool
+@pytest.mark.parametrize("check_ub", [True, False])
+def test_loop_runner_script_checks_ub_like_the_loop(
+    tmp_path: Path, check_ub: bool
 ) -> None:
-    """The agent's own completions must not seal what the loop's would mark."""
+    """The agent's own runs check for UB as the loop's do, so its completions do not
+    seal what the loop's would mark."""
     strategy = MockStrategy(
         [EvaluationResult(failures_count=1), EvaluationResult(successes_count=1)]
     )
@@ -1818,9 +1819,9 @@ def test_loop_runner_script_completes_under_asan_like_the_loop(
         agent="fake",
         attempts=1,
         build_timeout_s=300.0,
-        sanitize_completion=sanitize_completion,
+        check_ub=check_ub,
     )
     assert ConvergenceLoop(strategy, agent, config).run(tmp_path).success is True
     assert len(seen) == 1
     assert "--auto-complete" in seen[0]
-    assert ("--sanitize-completion" in seen[0]) is sanitize_completion
+    assert ("--check-ub" in seen[0]) is check_ub
