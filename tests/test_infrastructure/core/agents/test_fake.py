@@ -22,3 +22,10 @@ def test_fake_agent(tmp_path: Path) -> None:
         "fake-agent",
         str(tmp_path / "prompt.md"),
     ]
+
+
+def test_fake_agent_writes_its_output_to_the_transcript(tmp_path: Path) -> None:
+    transcript = tmp_path / "attempt" / "agent.jsonl"
+    agent = FakeAgentBinary(output_text="streamed")
+    res = agent.run(tmp_path, "Generate tests", timeout_s=10.0, transcript=transcript)
+    assert transcript.read_text(encoding="utf-8") == res.stdout == "streamed"

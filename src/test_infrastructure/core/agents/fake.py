@@ -47,8 +47,13 @@ class FakeAgentBinary(BaseAgentBinary):
         workspace_dir: Path,
         prompt: str,
         timeout_s: float,
+        *,
+        transcript: Path | None = None,
     ) -> AgentExecutionResult:
         del timeout_s
+        if transcript is not None:
+            transcript.parent.mkdir(parents=True, exist_ok=True)
+            transcript.write_text(self.output_text, encoding="utf-8")
         self.invocations.append((workspace_dir, prompt))
         if self.action is not None:
             self.action(workspace_dir, prompt)

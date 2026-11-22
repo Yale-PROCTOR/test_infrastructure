@@ -317,10 +317,16 @@ class ConvergenceLoop:
             min_coverage=self.config.min_coverage,
         )
 
+        # Written before the agent runs, so an attempt cut short by a kill still
+        # has its prompt and the transcript streamed so far.
+        attempt_dir = art_dir / "attempts" / f"attempt_{attempt}" if art_dir else None
+        transcript = self._start_attempt_artifacts(attempt_dir, prompt)
+
         agent_result = self.agent.run(
             workspace_dir=workspace_dir,
             prompt=prompt,
             timeout_s=self.config.agent_timeout_s,
+            transcript=transcript,
         )
 
         rendered_log, attempt_metrics = self.agent.parse_trajectory(agent_result.stdout)
@@ -458,12 +464,9 @@ class ConvergenceLoop:
         # preceded it, not to the baseline before attempt 1.
         diff_text = WorkspaceManager.get_diff(workspace_dir, last_checkpoint)
 
-        if art_dir:
-            attempt_dir = art_dir / "attempts" / f"attempt_{attempt}"
+        if attempt_dir is not None:
             self._record_attempt_artifacts(
                 attempt_dir=attempt_dir,
-                prompt=prompt,
-                log=agent_result.stdout,
                 feedback=render_evaluation(new_eval),
                 diff=diff_text,
                 rendered_log=rendered_log,
@@ -811,19 +814,30 @@ class ConvergenceLoop:
                 "Failed to write cumulative patch.diff to %s: %s", art_dir, e
             )
 
+    def _start_attempt_artifacts(
+        self, attempt_dir: Path | None, prompt: str
+    ) -> Path | None:
+        """Write the attempt's prompt and return where its transcript streams to."""
+        if attempt_dir is None:
+            return None
+        try:
+            attempt_dir.mkdir(parents=True, exist_ok=True)
+            (attempt_dir / "prompt.md").write_text(prompt, encoding="utf-8")
+        except Exception as e:
+            logger.warning("Failed to write the prompt to %s: %s", attempt_dir, e)
+            return None
+        return attempt_dir / "agent.jsonl"
+
     def _record_attempt_artifacts(
         self,
         attempt_dir: Path,
-        prompt: str,
-        log: str,
         feedback: str,
         diff: str,
         rendered_log: str,
     ) -> None:
+        """Write what the attempt did; `prompt.md` and `agent.jsonl` are there."""
         try:
             attempt_dir.mkdir(parents=True, exist_ok=True)
-            (attempt_dir / "prompt.md").write_text(prompt, encoding="utf-8")
-            (attempt_dir / "agent.jsonl").write_text(log, encoding="utf-8")
             (attempt_dir / "agent.log").write_text(rendered_log, encoding="utf-8")
             (attempt_dir / "evaluation.txt").write_text(feedback, encoding="utf-8")
             (attempt_dir / "patch.diff").write_text(diff, encoding="utf-8")

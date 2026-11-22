@@ -6,8 +6,9 @@ import re
 import subprocess
 import time
 from collections.abc import Callable, Sequence
+from contextlib import ExitStack
 from pathlib import Path
-from typing import override
+from typing import IO, override
 
 from pydantic import BaseModel, ConfigDict
 
@@ -57,7 +58,13 @@ class AgentBinary(abc.ABC):
         workspace_dir: Path,
         prompt: str,
         timeout_s: float,
-    ) -> AgentExecutionResult: ...
+        *,
+        transcript: Path | None = None,
+    ) -> AgentExecutionResult:
+        """Invoke the agent against `workspace_dir` and return the completed run.
+
+        With `transcript`, the agent's stdout is written there as it arrives.
+        """
 
     @abc.abstractmethod
     def parse_trajectory(self, stdout: str) -> tuple[str, AgentMetrics]: ...
@@ -72,6 +79,14 @@ class AgentBinary(abc.ABC):
     def teardown_workspace(self, workspace_dir: Path) -> None: ...
 
 
+def _read_back(stream: IO[str] | None) -> str | None:
+    """What the agent wrote to the transcript, or None without one."""
+    if stream is None:
+        return None
+    stream.seek(0)
+    return stream.read()
+
+
 def run_agent_subprocess(
     cmd: list[str],
     workspace_dir: Path,
@@ -79,8 +94,14 @@ def run_agent_subprocess(
     timeout_s: float,
     env: dict[str, str] | None = None,
     summarizer: Callable[[str], str] | None = None,
+    transcript: Path | None = None,
 ) -> AgentExecutionResult:
-    """Execute an agent subprocess command with timeout and error handling."""
+    """Execute an agent subprocess command with timeout and error handling.
+
+    With `transcript`, the agent's output is written straight into that file as it
+    goes, so it can be followed live and survives if we are killed; the result
+    still carries it, read back once the process has ended.
+    """
     workspace_dir = workspace_dir.resolve()
     logger.info(
         "Executing %s agent in %s: %s",
@@ -89,56 +110,70 @@ def run_agent_subprocess(
         _describe_command(cmd),
     )
     start_time = time.monotonic()
-    try:
-        res = run_process_isolated(
-            cmd,
-            cwd=workspace_dir,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout_s=timeout_s,
-            check=False,
-        )
-        duration = time.monotonic() - start_time
-        success = res.returncode == 0
-        if summarizer is not None:
-            summary = summarizer(res.stdout)
-            if summary:
-                logger.info("%s summary: %s", agent_name, summary)
-        return AgentExecutionResult(
-            success=success,
-            exit_code=res.returncode,
-            stdout=res.stdout,
-            stderr="",
-            duration_s=duration,
-            error_message="" if success else f"Exit code {res.returncode}",
-        )
-    except subprocess.TimeoutExpired as e:
-        duration = time.monotonic() - start_time
-        reason = describe_timeout(e, f"{agent_name} agent execution")
-        logger.error("%s", reason)
-        raw_out = e.stdout
-        stdout = raw_out.decode() if isinstance(raw_out, bytes) else (raw_out or "")
-        return AgentExecutionResult(
-            success=False,
-            exit_code=-1,
-            stdout=stdout,
-            stderr="",
-            duration_s=duration,
-            error_message=reason,
-        )
-    except Exception as e:
-        duration = time.monotonic() - start_time
-        logger.error("Failed to spawn %s agent binary: %s", agent_name, e)
-        return AgentExecutionResult(
-            success=False,
-            exit_code=-1,
-            stdout="",
-            stderr=str(e),
-            duration_s=duration,
-            error_message=str(e),
-        )
+    with ExitStack() as stack:
+        stream: IO[str] | None = None
+        if transcript is not None:
+            transcript.parent.mkdir(parents=True, exist_ok=True)
+            stream = stack.enter_context(
+                transcript.open("w+", encoding="utf-8", errors="replace")
+            )
+        try:
+            res = run_process_isolated(
+                cmd,
+                cwd=workspace_dir,
+                env=env,
+                stdout=stream if stream is not None else subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout_s=timeout_s,
+                check=False,
+            )
+            duration = time.monotonic() - start_time
+            stdout = _read_back(stream)
+            if stdout is None:
+                stdout = res.stdout or ""
+            success = res.returncode == 0
+            if summarizer is not None:
+                summary = summarizer(stdout)
+                if summary:
+                    logger.info("%s summary: %s", agent_name, summary)
+            return AgentExecutionResult(
+                success=success,
+                exit_code=res.returncode,
+                stdout=stdout,
+                stderr="",
+                duration_s=duration,
+                error_message="" if success else f"Exit code {res.returncode}",
+            )
+        except subprocess.TimeoutExpired as e:
+            duration = time.monotonic() - start_time
+            reason = describe_timeout(e, f"{agent_name} agent execution")
+            logger.error("%s", reason)
+            stdout = _read_back(stream)
+            if stdout is None:
+                raw_out = e.stdout
+                stdout = (
+                    raw_out.decode() if isinstance(raw_out, bytes) else (raw_out or "")
+                )
+            return AgentExecutionResult(
+                success=False,
+                exit_code=-1,
+                stdout=stdout,
+                stderr="",
+                duration_s=duration,
+                error_message=reason,
+            )
+        except Exception as e:
+            duration = time.monotonic() - start_time
+            logger.error("Failed to spawn %s agent binary: %s", agent_name, e)
+            return AgentExecutionResult(
+                success=False,
+                exit_code=-1,
+                stdout=_read_back(stream) or "",
+                stderr=str(e),
+                duration_s=duration,
+                error_message=str(e),
+            )
 
 
 class BaseAgentBinary(AgentBinary):
@@ -189,6 +224,8 @@ class BaseAgentBinary(AgentBinary):
         workspace_dir: Path,
         prompt: str,
         timeout_s: float,
+        *,
+        transcript: Path | None = None,
     ) -> AgentExecutionResult:
         """Write prompt to workspace file, configure environment, and run agent."""
         self.setup_workspace(workspace_dir)
@@ -204,6 +241,7 @@ class BaseAgentBinary(AgentBinary):
                 timeout_s,
                 env=env,
                 summarizer=self.summarise_events,
+                transcript=transcript,
             )
         finally:
             prompt_file.unlink(missing_ok=True)

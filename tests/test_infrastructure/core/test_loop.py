@@ -187,10 +187,15 @@ def test_convergence_loop_gives_each_step_its_own_limit(tmp_path: Path) -> None:
     class RecordingAgent(FakeAgentBinary):
         @override
         def run(
-            self, workspace_dir: Path, prompt: str, timeout_s: float
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+            *,
+            transcript: Path | None = None,
         ) -> AgentExecutionResult:
             seen["agent"].append(timeout_s)
-            return super().run(workspace_dir, prompt, timeout_s)
+            return super().run(workspace_dir, prompt, timeout_s, transcript=transcript)
 
     config = TestGenConfig(attempts=1, build_timeout_s=111.0, agent_timeout_s=222.0)
     ConvergenceLoop(RecordingStrategy([eval_fail]), RecordingAgent(), config).run(
@@ -238,6 +243,36 @@ def test_convergence_loop_records_artifacts(tmp_path: Path) -> None:
 
     assert (artifacts_dir / "coverage.json").exists()
     assert (artifacts_dir / "summary.json").exists()
+
+
+def test_convergence_loop_writes_the_prompt_before_the_agent_runs(
+    tmp_path: Path,
+) -> None:
+    """An attempt cut short by a kill still has its prompt and its transcript."""
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    artifacts_dir = tmp_path / "artifacts"
+    attempt1_dir = artifacts_dir / "attempts" / "attempt_1"
+    seen: list[str] = []
+
+    def look(ws: Path, prompt: str) -> None:
+        del ws
+        seen.append((attempt1_dir / "prompt.md").read_text(encoding="utf-8"))
+        assert seen[-1] == prompt
+
+    strategy = MockStrategy([EvaluationResult(failures_count=1)] * 2)
+    agent = FakeAgentBinary(action=look, output_text='{"type": "step_start"}\n')
+    ConvergenceLoop(
+        strategy,
+        agent,
+        TestGenConfig(attempts=1, build_timeout_s=300.0),
+        artifacts_dir=artifacts_dir,
+    ).run(workspace_dir)
+
+    assert len(seen) == 1
+    assert (attempt1_dir / "agent.jsonl").read_text(encoding="utf-8") == (
+        '{"type": "step_start"}\n'
+    )
 
 
 def test_convergence_loop_artifacts_isolation(tmp_path: Path) -> None:
@@ -832,6 +867,8 @@ def test_convergence_loop_handles_evaluation_crash_and_cleans_workspace(
             workspace_dir: Path,
             prompt: str,
             timeout_s: float,
+            *,
+            transcript: Path | None = None,
         ) -> AgentExecutionResult:
             self.call_num += 1
             if self.call_num == 1:
@@ -1098,7 +1135,14 @@ def test_handle_exhaustion_rollback_to_baseline_when_no_attempt_passed(
 
     class FailingAgent(FakeAgentBinary):
         @override
-        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+        def run(
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+            *,
+            transcript: Path | None = None,
+        ):
             # Write a bad file into the repo
             (workspace_dir / "bad_test.txt").write_text("bad", encoding="utf-8")
             return AgentExecutionResult(
@@ -1178,7 +1222,14 @@ def test_integrity_gate_selectively_reverts_forbidden_files_and_injects_warning(
 
     class CheatingAgent(FakeAgentBinary):
         @override
-        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+        def run(
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+            *,
+            transcript: Path | None = None,
+        ):
             # 1. Modify read-only source file
             (workspace_dir / "src" / "lib.rs").write_text(
                 "// cheated\n", encoding="utf-8"
@@ -1232,7 +1283,14 @@ def test_integrity_gate_records_a_structured_warning(tmp_path: Path) -> None:
 
     class CheatingAgent(FakeAgentBinary):
         @override
-        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+        def run(
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+            *,
+            transcript: Path | None = None,
+        ):
             (workspace_dir / "src" / "lib.rs").write_text("// x\n", encoding="utf-8")
             (workspace_dir / "src" / "cheat.rs").write_text("// y\n", encoding="utf-8")
             return AgentExecutionResult(
@@ -1285,7 +1343,14 @@ def test_integrity_gate_warning_carried_to_next_attempt_prompt(
             self.attempt = 0
 
         @override
-        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+        def run(
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+            *,
+            transcript: Path | None = None,
+        ):
             self.attempt += 1
             prompts_received.append(prompt)
             if self.attempt == 1:
@@ -1330,7 +1395,14 @@ def test_integrity_gate_reverts_unsafe_build_script_and_preserves_test_vectors(
 
     class LinkerWrapAgent(FakeAgentBinary):
         @override
-        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+        def run(
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+            *,
+            transcript: Path | None = None,
+        ):
             # 1. Add unsafe build.rs with linker wrap
             (workspace_dir / "build.rs").write_text(
                 "fn main() {\n"
@@ -1704,10 +1776,17 @@ def test_finalize_run_calls_agent_teardown_and_preserves_generator_scripts(
             self.teardown_called = False
 
         @override
-        def run(self, workspace_dir: Path, prompt: str, timeout_s: float):
+        def run(
+            self,
+            workspace_dir: Path,
+            prompt: str,
+            timeout_s: float,
+            *,
+            transcript: Path | None = None,
+        ):
             (workspace_dir / "tests.rs").write_text("// test\n", encoding="utf-8")
             (workspace_dir / "gen_vectors.py").write_text("print()", encoding="utf-8")
-            return super().run(workspace_dir, prompt, timeout_s)
+            return super().run(workspace_dir, prompt, timeout_s, transcript=transcript)
 
         @override
         def teardown_workspace(self, workspace_dir: Path) -> None:
