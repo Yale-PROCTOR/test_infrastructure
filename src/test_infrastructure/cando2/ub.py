@@ -382,6 +382,11 @@ def not_checked_warning(names: list[str], vector_limit_s: float | None) -> str |
     )
 
 
+def _finding_outcome(reason: str) -> str:
+    """Which check found it: `AddressSanitizer`, or one of rustc's `UB check`s."""
+    return "AddressSanitizer" if reason.startswith("AddressSanitizer:") else "UB check"
+
+
 def ub_evaluation(
     run: Cando2RunResult, vector_limit_s: float | None = None
 ) -> EvaluationResult:
@@ -409,7 +414,7 @@ def ub_evaluation(
         failing_testcases=[
             {
                 "name": f.name,
-                "outcome": "AddressSanitizer",
+                "outcome": _finding_outcome(f.reason),
                 "message": f.reason,
                 "test_vector_path": str(f.test_vector_path),
             }

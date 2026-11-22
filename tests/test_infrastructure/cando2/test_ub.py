@@ -584,6 +584,25 @@ def test_ub_evaluation_fails_only_the_vectors_with_findings() -> None:
     assert ub_evaluation(Cando2RunResult(successes=3)).status == "ok"
 
 
+def test_ub_evaluation_names_the_check_that_found_it() -> None:
+    reasons = [
+        "AddressSanitizer: heap-buffer-overflow in f",
+        "UB check: ptr::copy_nonoverlapping precondition violated in g",
+        "integer overflow: attempt to add with overflow in h (src/lib.rs:3)",
+    ]
+    run = Cando2RunResult(
+        failures=3,
+        ub_findings=[
+            Cando2VectorFinding(
+                name=str(i), test_vector_path=Path(f"/v/{i}.json"), reason=r
+            )
+            for i, r in enumerate(reasons)
+        ],
+    )
+    outcomes = [tc["outcome"] for tc in ub_evaluation(run).failing_testcases]
+    assert outcomes == ["AddressSanitizer", "UB check", "UB check"]
+
+
 def test_extra_verifications_are_off_by_default(monkeypatch) -> None:
     strategy = Cando2Strategy()
 
@@ -663,7 +682,7 @@ def test_the_prompt_explains_a_failed_ub_verification(tmp_path: Path) -> None:
 
     prompt = build_cando2_prompt(tmp_path, evaluation, attempt=2)
 
-    assert "AddressSanitizer found undefined behaviour" in prompt
+    assert "The UB check found undefined behaviour" in prompt
     assert '`"has_ub": "<the reason below>"`' in prompt
     assert "2: AddressSanitizer: heap-buffer-overflow" in prompt
 
