@@ -22,6 +22,7 @@ from test_infrastructure.cando2.asan import (
     RUNNER_RUSTFLAGS,
     asan_options,
     asan_toolchain,
+    parse_ub_check,
     read_asan_reports,
 )
 from test_infrastructure.cando2.models import (
@@ -631,7 +632,8 @@ class Cando2Runner:
 
         The sanitized build lives in `<target>/asan` (the normal build is untouched),
         each vector runs on its own with its own report directory, and the vectors
-        ASan reported on are in `sanitizer_findings`. Coverage is not collected then.
+        ASan reported on, or on which a UB check failed (`asan.parse_ub_check`), are
+        in `sanitizer_findings`. Coverage is not collected then.
         `only_unmarked_drafts` runs only the drafts without a `has_ub`, and builds
         nothing if there are none.
         """
@@ -897,6 +899,8 @@ class Cando2Runner:
                         v_env = {
                             **run_env,
                             "ASAN_OPTIONS": asan_options(asan_dir / "asan"),
+                            # Names the candidate's frame of a failed UB check.
+                            "RUST_BACKTRACE": "1",
                         }
                     if kind == "lib" and runner_dir is not None:
                         v_cmd.extend(["--runner-root-dir", str(runner_dir.resolve())])
@@ -1053,6 +1057,9 @@ class Cando2Runner:
             stats = {"success": 0, "failure": 0, "error": 0, "skipped": 0}
             incorrect_testcases: list[Cando2TestCaseFailure] = []
             crashed: list[Cando2VectorFinding] = []
+            # ASan stops a vector at its first error, so a vector it reported on did
+            # not get as far as a UB check; its report is the finding.
+            asan_reported = {f.name for f in sanitizer_findings}
 
             for key, result in report.items():
                 name = key[:-5] if key.endswith(".json") else key
@@ -1072,6 +1079,17 @@ class Cando2Runner:
                         crashed.append(
                             Cando2VectorFinding(
                                 name=name, test_vector_path=vec_path, reason=reason
+                            )
+                        )
+                    ub_check = (
+                        self._ub_check_reason(result, cwd)
+                        if sanitize and name not in asan_reported
+                        else None
+                    )
+                    if ub_check is not None and vec_path is not None:
+                        sanitizer_findings.append(
+                            Cando2VectorFinding(
+                                name=name, test_vector_path=vec_path, reason=ub_check
                             )
                         )
                     # `_classify_outcome` already carries the diff as the message
@@ -1129,6 +1147,17 @@ class Cando2Runner:
                     for p in target_root.rglob("*.profraw"):
                         with contextlib.suppress(OSError):
                             p.unlink()
+
+    @staticmethod
+    def _ub_check_reason(result: dict[str, Any], project_dir: Path) -> str | None:
+        """Why a sanitized vector's run failed one of rustc's UB checks, if it did."""
+        if result.get("result") not in ("Panic", "UnknownFailure"):
+            return None
+        output = result.get("output")
+        stderr = output.get("stderr") if isinstance(output, dict) else None
+        if not isinstance(stderr, str):
+            return None
+        return parse_ub_check(stderr, project_dir)
 
     @staticmethod
     def _classify_outcome(result: dict[str, Any]) -> tuple[str, str | None]:

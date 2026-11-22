@@ -11,6 +11,7 @@ from test_infrastructure.cando2.asan import (
     asan_toolchain,
     not_checked_warning,
     parse_asan_report,
+    parse_ub_check,
     read_asan_reports,
 )
 from test_infrastructure.cando2.models import (
@@ -127,6 +128,142 @@ def _finding(name: str) -> Cando2VectorFinding:
         test_vector_path=Path(f"/v/{name}.json"),
         reason="AddressSanitizer: heap-buffer-overflow in f",
     )
+
+
+# Trimmed from real runs with `RUST_BACKTRACE=1` (planted violations in B03 copies).
+UB_CHECK_BIN = """
+thread 'main' panicked at /home/u/.rustup/toolchains/nightly/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:522:5:
+unsafe precondition(s) violated: ptr::copy_nonoverlapping requires that both pointer arguments are aligned and non-null and the specified memory ranges do not overlap
+
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/be19eda0/library/std/src/panicking.rs:697:5
+   1: core::panicking::panic_nounwind_fmt::runtime
+             at /rustc/be19eda0/library/core/src/panicking.rs:117:22
+   3: precondition_check
+             at /home/u/.rustup/toolchains/nightly/lib/rustlib/src/rust/library/core/src/ub_checks.rs:72:21
+   4: copy_nonoverlapping<u8>
+             at /home/u/.rustup/toolchains/nightly/lib/rustlib/src/rust/library/core/src/ub_checks.rs:77:17
+   5: main_0
+             at ./src/main.rs:3:95
+   6: main
+             at ./src/main.rs:13:30
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+thread caused non-unwinding panic. aborting.
+"""  # noqa: E501
+
+UB_CHECK_LIB = """
+thread '<unnamed>' panicked at /home/u/.rustup/toolchains/nightly/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:522:5:
+unsafe precondition(s) violated: ptr::copy_nonoverlapping requires that both pointer arguments are aligned and non-null and the specified memory ranges do not overlap
+
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/be19eda0/library/std/src/panicking.rs:697:5
+   2: core::panicking::panic_nounwind_fmt
+             at /rustc/be19eda0/library/core/src/intrinsics/mod.rs:2340:9
+   3: cc_deque_filter
+   4: <runner_hash_31a77ae2::State as cando2::state::RunnableState<runner_hash_31a77ae2::ExpectedState>>::run
+   5: core::ops::function::FnOnce::call_once
+thread caused non-unwinding panic. aborting.
+"""  # noqa: E501
+
+OVERFLOW_LIB = f"""
+thread '<unnamed>' panicked at src/cc_deque.rs:92:109:
+attempt to add with overflow
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/be19eda0/library/std/src/panicking.rs:697:5
+   2: core::panicking::panic_const::panic_const_add_overflow
+             at /rustc/be19eda0/library/core/src/panicking.rs:175:17
+   3: cc_deque_new
+             at ./src/cc_deque.rs:92:109
+   4: cc_deque_filter
+             at ./src/cc_deque.rs:625:5
+
+thread '<unnamed>' panicked at library/core/src/panicking.rs:225:5:
+panic in a function that cannot unwind
+stack backtrace:
+   0:     0x7f062c3488b2 - std::backtrace_rs::backtrace::libunwind::trace::ha664f45713bcf186
+                               at /rustc/be19eda0/library/std/src/../../backtrace/src/backtrace/libunwind.rs:117:9
+  19:     0x7f062c32104a - cc_deque_new
+                               at {PROJECT}/src/cc_deque.rs:90:1
+"""  # noqa: E501
+
+
+@pytest.mark.parametrize(
+    ("stderr", "expected"),
+    [
+        (
+            UB_CHECK_BIN,
+            (
+                "UB check: ptr::copy_nonoverlapping precondition violated in main_0 "
+                "(src/main.rs:3)"
+            ),
+        ),
+        # The `cdylib`'s frame has no line tables: the function alone.
+        (
+            UB_CHECK_LIB,
+            (
+                "UB check: ptr::copy_nonoverlapping precondition violated in "
+                "cc_deque_filter"
+            ),
+        ),
+        # The first panic is the finding; the abort that follows it is not.
+        (
+            OVERFLOW_LIB,
+            (
+                "integer overflow: attempt to add with overflow in cc_deque_new "
+                "(src/cc_deque.rs:92)"
+            ),
+        ),
+        # Without a backtrace: an overflow still has its own location.
+        (
+            OVERFLOW_LIB.split("stack backtrace:")[0],
+            "integer overflow: attempt to add with overflow (src/cc_deque.rs:92)",
+        ),
+        (
+            UB_CHECK_BIN.split("stack backtrace:")[0],
+            "UB check: ptr::copy_nonoverlapping precondition violated",
+        ),
+    ],
+)
+def test_parse_ub_check(stderr: str, expected: str) -> None:
+    assert parse_ub_check(stderr, PROJECT) == expected
+
+
+def test_parse_ub_check_reads_a_full_backtrace() -> None:
+    stderr = (
+        "thread 'main' panicked at src/m.rs:4:1:\n"
+        "attempt to shift left with overflow\n"
+        "stack backtrace:\n"
+        "   0:     0x7f - core::panicking::panic_fmt::h0123456789abcdef\n"
+        "                    at /rustc/x/library/core/src/panicking.rs:75:14\n"
+        "   1:     0x7f - driver::m::shl::h0123456789abcdef\n"
+        f"                    at {PROJECT}/src/m.rs:4:1\n"
+    )
+    assert parse_ub_check(stderr, PROJECT) == (
+        "integer overflow: attempt to shift left with overflow in driver::m::shl "
+        "(src/m.rs:4)"
+    )
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "",
+        # An ordinary panic is the candidate's own, defined behaviour.
+        (
+            "thread 'main' panicked at src/main.rs:9:5:\n"
+            "called `Option::unwrap()` on a `None` value\n"
+        ),
+        # The words alone, printed by the candidate, are not a failed check.
+        "attempt to add with overflow\nunsafe precondition(s) violated: x\n",
+    ],
+)
+def test_parse_ub_check_ignores_other_output(stderr: str) -> None:
+    assert parse_ub_check(stderr, PROJECT) is None
 
 
 def test_asan_evaluation_fails_only_the_reported_vectors() -> None:

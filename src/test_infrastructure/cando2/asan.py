@@ -28,7 +28,12 @@ ASAN_TARGET = "x86_64-unknown-linux-gnu"
 ASAN_EXIT_CODE = 97
 VERIFICATION_KIND = "asan"
 
-CANDIDATE_RUSTFLAGS = "-Zsanitizer=address"
+# Besides ASan, rustc's own UB checks (there is no UBSan for Rust): the standard
+# library's unsafe-precondition checks (`ptr::copy_nonoverlapping` overlap, alignment,
+# null, `slice::from_raw_parts`, ...) abort, and integer overflow panics. Translated
+# code spells C's unsigned arithmetic as `wrapping_*`, so an overflow of a plain
+# operator is C's signed overflow.
+CANDIDATE_RUSTFLAGS = "-Zsanitizer=address -Zub-checks=yes -Coverflow-checks=on"
 # Line tables give the report a `src/<file>.rs:<line>` for the candidate's frames. Set
 # through the profile: cargo strips debug info from a release profile without any,
 # whatever RUSTFLAGS ask for.
@@ -149,6 +154,89 @@ def read_asan_reports(log_dir: Path, project_dir: Path) -> str | None:
         if reason is not None:
             return reason
     return None
+
+
+# The first panic's location and message. Requiring the `panicked at` line keeps a
+# candidate that merely prints these words from being taken for a failed check.
+_PANIC_RE = re.compile(
+    r"panicked at (?P<location>\S+?):(?P<line>\d+):\d+:\n"
+    r"(?:(?P<overflow>attempt to [a-z ]+ with overflow)"
+    r"|unsafe precondition\(s\) violated: (?P<function>\S+))"
+)
+# `   3: cc_deque_new`, optionally followed by `at <path>:<line>:<col>` on the next
+# line; with `RUST_BACKTRACE=full` both are on one line, after the address.
+_BACKTRACE_FRAME_RE = re.compile(
+    r"^\s*\d+:\s+(?:0x[0-9a-f]+ - )?(?P<function>\S.*?)\s*"
+    r"(?:\n\s+at (?P<path>\S+?):(?P<line>\d+):\d+)?$",
+    re.MULTILINE,
+)
+# Frames of the panic machinery and the standard library, before the candidate's.
+_RUNTIME_PREFIXES = ("core::", "std::", "alloc::", "__rust", "<")
+
+
+def _project_path(path: str, project_dir: Path) -> str | None:
+    """`path` relative to the project, or `None` if it is outside it."""
+    root = str(project_dir.resolve())
+    if path.startswith(root + "/"):
+        return path[len(root) + 1 :]
+    if path.startswith("./"):
+        return path[2:]
+    if not path.startswith("/"):
+        return path
+    return None
+
+
+def _backtrace_frame(
+    backtrace: str, project_dir: Path
+) -> tuple[str, str | None] | None:
+    """The candidate's frame that panicked: its function and `src/...:line`.
+
+    The first frame located in the project, or else the first one without a location
+    (the candidate's `cdylib` may carry no line tables for it) that is not part of the
+    runtime. Frames located outside the project are the standard library's.
+    """
+    for match in _BACKTRACE_FRAME_RE.finditer(backtrace):
+        function = _HASH_RE.sub("", match.group("function"))
+        path = match.group("path")
+        if path is None:
+            if function.startswith(_RUNTIME_PREFIXES):
+                continue
+            return function, None
+        relative = _project_path(path, project_dir)
+        if relative is not None:
+            return function, f"{relative}:{match.group('line')}"
+    return None
+
+
+def parse_ub_check(stderr: str, project_dir: Path) -> str | None:
+    """A one-line reason if the candidate failed one of rustc's UB checks, else `None`.
+
+    E.g. `UB check: ptr::copy_nonoverlapping precondition violated in main_0
+    (src/main.rs:3)` or `integer overflow: attempt to add with overflow in
+    cc_deque_new (src/cc_deque.rs:92)`. The function comes from the backtrace
+    (`RUST_BACKTRACE=1`); an overflow's location is the panic's own.
+    """
+    panic = _PANIC_RE.search(stderr)
+    if panic is None:
+        return None
+    overflow = panic.group("overflow")
+    if overflow is not None:
+        reason = f"integer overflow: {overflow}"
+    else:
+        reason = f"UB check: {panic.group('function')} precondition violated"
+    frame = _backtrace_frame(stderr[panic.end() :], project_dir)
+    location = None
+    if overflow is not None:
+        relative = _project_path(panic.group("location"), project_dir)
+        if relative is not None:
+            location = f"{relative}:{panic.group('line')}"
+    if frame is not None:
+        function, frame_location = frame
+        reason += f" in {function}"
+        location = location or frame_location
+    if location is not None:
+        reason += f" ({location})"
+    return reason
 
 
 # Outcomes of a vector that did not run to its end, so ASan could not check all of it.

@@ -27,7 +27,8 @@ class Cando2VectorFinding(BaseModel):
     """A vector on which the candidate showed undefined behaviour, and why.
 
     In `Cando2RunResult.crashed` its process died of a signal (`ub.crash_reason`); in
-    `sanitizer_findings` AddressSanitizer reported on it (`asan.parse_asan_report`).
+    `sanitizer_findings` AddressSanitizer reported on it (`asan.parse_asan_report`) or
+    one of rustc's UB checks failed (`asan.parse_ub_check`).
     """
 
     model_config = ConfigDict(frozen=True)

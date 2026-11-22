@@ -1835,7 +1835,9 @@ def test_runner_run_tests_sanitized(tmp_path: Path, monkeypatch) -> None:
     run = runner.run_tests(tmp_path, timeout_s=900.0, sanitize=True)
 
     assert builds[0]["target_triple"] == "x86_64-unknown-linux-gnu"
-    assert builds[0]["build_env"]["RUSTFLAGS"] == "-Zsanitizer=address"
+    assert builds[0]["build_env"]["RUSTFLAGS"] == (
+        "-Zsanitizer=address -Zub-checks=yes -Coverflow-checks=on"
+    )
     assert len(calls) == 3
     build_dir = str(
         tmp_path / "target" / "asan" / "x86_64-unknown-linux-gnu" / "release"
@@ -1846,6 +1848,7 @@ def test_runner_run_tests_sanitized(tmp_path: Path, monkeypatch) -> None:
         assert cmd[cmd.index("--timeout") + 1] == "50"
         assert call["kwargs"]["timeout"] == 50 + 15
         assert cmd.count("--rust-build-dir") == 1
+        assert call["kwargs"]["env"]["RUST_BACKTRACE"] == "1"
         assert cmd[cmd.index("--rust-build-dir") + 1] == build_dir
         log_paths.add(call["kwargs"]["env"]["ASAN_OPTIONS"])
     assert len(log_paths) == 3
@@ -1857,3 +1860,88 @@ def test_runner_run_tests_sanitized(tmp_path: Path, monkeypatch) -> None:
     # 2 timed out: not checked, so neither clean nor a finding.
     assert (result.successes_count, result.failures_count) == (1, 1)
     assert result.skipped_count == 1
+
+
+_OVERFLOW_PANIC = """
+thread 'main' panicked at src/main.rs:3:109:
+attempt to add with overflow
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/be19eda0/library/std/src/panicking.rs:697:5
+   3: main_0
+             at ./src/main.rs:3:109
+"""
+
+
+@pytest.mark.parametrize("sanitize", [True, False])
+def test_runner_run_tests_reports_failed_ub_checks(
+    tmp_path: Path, monkeypatch, sanitize: bool
+) -> None:
+    """Under `sanitize`, a vector that failed a UB check is a sanitizer finding,
+    unless ASan reported on it first; a normal run reports no such findings."""
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (tmp_path / "testinfra.toml").write_text(
+        'strategy = "cando2"\ntarget_kind = "bin"\n', encoding="utf-8"
+    )
+    vectors_dir = tmp_path / "test_vectors"
+    vectors_dir.mkdir()
+    # Nested, so the normal run also goes vector by vector (one shared mock).
+    for name in ("overflow", "asan_first", "plain_panic"):
+        (vectors_dir / "v").mkdir(exist_ok=True)
+        (vectors_dir / "v" / f"{name}.json").write_text(
+            '{"argv": ["x"], "rc": 0}', encoding="utf-8"
+        )
+
+    runner = Cando2Runner()
+    monkeypatch.setattr(runner, "toolchain_available", lambda toolchain: True)
+    monkeypatch.setattr(runner, "build_project", lambda *a, **k: (True, [], ""))
+    fake_exe = tmp_path / "fake_runner"
+    fake_exe.touch()
+    monkeypatch.setattr(runner, "build_binrunner", lambda *a, **k: fake_exe)
+    stderr = {
+        "v/overflow.json": _OVERFLOW_PANIC,
+        "v/asan_first.json": _OVERFLOW_PANIC,
+        "v/plain_panic.json": (
+            "thread 'main' panicked at src/main.rs:9:5:\n"
+            "called `Option::unwrap()` on a `None` value\n"
+        ),
+    }
+
+    def mock_run(cmd, *args, **kwargs):
+        vector = cmd[cmd.index("-v") + 1]
+        if vector == "v/asan_first.json" and "ASAN_OPTIONS" in kwargs["env"]:
+            options = dict(
+                o.split("=", 1) for o in kwargs["env"]["ASAN_OPTIONS"].split(":")
+            )
+            Path(f"{options['log_path']}.42").write_text(
+                "==42==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1\n"
+                f"    #0 0x1 in demo_get {tmp_path}/src/main.rs:7:3\n",
+                encoding="utf-8",
+            )
+        report = Path(cmd[cmd.index("--output") + 1])
+        entry = {"result": "Panic", "output": {"stdout": "", "stderr": stderr[vector]}}
+        report.write_text(json.dumps({vector: entry}), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    run = runner.run_tests(tmp_path, timeout_s=900.0, sanitize=sanitize)
+
+    findings = sorted((f.name, f.reason) for f in run.sanitizer_findings)
+    if not sanitize:
+        assert findings == []
+        return
+    assert findings == [
+        (
+            "v/asan_first",
+            "AddressSanitizer: heap-buffer-overflow in demo_get (src/main.rs:7)",
+        ),
+        (
+            "v/overflow",
+            "integer overflow: attempt to add with overflow in main_0 (src/main.rs:3)",
+        ),
+    ]
+    finding = next(f for f in run.sanitizer_findings if f.name == "v/overflow")
+    assert finding.test_vector_path == vectors_dir / "v" / "overflow.json"
