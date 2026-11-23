@@ -21,6 +21,7 @@ def test_opencode_agent_build_command(tmp_path: Path) -> None:
         "--pure",
         "--format",
         "json",
+        "--thinking",
         "--dir",
         str(tmp_path.resolve()),
         "--model",
@@ -42,6 +43,25 @@ def test_ensure_opencode_config(tmp_path: Path) -> None:
     assert '"pylsp"' in content
     assert '"ruff"' in content
     assert '"ty"' in content
+
+
+def test_opencode_reasoning_is_rendered_in_order() -> None:
+    stream = (
+        '{"type": "step_start", "part": {"type": "step-start"}}\n'
+        '{"type": "reasoning", "part": {"type": "reasoning", '
+        '"text": "The writes alias the reads."}}\n'
+        '{"type": "tool_use", "part": {"type": "tool", "tool": "bash", '
+        '"state": {"status": "completed", "input": {"command": "cargo test"}}}}\n'
+        '{"type": "reasoning", "part": {"type": "reasoning", "text": "  "}}\n'
+        '{"type": "text", "part": {"type": "text", "text": "Done."}}\n'
+    )
+
+    rendered, _ = OpenCodeAgent.parse_opencode_trajectory(stream)
+
+    reasoning = rendered.index("[Reasoning]:\nThe writes alias the reads.")
+    assert reasoning < rendered.index("[Tool Call: bash]")
+    assert rendered.index("[Tool Call: bash]") < rendered.index("[Assistant]:\nDone.")
+    assert rendered.count("[Reasoning]:") == 1
 
 
 def test_opencode_trajectory_parser() -> None:
