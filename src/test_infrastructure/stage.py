@@ -153,6 +153,8 @@ def build_stage_output(
             )
 
     config_used = dict(stage_input.config)
+    if not success and not err_msg:
+        err_msg = f"Command '{config.command}' did not meet success criteria"
     if config.target_kind is not None:
         config_used["target_kind"] = config.target_kind
 
@@ -171,26 +173,39 @@ def build_stage_output(
     )
 
 
-def _emit_stage_output(output_path: Path, stage_out: StageOutput) -> int:
+def _emit_stage_output(
+    output_path: Path, stage_out: StageOutput, *, no_fail: bool = False
+) -> int:
     """Serializes StageOutput, logs status, and returns the exit code."""
+    if no_fail and stage_out.status == "failure":
+        stage_out = stage_out.model_copy(
+            update={
+                "status": "skipped",
+                "error": None,
+                "metadata": {
+                    **stage_out.metadata,
+                    "no_fail": True,
+                    "skip_reason": stage_out.error,
+                },
+            }
+        )
     stage_out.write(output_path)
     logger.info(
         "Stage finished with status '%s'. Output written to %s",
         stage_out.status,
         output_path,
     )
-    return 0 if stage_out.status == "success" else 1
+    return 1 if stage_out.status == "failure" else 0
 
 
-def _emit_stage_error(
+def _stage_error(
     stage_id: str,
-    output_path: Path,
     error: str,
     artifacts_dir: Path | None = None,
     config_used: dict[str, Any] | None = None,
-) -> int:
-    """Emits a failure StageOutput with error message and returns 1."""
-    stage_out = StageOutput(
+) -> StageOutput:
+    """Describes a stage failure without publishing a project."""
+    return StageOutput(
         status="failure",
         stage_id=stage_id,
         outputs=OutputDestinations(
@@ -200,7 +215,6 @@ def _emit_stage_error(
         config_used=config_used or {},
         error=error,
     )
-    return _emit_stage_output(output_path, stage_out)
 
 
 def run_stage(
@@ -216,16 +230,39 @@ def run_stage(
         stage_input = StageInput.read(input_path)
     except Exception as e:
         logger.error("Failed to read stage input from %s: %s", input_path, e)
-        return _emit_stage_error(
-            "test_generation", output_path, f"Invalid stage_input.json: {e}"
+        return _emit_stage_output(
+            output_path,
+            _stage_error("test_generation", f"Invalid stage_input.json: {e}"),
         )
 
+    no_fail = False
+    try:
+        src_rust = stage_input.inputs.rust_project
+        no_fail = (
+            stage_input.framework.no_fail and src_rust is not None and src_rust.is_dir()
+        )
+        stage_out = _run_stage(stage_input, input_path, agent_override)
+    except Exception as e:
+        logger.exception("Stage execution failed")
+        stage_out = _stage_error(
+            stage_input.stage_id,
+            f"{type(e).__name__}: {e}",
+            artifacts_dir=stage_input.outputs.artifacts_dir,
+            config_used=stage_input.config,
+        )
+    return _emit_stage_output(output_path, stage_out, no_fail=no_fail)
+
+
+def _run_stage(
+    stage_input: StageInput,
+    input_path: Path,
+    agent_override: AgentBinary | None,
+) -> StageOutput:
     src_rust = stage_input.inputs.rust_project
     if src_rust is None or not src_rust.exists():
         logger.error("Input rust_project is missing: %s", src_rust)
-        return _emit_stage_error(
+        return _stage_error(
             stage_input.stage_id,
-            output_path,
             f"Input rust_project does not exist: {src_rust}",
         )
 
@@ -233,9 +270,8 @@ def run_stage(
         config = build_stage_config(stage_input)
     except Exception as e:
         logger.error("Failed to validate stage configuration: %s", e)
-        return _emit_stage_error(
+        return _stage_error(
             stage_input.stage_id,
-            output_path,
             f"Invalid stage configuration: {e}",
         )
 
@@ -249,9 +285,8 @@ def run_stage(
         and any(dst_rust.iterdir())
     ):
         logger.error("Destination output already exists and is not empty: %s", dst_rust)
-        return _emit_stage_error(
+        return _stage_error(
             stage_input.stage_id,
-            output_path,
             f"Destination directory already exists and is not empty: {dst_rust}",
         )
 
@@ -278,9 +313,8 @@ def run_stage(
             )
         except Exception as e:
             logger.error("Failed to stage project workspace: %s", e)
-            return _emit_stage_error(
+            return _stage_error(
                 stage_input.stage_id,
-                output_path,
                 f"Failed to stage project workspace: {e}",
             )
 
@@ -288,9 +322,8 @@ def run_stage(
             strategy = build_strategy(config)
         except Exception as e:
             logger.error("Failed to initialize strategy '%s': %s", config.strategy, e)
-            return _emit_stage_error(
+            return _stage_error(
                 stage_input.stage_id,
-                output_path,
                 f"Invalid strategy '{config.strategy}': {e}",
             )
 
@@ -303,9 +336,8 @@ def run_stage(
                     agent = get_agent(config.agent, model=config.model)
                 except Exception as e:
                     logger.error("Failed to initialize agent '%s': %s", config.agent, e)
-                    return _emit_stage_error(
+                    return _stage_error(
                         stage_input.stage_id,
-                        output_path,
                         f"Invalid agent '{config.agent}': {e}",
                         artifacts_dir=artifacts_dir,
                         config_used=stage_input.config,
@@ -322,9 +354,8 @@ def run_stage(
             )
         except Exception as e:
             logger.error("%s failed: %s", config.command.capitalize(), e)
-            return _emit_stage_error(
+            return _stage_error(
                 stage_input.stage_id,
-                output_path,
                 f"{config.command.capitalize()} failed: {e}",
                 artifacts_dir=artifacts_dir,
                 config_used=stage_input.config,
@@ -341,9 +372,9 @@ def run_stage(
                     )
                 except Exception as e:
                     logger.error("Failed to deliver project to %s: %s", dst_rust, e)
-                    return _emit_stage_error(
+                    success = False
+                    return _stage_error(
                         stage_input.stage_id,
-                        output_path,
                         f"Failed to deliver project to {dst_rust}: {e}",
                         artifacts_dir=artifacts_dir,
                         config_used=stage_input.config,
@@ -351,19 +382,24 @@ def run_stage(
             else:
                 delivered_rust = workspace_dir
 
-        stage_out = build_stage_output(
+        return build_stage_output(
             stage_input=stage_input,
             config=config,
             delivered_rust=delivered_rust,
             result=result,
             success=success,
         )
-        return _emit_stage_output(output_path, stage_out)
     finally:
         preserve = [artifacts_dir] if artifacts_dir is not None else []
         if dst_rust is None and success:
             preserve.append(workspace_dir)
-        WorkspaceManager.clean_directory(work_dir, preserve=preserve)
+        unwinding = sys.exc_info()[0] is not None
+        try:
+            WorkspaceManager.clean_directory(work_dir, preserve=preserve)
+        except Exception:
+            if not unwinding and success:
+                raise
+            logger.warning("Failed to clean stage workspace", exc_info=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
