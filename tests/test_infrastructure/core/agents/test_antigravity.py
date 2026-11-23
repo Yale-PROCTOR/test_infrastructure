@@ -22,7 +22,7 @@ def test_antigravity_setup_workspace(tmp_path: Path) -> None:
     assert env["HOME"] == str(session_home)
 
 
-def test_antigravity_agent_build_command_default_model(tmp_path: Path) -> None:
+def test_antigravity_agent_build_command_without_a_model(tmp_path: Path) -> None:
     agent = AntigravityAgent(binary="agy")
     prompt_file = tmp_path / ".agent_prompt.md"
     cmd = agent.build_command(tmp_path, prompt_file)
@@ -40,8 +40,6 @@ def test_antigravity_agent_build_command_default_model(tmp_path: Path) -> None:
         str(tmp_path.resolve()),
         "--add-dir",
         "/tmp",
-        "--model",
-        "gemini-3.7-flash-low",
     ]
 
 
@@ -91,6 +89,12 @@ def test_antigravity_trajectory_parser() -> None:
         '"parameters":{"CommandLine":"cargo test"}}}}\n'
         '{"event":"step_update","step_update":{"step_type":"tool","state":"ERROR",'
         '"tool_name":"run_command"}}\n'
+        '{"event":"step_update","step_update":{"step_type":"agent_response",'
+        '"state":"DONE","usage":{"input_tokens":700,"output_tokens":200,'
+        '"cache_read_tokens":0,"total_tokens":900}}}\n'
+        '{"event":"step_update","step_update":{"step_type":"agent_response",'
+        '"state":"DONE","usage":{"input_tokens":500,"output_tokens":150,'
+        '"cache_read_tokens":400,"total_tokens":650}}}\n'
         '{"event":"result","result":{"status":"SUCCESS",'
         '"response":"Generated test vector and ran tests.",'
         '"total_cost_usd":0.0035,"usage":{"input_tokens":1200,"output_tokens":350,'
@@ -106,7 +110,7 @@ def test_antigravity_trajectory_parser() -> None:
     assert "[Final Result: SUCCESS]: Generated test vector and ran tests." in rendered
     assert "Antigravity Trajectory Summary:" in rendered
 
-    assert metrics.agent_steps_count == 1
+    assert metrics.agent_steps_count == 3
     assert metrics.tool_calls_count == 3
     assert metrics.tool_calls_breakdown == {
         "view_file": 1,
@@ -120,11 +124,12 @@ def test_antigravity_trajectory_parser() -> None:
     assert metrics.output_tokens == 350
     assert metrics.reasoning_tokens == 50
     assert metrics.cached_read_tokens == 400
-    assert metrics.total_tokens == 1550
+    assert metrics.total_tokens == 1550 + 400  # agy's total leaves cache reads out
+    assert metrics.peak_context_tokens == 500 + 400  # the largest call's input
 
     summary = AntigravityAgent.summarise_antigravity_events(sample_agy)
     assert "3 tool call(s): view_file, write_to_file, run_command" in summary
-    assert "1550 tokens" in summary
+    assert "1950 tokens" in summary
 
 
 def test_antigravity_registry_lookup() -> None:
@@ -135,7 +140,7 @@ def test_antigravity_registry_lookup() -> None:
     agent = get_agent("antigravity")
     assert isinstance(agent, AntigravityAgent)
     assert agent.name == "Antigravity"
-    assert agent.model == "gemini-3.7-flash-low"
+    assert agent.model is None
 
     custom_agent = get_agent("antigravity", model="gemini-3.1-pro-high")
     assert isinstance(custom_agent, AntigravityAgent)
