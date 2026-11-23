@@ -13,13 +13,23 @@ logger = logging.getLogger(__name__)
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
+_CLAUDE_SUBAGENT_TOOLS = "Task,TaskStop,ListAgents,SendMessage"
+"""Start subagents, and stop, list or follow up with them."""
+
+_CLAUDE_TOOLS = f"Bash,Edit,Glob,Grep,Read,Write,{_CLAUDE_SUBAGENT_TOOLS}"
+"""The only tools the agent sees: those test generation uses.  The rest (web,
+scheduling, worktrees, workflows, ...) would cost a turn to be refused."""
 
 _CLAUDE_ALLOWED_TOOLS = (
     "Read(./**),Read(/tmp/**),"
     "Write(./**),Write(/tmp/**),"
     "Edit(./**),Edit(/tmp/**),"
-    "Bash,Glob,Grep"
+    f"Bash,Glob,Grep,{_CLAUDE_SUBAGENT_TOOLS}"
 )
+
+DEFAULT_MODEL = "claude-sonnet-5-5"
+"""Used when no model is given.  Claude Code's model names hold steady across its
+releases, so a fixed fallback stays valid."""
 
 
 class ClaudeCodeAgent(BaseAgentBinary):
@@ -32,7 +42,7 @@ class ClaudeCodeAgent(BaseAgentBinary):
         extra_args: list[str] | None = None,
     ) -> None:
         self.binary = binary
-        self.model = model or "sonnet"
+        self.model = model or DEFAULT_MODEL
         self.extra_args = extra_args or []
 
     @property
@@ -51,12 +61,17 @@ class ClaudeCodeAgent(BaseAgentBinary):
             self.binary,
             "-p",
             f"@{prompt_file.name}",
+            "--verbose",  # print mode streams JSON only with it
             "--output-format",
             "stream-json",
             "--permission-mode",
             "dontAsk",
+            "--tools",
+            _CLAUDE_TOOLS,
             "--allowed-tools",
             _CLAUDE_ALLOWED_TOOLS,
+            "--strict-mcp-config",  # no MCP servers: none from the account either
+            "--disable-slash-commands",
             "--add-dir",
             "/tmp",
         ]
@@ -106,6 +121,21 @@ class ClaudeCodeAgent(BaseAgentBinary):
             if event_type == "assistant":
                 agent_steps_count += 1
                 msg = event.get("message", {})
+                # The usage of one model call: all it read is the context then.
+                # A subagent's calls have their own context.
+                call = msg.get("usage") if isinstance(msg, dict) else None
+                if isinstance(call, dict) and not event.get("parent_tool_use_id"):
+                    peak_context_tokens = max(
+                        peak_context_tokens,
+                        sum(
+                            int(call.get(key, 0) or 0)
+                            for key in (
+                                "input_tokens",
+                                "cache_read_input_tokens",
+                                "cache_creation_input_tokens",
+                            )
+                        ),
+                    )
                 content = msg.get("content", []) if isinstance(msg, dict) else []
                 for item in content:
                     if not isinstance(item, dict):
@@ -173,7 +203,28 @@ class ClaudeCodeAgent(BaseAgentBinary):
                         + cached_read_tokens
                         + cached_write_tokens
                     )
-                    peak_context_tokens = total_input_tokens + cached_read_tokens
+
+                # `usage` counts the main agent only; `modelUsage` adds its
+                # subagents', per model.
+                per_model = event.get("modelUsage")
+                if isinstance(per_model, dict) and per_model:
+                    summed: dict[str, int] = {}
+                    for model in per_model.values():
+                        if isinstance(model, dict):
+                            for key, value in model.items():
+                                if isinstance(value, int):
+                                    summed[key] = summed.get(key, 0) + value
+                    total_input_tokens = summed.get("inputTokens", 0)
+                    total_output_tokens = summed.get("outputTokens", 0)
+                    cached_read_tokens = summed.get("cacheReadInputTokens", 0)
+                    cached_write_tokens = summed.get("cacheCreationInputTokens", 0)
+                    reasoning_tokens = summed.get("thinkingTokens", 0)
+                    total_tokens = (
+                        total_input_tokens
+                        + total_output_tokens
+                        + cached_read_tokens
+                        + cached_write_tokens
+                    )
 
         if is_jsonl:
             tools_summary = ", ".join(

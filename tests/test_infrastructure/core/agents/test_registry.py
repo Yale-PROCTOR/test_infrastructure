@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from test_infrastructure.core.agents.antigravity import AntigravityAgent
-from test_infrastructure.core.agents.claude import ClaudeCodeAgent
+from test_infrastructure.core.agents.claude import DEFAULT_MODEL, ClaudeCodeAgent
 from test_infrastructure.core.agents.fake import FakeAgentBinary
 from test_infrastructure.core.agents.opencode import OpenCodeAgent
 from test_infrastructure.core.agents.registry import get_agent, list_agents
@@ -19,7 +19,7 @@ def test_get_agent_factory() -> None:
     claude = get_agent("claude-code")
     assert isinstance(claude, ClaudeCodeAgent)
     assert claude.name == "ClaudeCode"
-    assert claude.model == "sonnet"
+    assert claude.model == DEFAULT_MODEL
 
     agy = get_agent("antigravity")
     assert isinstance(agy, AntigravityAgent)
