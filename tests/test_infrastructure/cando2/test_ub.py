@@ -321,6 +321,15 @@ def test_the_prompt_explains_skipped_has_ub_vectors(tmp_path: Path, kind: str) -
     assert section in prompt
     assert "**Skipped vectors (`has_ub`)**" in prompt
     assert '"has_ub": "testinfra: <reason>"' in prompt
+    assert "Keep the vector unchanged, with its marker" in prompt
+    assert "it does not stop the tests from passing" in prompt
+    assert "Do not spend time investigating" in prompt
+    assert "A marker you add yourself starts with `agent: `." in prompt
+    assert "avoid such inputs" not in prompt
+    # Only a library has a runner of the agent's own that can cause the fault.
+    runner_rule = "if you already know your runner is at fault"
+    assert (runner_rule in prompt) == (kind == "lib")
+    assert ("delete the vector's `has_ub` line" in prompt) == (kind == "lib")
 
 
 PROJECT = Path("/work/proj")
@@ -671,19 +680,30 @@ def test_render_verification_uses_the_strategy_advice() -> None:
     assert "AddressSanitizer: heap-buffer-overflow" in text
 
 
-def test_the_prompt_explains_a_failed_ub_verification(tmp_path: Path) -> None:
+@pytest.mark.parametrize("kind", ["lib", "bin"])
+def test_the_prompt_explains_a_failed_ub_verification(
+    tmp_path: Path, kind: str
+) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[package]\nname = "p"\nversion = "0.1.0"\n', encoding="utf-8"
     )
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "lib.rs").write_text("", encoding="utf-8")
-    (tmp_path / "runner").mkdir()
+    main = "lib.rs" if kind == "lib" else "main.rs"
+    (tmp_path / "src" / main).write_text("", encoding="utf-8")
+    if kind == "lib":
+        (tmp_path / "runner").mkdir()
     evaluation = EvaluationResult(successes_count=2, verifications=[_failed_ub_run()])
 
     prompt = build_cando2_prompt(tmp_path, evaluation, attempt=2)
 
     assert "The UB check found undefined behaviour" in prompt
-    assert '`"has_ub": "<the reason below>"`' in prompt
+    assert '`"has_ub": "agent: <the reason below>"`' in prompt
+    assert "leave the vector otherwise unchanged" in prompt
+    assert "or change its inputs" not in prompt
+    assert "does not stop the tests from passing" in prompt
+    assert "Do not investigate" in prompt or "do not investigate" in prompt
+    # A binary has no runner of the agent's own to blame.
+    assert ("fix `runner/src/main.rs`" in prompt) == (kind == "lib")
     assert "2: AddressSanitizer: heap-buffer-overflow" in prompt
 
 

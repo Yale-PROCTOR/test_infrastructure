@@ -278,7 +278,7 @@ def test_each_rule_is_stated_once(tmp_path: Path, kind: str) -> None:
     assert prompt.count("Coverage Reporting Prerequisite") == 1
 
 
-@pytest.mark.parametrize(("kind", "budget"), [("bin", 9000), ("lib", 8400)])
+@pytest.mark.parametrize(("kind", "budget"), [("bin", 9400), ("lib", 9050)])
 def test_prompt_stays_within_its_size_budget(
     tmp_path: Path, kind: str, budget: int
 ) -> None:

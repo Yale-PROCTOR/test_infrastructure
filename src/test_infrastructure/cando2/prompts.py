@@ -95,7 +95,10 @@ def _build_instructions(kind: str) -> str:
    - Draft test vectors by specifying `lib_state_in` inputs and either omitting `lib_state_out` or setting `"_auto_complete": true`.
    - Running `.scripts/run_tests.sh` executes the function, automatically captures ground truth outputs into `lib_state_out`, and seals the vector on disk.
    - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate draft vectors in bulk into `test_vectors/` in one call, then run `.scripts/run_tests.sh` to seal them. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
-   - **Skipped vectors (`has_ub`)**: a draft on which the candidate crashes or the UB check finds undefined behaviour gets `"has_ub": "testinfra: <reason>"` and is skipped; keep the marker and avoid such inputs.
+   - **Skipped vectors (`has_ub`)**: a draft on which the candidate crashes or the UB check finds undefined behaviour gets `"has_ub": "testinfra: <reason>"` and is skipped. A skipped vector is not a failure: it does not stop the tests from passing.
+     - Keep the vector unchanged, with its marker: it records undefined behaviour that the checks caught. Do not spend time investigating where the undefined behaviour comes from.
+     - The one exception: if you already know your runner is at fault (it does not call the library as its C API expects, with valid, initialized arguments in a valid order), fix `runner/`, delete the vector's `has_ub` line and run `.scripts/run_tests.sh` again; it is marked again if the fault remains.
+     - Either way, cover the rest of the behaviour with other inputs: marked vectors are never run and add no coverage. A marker you add yourself starts with `agent: `.
    - Author diverse, non-empty test vectors (e.g. `1.json`, `2.json`, ...) covering edge cases, different input ranges, and error handling.
 5. **Relocatable Oracles (CRITICAL)**:
    - Never assert on hardcoded filesystem paths or workspace directories in `lib_state_out` or tests. Tests must pass relocatably in any directory.
@@ -122,7 +125,7 @@ def _build_instructions(kind: str) -> str:
    - Running `.scripts/run_tests.sh` automatically executes the candidate binary, records the ground truth `rc`, `stdout`, and `stderr`, and seals the vector on disk.
    - The harness automatically sanitizes workspace directory paths in captured outputs into portable forms.
    - **Bulk Vector Generation via Scripting**: You do not have to author dozens of JSON files manually. You are encouraged to write a Python or shell script to generate draft vectors in bulk with `"_auto_complete": true` into `test_vectors/` in one call, then run `.scripts/run_tests.sh` to seal them. Place generator scripts under `.scripts/testgen/` (e.g. `.scripts/testgen/gen_vectors.py`).
-   - **Skipped vectors (`has_ub`)**: a draft on which the candidate crashes or the UB check finds undefined behaviour gets `"has_ub": "testinfra: <reason>"` and is skipped; keep the marker and avoid such inputs.
+   - **Skipped vectors (`has_ub`)**: a draft on which the candidate crashes or the UB check finds undefined behaviour gets `"has_ub": "testinfra: <reason>"` and is skipped. A skipped vector is not a failure: it does not stop the tests from passing. Keep the vector unchanged, with its marker: it records undefined behaviour that the checks caught. Do not spend time investigating where it comes from. Cover the rest of the behaviour with other inputs (marked vectors are never run and add no coverage). A marker you add yourself starts with `agent: `.
 
 3. **Vector Structure & Assertions**:
    - `argv`: Array of CLI arguments (e.g. `["--option", "val"]`).
@@ -143,23 +146,44 @@ def _build_instructions(kind: str) -> str:
 """
 
 
-QUALITY_GATE_ADVICE: dict[str, str] = {
-    "test_vector_quality_gate": (
-        "Convergence requires at least one parameterized test vector with "
-        "non-empty input/output state; empty placeholder vectors do not count."
-    ),
-    VERIFICATION_KIND: (
-        "The UB check found undefined behaviour while running the vectors below: "
-        "AddressSanitizer (an out-of-bounds access, use after free or double "
-        "free) or one of rustc's UB checks (a violated unsafe precondition, e.g. "
-        "overlapping `copy_nonoverlapping`, or an integer overflow); their "
-        "expected outputs cannot be trusted. For each one: if the "
-        "runner passes a wrong buffer size or pointer, fix `runner/src/main.rs`; "
-        "otherwise the bug is in the candidate, so do not fix it: add "
-        '`"has_ub": "<the reason below>"` to the vector (it is then skipped) or '
-        "change its inputs."
-    ),
+_QUALITY_GATE_ADVICE = (
+    "Convergence requires at least one parameterized test vector with "
+    "non-empty input/output state; empty placeholder vectors do not count."
+)
+
+_UB_FOUND = (
+    "The UB check found undefined behaviour while running the vectors below: "
+    "AddressSanitizer (an out-of-bounds access, use after free or double "
+    "free) or one of rustc's UB checks (a violated unsafe precondition, e.g. "
+    "overlapping `copy_nonoverlapping`, or an integer overflow); their "
+    "expected outputs cannot be trusted. "
+)
+_UB_KEEP = (
+    "Do not fix it: add "
+    '`"has_ub": "agent: <the reason below>"` to the vector (it is then '
+    "skipped, which does not stop the tests from passing), leave the vector "
+    "otherwise unchanged, and cover the rest of the behaviour with other "
+    "inputs."
+)
+_UB_ADVICE = {
+    "lib": _UB_FOUND
+    + "For each one: if you already know your runner does not call the "
+    "library as its C API expects (valid, initialized arguments, in a valid "
+    "order), fix `runner/src/main.rs` and run the tests again. Otherwise do "
+    "not investigate where the undefined behaviour comes from. " + _UB_KEEP,
+    "bin": _UB_FOUND
+    + "Do not investigate where the undefined behaviour comes from. "
+    + _UB_KEEP,
 }
+
+
+def _advice(kind: str) -> dict[str, str]:
+    """Guidance shown with a warning or failed verification, keyed by its code."""
+    return {
+        "test_vector_quality_gate": _QUALITY_GATE_ADVICE,
+        VERIFICATION_KIND: _UB_ADVICE[kind],
+    }
+
 
 _MAX_LISTED_FAILURES = 8
 _MAX_FEEDBACK_CHARS = 12000
@@ -187,11 +211,13 @@ def _is_blank(evaluation: EvaluationResult) -> bool:
     )
 
 
-def _build_evaluation_feedback(evaluation: EvaluationResult, attempt: int) -> str:
+def _build_evaluation_feedback(
+    evaluation: EvaluationResult, attempt: int, kind: str
+) -> str:
     if attempt == 1 and _is_blank(evaluation):
         return "Create the test vectors and harness so that the test suite passes.\n"
     text = render_evaluation(
-        evaluation, advice=QUALITY_GATE_ADVICE, max_failures=_MAX_LISTED_FAILURES
+        evaluation, advice=_advice(kind), max_failures=_MAX_LISTED_FAILURES
     )
     return (
         "### Previous Evaluation Feedback:\n```text\n"
@@ -265,7 +291,7 @@ def build_cando2_prompt(
     boundaries = _build_boundaries(resolved_dir, kind, project_name, min_coverage)
     instructions = _build_instructions(kind)
     skeleton_section = _build_skeleton_section(resolved_dir)
-    feedback = _build_evaluation_feedback(evaluation, attempt)
+    feedback = _build_evaluation_feedback(evaluation, attempt, kind)
     footer = _build_footer(min_coverage)
 
     sections = [header, boundaries, instructions]
